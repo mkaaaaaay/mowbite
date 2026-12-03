@@ -1,11 +1,13 @@
 'use client';
 
 import CameraView from '@/components/CameraView';
-import {CloseIcon, RotateIcon, SpeedIcon, WarningIcon} from '@/components/icons';
+import {CloseIcon, RotateIcon, SpeedIcon} from '@/components/icons';
 import DrivePad from '@/components/DrivePad';
 import Joystick from '@/components/Joystick';
+import ResetEmergency from '@/components/ResetEmergency';
 import MapView from '@/components/MapView';
 import Segments, {type Segment} from '@/components/Segments';
+import {afterBladeStop, useBladeStop} from '@/hooks/useBladeStop';
 import {chooseCamera, useCameras} from '@/hooks/useCameras';
 import {useEmergencyReasons} from '@/hooks/useEmergencyReasons';
 import {useRecentRuns} from '@/hooks/useRecentRuns';
@@ -37,8 +39,13 @@ export {styles as driveStyles};
 const TURNED_KEY = 'recordTurned';
 // sideways the map's zoom steps, times the span the page asks for
 const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3];
-// upright the mower that much of the map's width above its middle, in the part the pill and the stick leave free
+// sideways the pads' size, the stack between them takes the rest
+const PAD = 128;
+// upright the mower that much of the map's width above its middle, in the part the pill and the stick leave free; on a
+// narrow phone the stick is under the map, the mower a little under its middle, clear of what's said at the top
 const SHIFT = 0.14;
+const SHIFT_NARROW = -0.15;
+const NARROW = '(max-width: 379px)';
 // the map or a camera's picture under the stick (one choice for every page that offers it)
 const VIEW_KEY = 'driveView';
 
@@ -197,6 +204,7 @@ export default function DriveView({
   warn,
   close,
   bottom,
+  blade,
   remoteRef,
   camera,
 }: {
@@ -224,6 +232,9 @@ export default function DriveView({
   warn?: React.ReactNode;
   close?: {label: string; asking?: boolean; onClick: () => void};
   bottom?: React.ReactNode;
+  // about the blade: a line at the end of what to do now; in an emergency stop that came with it a sentence in its box in
+  // place of how to reset it and go on (without one there, the plain sentence)
+  blade?: {line: React.ReactNode; stop: React.ReactNode};
   // the sideways layout, for dialogs to show over it turned with it
   remoteRef?: React.Ref<HTMLDivElement>;
   // a camera's picture can take the map's place, on a mower with cameras
@@ -242,7 +253,10 @@ export default function DriveView({
   const stopRelease = useStopRelease();
   const justReset = useJustReset(!!state?.emergency);
   const justStopped = useJustStopped(!!state?.emergency);
+  const bladeStop = useBladeStop();
+  const stopNote = blade?.stop ?? (bladeStop && afterBladeStop());
   const [zoom, setZoom] = useState(2);
+  const narrow = useMedia(NARROW);
   const cams = useCameras();
   const [view, setView] = useState(() => readStored<string>(VIEW_KEY) ?? 'map');
   const cameras = camera && cams.on && cams.list?.length ? cams.list : null;
@@ -266,23 +280,39 @@ export default function DriveView({
   const reason = why ? emergencyText(why) : '';
   const alarm = (
     <>
-      <strong>{reason ? tr('Emergency stop: {reason}', {reason}) : tr('Emergency stop')}</strong>
-      <span>
-        {refused ? `${resetRefusedText(refused)}. ${explain(refused)}` : tr('Release the mower, then reset the emergency to drive again.')}
-        {stopRelease && ` ${stopReleaseText(stopRelease)}`}
-      </span>
-      <button disabled={!live || justStopped} onClick={reset}>
-        <WarningIcon size={18} />
-        {tr('Reset emergency')}
-      </button>
+      <div className={styles.alarmText}>
+        <strong>{reason ? tr('Emergency stop: {reason}', {reason}) : tr('Emergency stop')}</strong>
+        {(refused || !stopNote) && (
+          <span>
+            {refused ? `${resetRefusedText(refused)}. ${explain(refused)}` : tr('Release the mower, then reset the emergency to drive again.')}
+            {stopRelease && !stopNote && ` ${stopReleaseText(stopRelease)}`}
+          </span>
+        )}
+        {stopNote && (
+          <p className={styles.alarmBlade} data-blade-note>
+            {stopNote}
+          </p>
+        )}
+      </div>
+      <ResetEmergency bladeStop={bladeStop} plain={styles.resetLater} disabled={!live || justStopped} onReset={reset} icon={18} />
     </>
+  );
+  const bladeLine = blade?.line && (
+    <span className={styles.bladeLine}>
+      <span data-blade-note>{blade.line}</span>
+    </span>
   );
   const offline = tr('No connection to the mower, it stops by itself. Once the connection is back, let go and press again to drive.');
   const speeds = SPEEDS.map((v, i) => ({key: i, text: fmt(v, 2)}));
 
   if (drive.remote)
     return (
-      <div ref={remoteRef} className={[styles.remote, drive.turned ? styles.turned : ''].join(' ')} data-no-swipe>
+      <div
+        ref={remoteRef}
+        className={[styles.remote, drive.turned ? styles.turned : '', state?.emergency ? styles.stopped : ''].join(' ')}
+        style={{'--pad-size': `${PAD}px`} as React.CSSProperties}
+        data-no-swipe
+      >
         <div className={styles.remoteMap}>
           {onCamera ? (
             <CameraView plain fill />
@@ -358,35 +388,44 @@ export default function DriveView({
             </button>
           )}
         </div>
-        <div className={[styles.remoteNote, bar ? styles.noteWide : '', ok ? styles.noteOk : ''].join(' ')}>
-          {note ?? (
-            <>
-              <span>{say}</span>
-              {missed}
-            </>
-          )}
-          {!note && bar && <Meter {...bar} />}
-        </div>
-        {state?.emergency ? (
-          <div className={styles.remoteWarn}>{alarm}</div>
-        ) : !live ? (
-          <p className={styles.remoteWarn}>{offline}</p>
-        ) : (
-          warn && <p className={styles.remoteWarn}>{warn}</p>
+        {/* the emergency stop's box takes the room of the step while it's there */}
+        {!state?.emergency && (
+          <div className={[styles.remoteNote, bar ? styles.noteWide : '', ok ? styles.noteOk : ''].join(' ')}>
+            {note ?? (
+              <>
+                <span>{say}</span>
+                {missed}
+              </>
+            )}
+            {!note && bar && <Meter {...bar} />}
+            {bladeLine}
+          </div>
         )}
         <div className={[styles.pad, styles.padLeft].join(' ')}>
-          <DrivePad axis="y" turned={drive.turned} disabled={!drive.canDrive} onMove={(v) => drive.canDrive && drive.onPad('y', v)} />
+          <DrivePad axis="y" size={PAD} turned={drive.turned} disabled={!drive.canDrive} onMove={(v) => drive.canDrive && drive.onPad('y', v)} />
         </div>
         <div className={[styles.pad, styles.padRight].join(' ')}>
-          <DrivePad axis="x" turned={drive.turned} disabled={!drive.canDrive} onMove={(v) => drive.canDrive && drive.onPad('x', v)} />
+          <DrivePad axis="x" size={PAD} turned={drive.turned} disabled={!drive.canDrive} onMove={(v) => drive.canDrive && drive.onPad('x', v)} />
         </div>
-        <div className={styles.bottomBar}>{bottom}</div>
+        {/* one stack from the bottom up, between the pads: what comes goes on top, the buttons stay where they are */}
+        <div className={styles.bottomBar}>
+          <div className={styles.notes}>
+            {state?.emergency ? (
+              <div className={styles.remoteWarn}>{alarm}</div>
+            ) : !live ? (
+              <p className={styles.remoteWarn}>{offline}</p>
+            ) : (
+              warn && <p className={styles.remoteWarn}>{warn}</p>
+            )}
+          </div>
+          {bottom}
+        </div>
       </div>
     );
 
   return (
     <div className={styles.drive}>
-      <section className={[styles.map, onCamera ? styles.onCamera : ''].join(' ')}>
+      <section className={[styles.map, onCamera || narrow ? styles.onCamera : '', narrow && !onCamera ? styles.narrow : ''].join(' ')}>
         {onCamera ? (
           <CameraView plain />
         ) : map && (
@@ -396,7 +435,7 @@ export default function DriveView({
             emergency={!!state?.emergency}
             follow
             followSpanMeters={span}
-            followShift={SHIFT}
+            followShift={narrow ? SHIFT_NARROW : SHIFT}
             zoomable
             overlay={overlay}
             datum={datumFromParams(params)}
@@ -404,13 +443,19 @@ export default function DriveView({
             mapStyle="plain"
           />
         )}
-        <div className={[styles.say, ok ? styles.sayDone : '', bar ? styles.sayWide : ''].join(' ')}>
-          <i />
-          <div className={styles.sayBody}>
-            <span>{say}</span>
-            {missed}
-            {bar && <Meter {...bar} />}
-          </div>
+        <div className={styles.head}>
+          {/* the emergency stop's box takes the room of the step while it's there, as sideways */}
+          {!state?.emergency && (
+            <div className={[styles.say, ok ? styles.sayDone : '', bar ? styles.sayWide : ''].join(' ')}>
+              <i />
+              <div className={styles.sayBody}>
+                <span>{say}</span>
+                {missed}
+                {bar && <Meter {...bar} />}
+                {bladeLine}
+              </div>
+            </div>
+          )}
         </div>
         {/* on a phone held upright: the two pads held sideways drive straighter than the stick, a tap turns it there */}
         {drive.canDrive && (

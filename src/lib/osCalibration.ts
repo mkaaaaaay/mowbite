@@ -53,7 +53,9 @@ export function stripCorners(space: CalibSpace, at: {x: number; y: number}): {x:
   return [corner(-over, space.width / 2), corner(space.lane_length + over, space.width / 2), corner(space.lane_length + over, -space.width / 2), corner(-over, -space.width / 2)];
 }
 
-export type OsStatus = 'done' | 'not_evaluated' | 'failed';
+export type OsStatus = 'done' | 'partial' | 'not_evaluated' | 'failed';
+// evaluated with values to take: all of them good (done) or only some (partial)
+export const evaluated = (status: OsStatus) => status === 'done' || status === 'partial';
 // the last calibration.apply of a result: when, the keys it took ([] for none on purpose) and the sizes' version after it
 export interface Applied {
   t: number;
@@ -93,7 +95,7 @@ function readApplied(v: unknown): Applied | null {
 export function readOsResult(answer: unknown): OsResult | null {
   const r = answer as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || !Array.isArray(r.values)) return null;
-  const status = r.status === 'done' || r.status === 'not_evaluated' || r.status === 'failed' ? r.status : null;
+  const status = r.status === 'done' || r.status === 'partial' || r.status === 'not_evaluated' || r.status === 'failed' ? r.status : null;
   const time = num(r.time);
   if (!status || time === null) return null;
   const b = (r.based_on ?? {}) as Record<string, unknown>;
@@ -154,7 +156,7 @@ export function stale(result: OsResult, g: Geometry, apply = false): boolean {
 }
 
 export function offers(result: OsResult, g: Geometry, apply = false): Offered[] {
-  const old = result.status !== 'done' || stale(result, g, apply);
+  const old = !evaluated(result.status) || stale(result, g, apply);
   return result.values.map((value): Offered => {
     const s = sizeNow(g, value.key);
     const range = s && typeof s.min === 'number' && typeof s.max === 'number' ? {min: s.min, max: s.max} : {};

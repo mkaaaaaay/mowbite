@@ -394,6 +394,11 @@
   color: var(--error);
 }
 
+/* the reset of a stop that came with the blade, for after switching off only: plain */
+.controls .resetLater {
+  grid-column: 1 / -1;
+}
+
 .controls .resetJobButton,
 .controls .skipPathButton,
 .controls .dockTestButton {

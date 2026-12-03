@@ -7,6 +7,7 @@ import SwipeNav from "@/components/SwipeNav";
 import EdgeBounce from "@/components/EdgeBounce";
 import FreshPage from "@/components/FreshPage";
 import PushOpener from "@/components/PushOpener";
+import BladeOffWatch from "@/components/BladeOffWatch";
 import RecordingWatch from "@/components/RecordingWatch";
 import { colorBootScript } from "@/lib/settings";
 import { THEME_BOOT_SCRIPT } from "@/lib/themeBoot";
@@ -65,6 +66,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <FreshPage />
           <PushOpener />
           <RecordingWatch />
+          <BladeOffWatch />
         </div>
       </body>
     </html>

@@ -22,10 +22,10 @@ export function demoClient(): MqttClient {
   let world: World | null = null;
 
   const emit = (event: string, ...args: unknown[]) => [...(listeners.get(event) ?? [])].forEach((l) => l(...args));
-  const deliver = (topic: string, text: string) => {
+  const deliver = (topic: string, text: string, retain = false) => {
     for (const s of subscribed) {
       if (matches(s, topic)) {
-        emit('message', topic, Buffer.from(text));
+        emit('message', topic, Buffer.from(text), {retain});
         return;
       }
     }
@@ -57,7 +57,7 @@ export function demoClient(): MqttClient {
         if (subscribed.has(t)) continue;
         subscribed.add(t);
         // like retained messages, right after subscribing. as the mower is by then, so none comes after a newer one
-        setTimeout(() => (world?.retained(t) ?? []).forEach(([topic, text]) => deliver(topic, text)), 0);
+        setTimeout(() => (world?.retained(t) ?? []).forEach(([topic, text]) => deliver(topic, text, true)), 0);
       }
       if (typeof done === 'function') setTimeout(() => done(null), 0);
       return client;
@@ -70,7 +70,7 @@ export function demoClient(): MqttClient {
   };
 
   void import('./world').then(({createWorld}) => {
-    world = createWorld(deliver);
+    world = createWorld((topic, text) => deliver(topic, text));
     // the click tests (e2e/) reach the demo mower with this, like another phone would, and set what goes on around it
     // (the gps's accuracy and the like)
     const {retained, published, tick, ahead, emergency, refuseReset, cameras, set} = world;

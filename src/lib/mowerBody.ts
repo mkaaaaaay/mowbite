@@ -82,6 +82,8 @@ export interface PlannerSettings {
   finished_mows?: number;
   // the planner holds a mow's plans (until it's done or reset): an area whose plan a change alters starts again
   job_open?: boolean;
+  // what the planner takes a drawn line without drawn_edge for on an active mowing or navigation area (missing: hard)
+  drawn_edge_default?: string;
 }
 
 // the settings the app shows as the mower's sizes, in this order

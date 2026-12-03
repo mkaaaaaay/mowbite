@@ -57,7 +57,7 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Real edges',
-    text: "When recording, the mower keeps the path of its middle: that's the line. Its body reaches further though, up to the dashed line, the real edge. So the green strip between them is lawn too. The dashed line needs your mower's sizes (Settings, Your mower).",
+    text: "When recording, the mower keeps the path of its middle: that's the line. Its body reaches further though, up to the dashed line, the real edge. So the green strip between them is lawn too. The dashed line needs your mower's sizes (Settings, Your mower). A line you drew by hand has no body that drove it. Under Drawn line a mowing or navigation area says what it is for the MowBite Planner: a hard edge, nothing of the mower goes past it, or the path of the mower's middle, like an area driven around.",
   },
   {
     title: 'Simulate the drive',

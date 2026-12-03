@@ -49,8 +49,9 @@ export interface IncidentDetail {
   left: number; // lines of the timeline the mower left out
 }
 
-export const loadJournal = () => callRpc<JournalStatus>(RPC.journalStatus);
-export const loadIncidents = () => callRpc<Incident[]>(RPC.incidentsList).then((l) => (Array.isArray(l) ? l : []));
+// params as an object: mowbite_stats turns down the empty list callRpc sends without them
+export const loadJournal = () => callRpc<JournalStatus>(RPC.journalStatus, {});
+export const loadIncidents = () => callRpc<Incident[]>(RPC.incidentsList, {}).then((l) => (Array.isArray(l) ? l : []));
 export const markIncident = (note: string) => callRpc<{id: string}>(RPC.incidentsMark, {client: 'app', note});
 // without an id all of them
 export const deleteIncidents = (id?: string) => callRpc<{deleted: number}>(RPC.incidentsDelete, id ? {client: 'app', id} : {client: 'app'});

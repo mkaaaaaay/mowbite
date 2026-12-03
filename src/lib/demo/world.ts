@@ -1,6 +1,6 @@
 import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import {linkStripes, mowPlan, ownCount} from '../mowPlan';
-import {ACTION, CALIBRATING, DOCK_TEST_RUNS, MOWBITE_OS, PARAM, RPC, TOPIC} from '../openmower';
+import {ACTION, CALIBRATING, DOCK_TEST_RUNS, MOWBITE_OS, omActionId, OWN_LOGIC, PARAM, RPC, TOPIC, TRON_PLATFORM} from '../openmower';
 import {EMERGENCY_BITS} from '../reasonTexts';
 import {closedRings, openRing, openRings} from '../rings';
 import {CALIB_NEED, calibCounts, calibResultOf} from './calib';
@@ -489,7 +489,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
   const release = () => {
     latchedBits = 0;
   };
-  // (back as the mower chosen: its state and its actions come)
+  // (back as the mower chosen: its state and its actions come; the drivers as the host has them, on without one)
   const setup = demoOn('Setup')
     ? demoSetup(
         deliver,
@@ -501,6 +501,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
           send.actions();
         },
         demoOn('Calibration'),
+        {state: () => state(), drivers: () => host?.hardware() ?? true, driversOn: () => host?.switchHardware(true)},
       )
     : null;
   let refusal: Record<string, unknown> | null = null;
@@ -840,6 +841,8 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
   };
   // like AreaRecordingBehavior's: the station's second pose only once its first is taken, a line can be stopped, saved
   // or thrown away, an outline saved or thrown away, the blade by hand any time
+  // (MowBite OS on a Tron lists the blade by hand and never offers it)
+  const noBladeByHand = () => demoOn('Os') && demoFlags().mowbiteDemoPlatform === TRON_PLATFORM;
   const recordingActions = () => {
     const a = (step: string, name: string, on: boolean) => ({action_id: ACTION.recording(step), action_name: name, enabled: on ? 1 : 0});
     const r = rec;
@@ -858,7 +861,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       a('auto_point_collecting_disable', 'Disable Auto Points', line && r!.auto),
       a('collect_point', 'Collect Point', line && !r!.auto),
       ...(undoOn ? [a('undo_points', 'Undo Points', !!r?.line?.length)] : []),
-      a('start_manual_mowing', 'Start Manual Mowing', !!r && !r.blade),
+      a('start_manual_mowing', 'Start Manual Mowing', !!r && !r.blade && !noBladeByHand()),
       a('stop_manual_mowing', 'Stop Manual Mowing', !!r && r.blade),
     ];
   };
@@ -929,11 +932,18 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         ]
       : [],
   });
+  // the state the setup program last heard of
+  let setupSaw: State | null = null;
   const send = {
     overlay: () => deliver(TOPIC.mapOverlay, JSON.stringify(overlay())),
     map: () => deliver(TOPIC.map, JSON.stringify(closedRings(map))),
     actions: () => deliver(TOPIC.actions, JSON.stringify(actions())),
-    state: () => deliver(TOPIC.robotState, JSON.stringify(robotState())),
+    state: () => {
+      deliver(TOPIC.robotState, JSON.stringify(robotState()));
+      if (state() === setupSaw) return;
+      setupSaw = state();
+      setup?.stateChanged();
+    },
     position: () => deliver(TOPIC.position, JSON.stringify(position())),
     calib: () => {
       if (!calib) return;
@@ -1097,9 +1107,17 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         r.dockFrom = null;
         send.map();
       }
-    } else if (step === 'start_manual_mowing') r.blade = true;
-    else if (step === 'stop_manual_mowing') r.blade = false;
-    else if (step === 'exit_recording_mode' && !r.dockFrom) {
+    } else if (step === 'start_manual_mowing') r.blade = !noBladeByHand();
+    else if (step === 'stop_manual_mowing') {
+      // window.mowbiteDemoBladeDeaf: so many of them get lost on the way
+      const flags = demoFlags();
+      const deaf = Number(flags.mowbiteDemoBladeDeaf) || 0;
+      if (deaf > 0) {
+        flags.mowbiteDemoBladeDeaf = deaf - 1;
+        return false;
+      }
+      r.blade = false;
+    } else if (step === 'exit_recording_mode' && !r.dockFrom) {
       // nothing saved that wasn't: what's open is gone. on the station it stays there, else it drives home
       rec = null;
       stick = {vx: 0, vz: 0, at: -Infinity};
@@ -1227,23 +1245,27 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     [RPC.setParams]: (request) => {
       const wanted = (request as {params?: Record<string, unknown>})?.params;
       if (!wanted || typeof wanted !== 'object' || !Object.keys(wanted).length) throw new Error('Expected {"params": {name: value, ...}}');
+      // MowBite OS's own names too, answered by OpenMower's like its bridge by default
+      const took: Record<string, unknown> = {};
       for (const [name, v] of Object.entries(wanted)) {
-        if (!name.startsWith('/mower_logic/')) throw new Error(`No dynamic_reconfigure server found for ${name}`);
+        const om = name.startsWith(OWN_LOGIC) ? PARAM.mowerLogic(name.slice(OWN_LOGIC.length)) : name;
+        if (!om.startsWith('/mower_logic/')) throw new Error(`No dynamic_reconfigure server found for ${name}`);
         if (typeof v !== 'number' && typeof v !== 'boolean') throw new Error(`${name} must be a number or a bool`);
+        took[om] = v;
       }
-      Object.assign(ros, wanted);
+      Object.assign(ros, took);
       plans.clear();
       deliver(TOPIC.params, rosParams());
-      return wanted;
+      return took;
     },
-    // answers as MowBite OS for the click tests of its texts, with the newest api the app is built for, on the platform
-    // window.mowbiteDemoPlatform names
+    // answers as MowBite OS for the click tests of its texts, with the newest api the app is built for (or
+    // window.mowbiteDemoOsApi), on the platform window.mowbiteDemoPlatform names
     ...(demoOn('Os') && {
       [RPC.systemInfo]: () => ({
         name: MOWBITE_OS,
         version: '0.0.0',
         platform: setup?.choosing() ? '' : ((demoFlags().mowbiteDemoPlatform as string | undefined) ?? 'demo'),
-        api: JSON.parse(process.env.APP_OS_API ?? 'null')?.max,
+        api: (demoFlags().mowbiteDemoOsApi as number | undefined) ?? JSON.parse(process.env.APP_OS_API ?? 'null')?.max,
         ...(demoFlags().mowbiteDemoBladeHeight ? {blade_height: {min_mm: 30, max_mm: 90, default_mm: 50}} : {}),
         data_rollback: rollback,
       }),
@@ -1379,12 +1401,16 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     const reply = (body: object) => setTimeout(() => deliver(TOPIC.rpcResponse, JSON.stringify({jsonrpc: '2.0', id: req.id, ...body})), 40);
     const method = methods[req.method ?? ''];
     if (!method) return reply({error: {code: -32601, message: `Method "${req.method}" not found`}});
-    try {
-      reply({result: method(req.params)});
-    } catch (e) {
-      // a refusal of MowBite OS brings its own code and data, anything else is a bad param
+    // a refusal of MowBite OS brings its own code and data, anything else is a bad param
+    const failed = (e: unknown) => {
       const {code = -32602, data} = e as {code?: number; data?: object};
       reply({error: {code, message: e instanceof Error ? e.message : String(e), ...(data ? {data} : {})}});
+    };
+    try {
+      // (a method that answers only when it ends gives a promise)
+      Promise.resolve(method(req.params)).then((result) => reply({result}), failed);
+    } catch (e) {
+      failed(e);
     }
   }
 
@@ -1520,7 +1546,8 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         return;
       }
       const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
-      if (topic === TOPIC.action) act(text);
+      // MowBite OS takes its own ids too (api 70)
+      if (topic === TOPIC.action) act(omActionId(text));
       else if (topic === TOPIC.rpcRequest) rpc(text);
     },
     tick,

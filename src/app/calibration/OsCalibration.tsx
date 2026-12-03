@@ -21,6 +21,7 @@ import {
   backSettings,
   CHECK_EVERY_MS,
   CHECK_FRESH_MS,
+  evaluated,
   notTaken,
   offers,
   offersApply,
@@ -328,7 +329,7 @@ function Result({
       <section className={styles.card}>
         <h2>{tr('Last calibration drive')}</h2>
         <p className={styles.dim}>{dayClock(result.time)}</p>
-        {result.status === 'done' ? (
+        {evaluated(result.status) ? (
           <p className={styles.lead}>
             {tr('From {m} m in {runs} runs and {turns} turns. Tick what to apply.', {
               m: fmt(result.basedOn.m, 0),
@@ -346,9 +347,9 @@ function Result({
             {result.error && <p className={styles.dim}>{calibText(result.error)}</p>}
           </>
         )}
-        {result.status === 'done' && !geo && <p className={styles.warn}>{tr("The mower's sizes didn't come, so nothing can be applied right now.")}</p>}
+        {evaluated(result.status) && !geo && <p className={styles.warn}>{tr("The mower's sizes didn't come, so nothing can be applied right now.")}</p>}
       </section>
-      {result.status === 'done' && geo && (
+      {evaluated(result.status) && geo && (
         <Values key={`${result.id}:${geo.version}`} result={result} offered={offers(result, geo, apply)} canChange={canChange} busy={busy} apply={apply} onSet={set} />
       )}
       {error && (

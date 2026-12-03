@@ -22,6 +22,15 @@ describe('gpsQuality', () => {
     expect(gpsQuality(999)).toBe('none');
     expect(gpsQuality(undefined)).toBe('none');
   });
+
+  it('takes an accuracy that is no number or below zero for no fix, a limit that is none for the usual one', () => {
+    expect(gpsQuality(NaN)).toBe('none');
+    expect(gpsQuality(null as unknown as number)).toBe('none');
+    expect(gpsQuality(-1)).toBe('none');
+    expect(gpsQuality(Infinity)).toBe('none');
+    expect(gpsQuality(0.35, NaN)).toBe('poor');
+    expect(gpsQuality(0.12, NaN)).toBe('float');
+  });
 });
 
 describe('plainIdle', () => {
@@ -97,11 +106,12 @@ describe('chargeStateText', () => {
     expect(chargeStateText('Something new')).toBe('Something new');
   });
 
-  it("has MowBite OS's Fast Charge in german", () => {
+  it("has MowBite OS's Fast Charge without a stage, it comes while pre-charging too", () => {
     vi.stubGlobal('document', {documentElement: {lang: 'en'}});
     setLangChoice('de');
     try {
-      expect(chargeStateText('Fast Charge')).toBe('Schnellladen');
+      expect(chargeStateText('Fast Charge')).toBe('Lädt');
+      expect(chargeStateText('Fast Charge (CC)')).toBe('Schnellladen (CC)');
     } finally {
       setLangChoice('en');
       vi.unstubAllGlobals();

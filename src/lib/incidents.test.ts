@@ -1,11 +1,13 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {fromBase64} from './base64';
 import {demoIncidents} from './demo/incidents';
-import {downloadIncident, incidentOf, readIncident} from './incidents';
+import {downloadIncident, incidentOf, loadIncidents, loadJournal, readIncident} from './incidents';
+import {RPC} from './openmower';
 import type {MowerEvent} from './events';
 
 let methods: Record<string, (params: unknown) => unknown> = {};
-vi.mock('./rpc', () => ({callRpc: async (m: string, p: unknown) => methods[m](p)}));
+// with the empty list callRpc sends without params
+vi.mock('./rpc', () => ({callRpc: async (m: string, p: unknown = []) => methods[m](p)}));
 
 describe('an incident of MowBite OS', () => {
   const now = 1_800_000_000;
@@ -15,6 +17,13 @@ describe('an incident of MowBite OS', () => {
     emitted = [];
     demo = demoIncidents(() => now, (e) => emitted.push(e));
     methods = demo.methods;
+  });
+
+  it('asks the journal and the list with params as an object, a list is turned down as mowbite_stats does', async () => {
+    await expect(loadJournal()).resolves.toMatchObject({enabled: true});
+    await expect(loadIncidents()).resolves.toEqual(expect.any(Array));
+    expect(() => methods[RPC.journalStatus]([])).toThrow('params: an object');
+    expect(() => methods[RPC.incidentsList]([])).toThrow('params: an object');
   });
 
   it('puts the monotonic times of the window, the triggers and the timeline on the wall clock', () => {

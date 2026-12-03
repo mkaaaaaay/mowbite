@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoEmergency, demoWith, expect, SIM, tab, test} from './app';
+import {demoEmergency, demoFlag, demoWith, expect, SIM, tab, test} from './app';
 
 // the blackbox of a mower with MowBite OS on the activity page: the demo is an OpenMower and keeps no incidents until
 // a test switches them on. with them it has a crash from yesterday and opens one for each problem
@@ -12,6 +12,15 @@ test.describe('incidents', () => {
     await expect(page.getByRole('button', {name: 'Problems'})).toBeVisible();
     await expect(page.locator('#blackbox')).toHaveCount(0);
     await expect(page.locator('#stops')).toHaveCount(0);
+  });
+
+  test('a journal that does not answer is said instead of loading on', async ({page}) => {
+    await demoWith(page, 'Incidents');
+    await demoFlag(page, 'mowbiteDemoJournalDown', true);
+    await page.goto('/activity/');
+    const box = page.locator('#blackbox');
+    await expect(box).toContainText('the journal is not running');
+    await expect(box).not.toContainText('loading…');
   });
 
   test('one looked into, downloaded and deleted', async ({page}) => {

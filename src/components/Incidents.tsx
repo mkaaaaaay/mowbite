@@ -33,6 +33,8 @@ import styles from './Incidents.module.css';
 
 type Kept = {list: Incident[]; status: JournalStatus};
 let cached: Kept | null = null;
+// why the last asking failed while nothing is kept yet, cleared by the next answer
+let failure: unknown = null;
 let askedAt = 0;
 let asking: Promise<void> | null = null;
 // one more after the one going on, asked for while it was out (a delete, a mark)
@@ -57,11 +59,18 @@ function refresh(): Promise<void> {
   return (asking = Promise.all([loadIncidents(), loadJournal()])
     .then(([list, status]) => {
       cached = {list, status};
+      failure = null;
       askedAt = Date.now();
       listeners.forEach((f) => f());
       again(list.some((i) => i.state !== 'done'));
     })
-    .catch(() => again(!cached || cached.list.some((i) => i.state !== 'done')))
+    .catch((e) => {
+      if (!cached) {
+        failure = e;
+        listeners.forEach((f) => f());
+      }
+      again(!cached || cached.list.some((i) => i.state !== 'done'));
+    })
     .finally(() => (asking = null)));
 }
 const subscribe = (f: () => void) => {
@@ -257,6 +266,7 @@ function Row({incident}: {incident: Incident}) {
 // the list with what the journal keeps, a moment to mark and deleting all of them
 export function Blackbox() {
   const kept = useIncidents();
+  const refused = useSyncExternalStore(subscribe, () => failure, () => null);
   const [text, setText] = useState('');
   const [marking, setMarking] = useState(false);
   const [note, setNote] = useState<Said>(null);
@@ -329,7 +339,7 @@ export function Blackbox() {
       )}
       <Note note={note} />
 
-      {!list && <p className={styles.dim}>{tr('loading…')}</p>}
+      {!list && (refused ? <p className={styles.error}>{answerError(refused)}</p> : <p className={styles.dim}>{tr('loading…')}</p>)}
       {list?.length === 0 && <p className={styles.dim}>{tr('No incidents kept.')}</p>}
       {!!list?.length && (
         <>
