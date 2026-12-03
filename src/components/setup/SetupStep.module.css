@@ -190,6 +190,19 @@
   font-weight: 600;
 }
 
+.count {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* one more run is progress, not a failure */
+.result[data-result='again'] .reason {
+  background: var(--tint-warn);
+  color: var(--soft-warn);
+}
+
 .links {
   display: block;
   margin-top: 6px;

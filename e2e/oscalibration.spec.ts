@@ -186,6 +186,18 @@ test('a drive that was not evaluated has nothing to apply', async ({page}) => {
   await expect(page.getByRole('checkbox')).toHaveCount(0);
 });
 
+// the planner trusts only some of the values: those can be applied as after a whole evaluation
+test('a drive with only some values usable offers those', async ({page}) => {
+  await demoFlag(page, 'mowbiteDemoCalibResult', 'partial');
+  await onLawn(page);
+  await start(page);
+  await demoAhead(page, 60);
+  await expect(page.getByText('Calibration drive done, some values usable', {exact: true})).toBeVisible();
+  await expect(page.getByText('Not driven yet')).toHaveCount(0);
+  await expect(card(page, 'Distance per wheel turn').getByRole('checkbox')).toBeVisible();
+  await expect(page.getByRole('button', {name: /^Apply \d values?$/})).toBeVisible();
+});
+
 test('the setup step, the settings and its guide lead to the calibration drive', async ({page}) => {
   await demoWith(page, 'Os', 'Calibration', 'Geometry', 'Setup');
   await page.goto('/setup/');

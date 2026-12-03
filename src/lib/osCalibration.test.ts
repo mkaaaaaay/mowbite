@@ -138,6 +138,13 @@ describe("MowBite OS's calibration drive", () => {
     for (const status of ['not_evaluated', 'failed']) expect(Object.values(by(offers(drive(VALUES, {status}), get()))).filter((o) => o === 'take')).toEqual([]);
   });
 
+  it('offers from a drive with only some values usable what it offers from a whole one', () => {
+    const {get} = sizes();
+    const r = drive(VALUES, {status: 'partial'});
+    expect(r.status).toBe('partial');
+    expect(by(offers(r, get()))).toEqual(by(offers(drive(VALUES), get())));
+  });
+
   it('ticks at first only what changed by more than the measuring accuracy and not by much', () => {
     const offered = offers(drive(VALUES), sizes().get());
     // the antenna 9.7 cm off is a big change, 1 mm is within the accuracy

@@ -96,8 +96,9 @@ export function demoOsCalib(mower: OsCalibMower) {
     const t = mower.now();
     const wanted = demoFlags().mowbiteDemoCalibResult;
     const done = reason === 'DONE';
-    const status = !done || wanted === 'failed' ? 'failed' : wanted === 'not_evaluated' ? 'not_evaluated' : 'done';
-    const found = status === 'done' ? values(wanted) : [];
+    const status = !done || wanted === 'failed' ? 'failed' : wanted === 'not_evaluated' || wanted === 'partial' ? wanted : 'done';
+    const usable = status === 'done' || status === 'partial';
+    const found = usable ? values(wanted) : [];
     const ok = found.filter((v) => v.ok).length;
     result = {
       id: `calib-${Math.round(t)}`,
@@ -108,7 +109,7 @@ export function demoOsCalib(mower: OsCalibMower) {
       recording: `/data/calibration/recordings/calib-${Math.round(t)}.jsonl.gz`,
       geometry_version: version,
       applied: null,
-      ...(status === 'done' && {ready: true, version: 1, based_on: {m: ROUNDS * SPACE.lane_length, turns: (ROUNDS * SPIN) / (2 * Math.PI), runs: ROUNDS}, warnings: [], info: {speed_ratio: 0.97}}),
+      ...(usable && {ready: status === 'done', version: 1, based_on: {m: ROUNDS * SPACE.lane_length, turns: (ROUNDS * SPIN) / (2 * Math.PI), runs: ROUNDS}, warnings: [], info: {speed_ratio: 0.97}}),
       ...(done && status === 'failed' && {error: 'no gps lines'}),
       values: found,
       station_again: found.some((v) => v.ok && v.key.startsWith('antenna_') && Math.abs(v.value - v.old) > STATION_LIMIT),
@@ -200,7 +201,7 @@ export function demoOsCalib(mower: OsCalibMower) {
         const keys = (params as {keys?: unknown} | null)?.keys;
         if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string')) throw refuse(-32602, 'INVALID_PARAMS', 'keys must be a list of keys', {field: 'keys'});
         if (mower.busy() || run) throw refuse(-32600, 'BUSY', `The mower is busy: ${mower.busy() ?? 'calibrating'}`);
-        if (!result || result.status !== 'done') throw refuse(-32600, 'NO_RESULT', 'There is no evaluated calibration to take from');
+        if (!result || (result.status !== 'done' && result.status !== 'partial')) throw refuse(-32600, 'NO_RESULT', 'There is no evaluated calibration to take from');
         const since = (result.applied as {geometry_version: number} | null)?.geometry_version ?? (result.geometry_version as number);
         if (mower.version() !== since) throw refuse(-32600, 'OUTDATED', 'The geometry changed since: drive again', {geometry_version: since, version: mower.version()});
         const found = result.values as {key: string; value: number; ok: boolean}[];
