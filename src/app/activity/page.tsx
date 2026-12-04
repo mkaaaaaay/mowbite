@@ -12,7 +12,7 @@ import {useMowerStateValue} from '@/hooks/useMowerState';
 import {RosLogAround} from '@/components/RosLog';
 import {Blackbox, IncidentOf} from '@/components/Incidents';
 import {GpsAround} from '@/components/GpsLog';
-import {DiagnosisDownload} from '@/components/Diagnosis';
+import {SupportButton} from '@/components/SupportPackage';
 import MowingStats from '@/components/MowingStats';
 import StopBook from '@/components/StopBook';
 import Link from 'next/link';
@@ -231,7 +231,7 @@ function RunCard({
       <div className={styles.runActions}>
         {!progress && <button onClick={() => setOpen(!open)}>{open ? tr('Hide details') : tr('Details')}</button>}
         {run.jobId && <Link href={`/map?job=${run.jobId}`}>{tr('Show track')}</Link>}
-        <DiagnosisDownload run={run} />
+        <SupportButton run={run} label={tr('Support package')} />
       </div>
 
       {open && !progress && <Timeline events={run.events} />}

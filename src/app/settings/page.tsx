@@ -1,6 +1,6 @@
 'use client';
 
-import {GardenDownload} from '@/components/Diagnosis';
+import {GardenDownload, SupportButton} from '@/components/SupportPackage';
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import {flushSettings, forgetOwnSettings, saveSettings, settingsStore, sharedSettings, type OtherMower, type Settings} from '@/lib/settings';
@@ -15,7 +15,7 @@ import {leaveFirst} from '@/lib/leaving';
 import {setSwipeEnabled, useSwipeEnabled} from '@/lib/swipe';
 import {OpenMowerNote, ParamGroupRows, summary, useCanSetParams} from '@/components/MowerParamSettings';
 import {AutoUpdate, DockgeUpdateGuide} from '@/components/AutoUpdate';
-import {OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {HostSsh} from '@/components/HostSsh';
 import {HostWifi} from '@/components/HostWifi';
 import {useHostOffers, useHostSsh, useHostWifiSsid} from '@/lib/hostOs';
@@ -547,6 +547,7 @@ export default function SettingsPage() {
                 <section className={styles.card}>
                   <h2>{tr('On the mower')}</h2>
                   <TrialConfirm />
+                  <HardwareOff />
                   <OsRestart />
                   <UsbMode />
                   {osUpdates ? (
@@ -566,13 +567,18 @@ export default function SettingsPage() {
                   </section>
                 </Group>
               )}
+              <Group id="support" title={tr('Support package')} hint={tr('One file to look into a problem')}>
+                <section className={styles.card}>
+                  <SupportButton className={styles.pillButton} label={tr('Make a support package')} />
+                </section>
+              </Group>
               {/* everything to plan and drive this garden again elsewhere, for sharing: one file */}
               {sizes && (
                 <Group id="garden" title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
                   <section className={styles.card}>
                     <p className={styles.dim}>
                       {tr(
-                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the diagnosis file of that run under Activity, it has this in it too.",
+                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the support package of that run under Activity, it has this in it too.",
                       )}
                     </p>
                     <GardenDownload className={styles.pillButton} />

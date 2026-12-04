@@ -10,6 +10,10 @@ describe('coverage', () => {
     ]);
   });
 
+  it('leaves out columns after the first 9', () => {
+    expect(readCoverage('0 0 2 1 0 0.04 1 -70 -70 RTK -\n')).toEqual([{x: 0, y: 0, seconds: 2, noFix: 1, none: 0, worst: 0.04, wifi: -70, wifiWorst: -70}]);
+  });
+
   it('grades gps by the time without a fix and wifi by its level', () => {
     const cell = (noFix: number, wifi: number | null) => ({x: 0, y: 0, seconds: 100, noFix, none: 0, worst: 0, wifi, wifiWorst: wifi});
     expect(gpsGrade(cell(5, null))).toBe('good');

@@ -253,6 +253,7 @@ const withOwn = (e: MowerEvent): MowerEvent => ({
   ...(typeof e.until === 'number' && e.until > 0 ? {until_clock: clock(e.until)} : {}),
   ...(typeof e.at === 'number' && e.at > 0 ? {at_clock: clock(e.at)} : {}),
   ...(typeof e.accuracy === 'number' && e.accuracy >= 999 ? {no_fix: true} : {}),
+  ...(e.client?.startsWith('app.') ? {from_app: true} : {}),
 });
 
 export function reasonText(e: MowerEvent): string {
@@ -524,6 +525,8 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
           : e.reason === 'OBSTACLE'
             ? tr('It goes on by itself once the camera has seen the place free for a while.')
             : tr('It goes on by itself once that is over.');
+      if (e.reason === 'NO_WAY_AROUND')
+        return tr('It waits where it is. Take the obstacle away, then continue: it drives its plan as before and no longer keeps clear of the spot.');
       if (e.reason === 'SCHEDULE')
         return tr("The schedule ended mowing, but it can't go home by itself from here, so it waits where it is. Continue it or take it home, the next plan carries on with the job.");
       // a reason to go home, but it has no way there (no docking station, no contacts at the back)
@@ -564,6 +567,22 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       );
     case 'DOCKING_WITHOUT_MARKER':
       return dockCameraText(e);
+    // MowBite OS's catalog has these words
+    case 'DOCK_OUTSIDE_AREAS':
+      return e.reason === 'STATION_OUTSIDE'
+        ? tr('Record a navigation area around the docking station that touches the mowing area.')
+        : tr('Record the mowing area or a navigation area up to and around the docking station.');
+    case 'DRIVE':
+      if (e.reason !== 'TRANSIT_FAILED') return undefined;
+      if (e.cause === 'START_OUTSIDE') return tr('Drive the mower back into an area by remote control, then try again.');
+      if (e.cause === 'NOT_READY') return tr('Try again in a moment.');
+      if (!e.cause || e.cause === 'NO_WAY' || e.cause === 'GOAL_OUTSIDE')
+        return tr('Record the mowing area or a navigation area up to the goal, and keep obstacle areas off the way.');
+      return undefined;
+    case 'OBSTACLE_BUMPED':
+      return tr('It keeps clear of the spot until it is back on the docking station. If no way leads past it, it pauses.');
+    case 'REMOTE_STOP':
+      return tr('A stop that needs no login stopped the mower. It drives again only once the emergency stop is reset in the app or STOP is held at the mower.');
     case 'NAVIGATION_ERROR':
       return tr(
         "It couldn't follow the mowing path and the recovery didn't help, so it paused. Often something is in the way, or the path runs too close to an obstacle or the edge.",

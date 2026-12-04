@@ -118,7 +118,11 @@
 }
 
 .card button:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 

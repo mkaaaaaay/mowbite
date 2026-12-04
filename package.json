@@ -1,9 +1,9 @@
 {
   "name": "mowbite",
-  "version": "1.5.0-beta.3",
+  "version": "1.5.0-preview.22",
   "osApi": {
     "min": 11,
-    "max": 69,
+    "max": 79,
     "break": 1
   },
   "private": true,
@@ -27,6 +27,7 @@
     "@capacitor/share": "8.0.2",
     "buffer": "^6.0.3",
     "clipper-lib": "^6.4.2",
+    "fflate": "0.8.3",
     "mqtt": "^5.16.0",
     "next": "16.4.5",
     "polygon-clipping": "^0.15.7",

@@ -64,7 +64,13 @@ export default function Joystick({
       onLostPointerCapture={release}
     >
       <span className={styles.cross} />
-      <div className={styles.knob} style={{transform: `translate(${knob?.x ?? 0}px, ${knob?.y ?? 0}px)`}} />
+      <div className={styles.knob} style={{transform: `translate(${knob?.x ?? 0}px, ${knob?.y ?? 0}px)`}}>
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
     </div>
   );
 }
