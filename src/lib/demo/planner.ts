@@ -3,7 +3,8 @@ import {IGNORED, RECORDED_LOOP} from '../recordedLoop';
 import {demoFlags} from './flags';
 
 // planner.settings(.set) for the click tests (window.mowbiteDemoPlanner), stored from mowbiteDemoPlannerSet; with
-// mowbiteDemoLoopIgnored the reason it goes without the recorded outline pass. jobOpen: the demo has a job
+// mowbiteDemoLoopIgnored the reason it goes without the recorded outline pass, with mowbiteDemoDrawnDefault its
+// drawn_edge_default. jobOpen: the demo has a job
 
 type Key = {value: unknown; type: string; unit?: string; choices?: string[]};
 const num = (value: number): Key => ({value, type: 'number', unit: 'm'});
@@ -36,6 +37,7 @@ export function demoPlanner(jobOpen: () => boolean) {
         ]),
       ),
       job_open: jobOpen(),
+      ...(typeof demoFlags().mowbiteDemoDrawnDefault === 'string' && {drawn_edge_default: demoFlags().mowbiteDemoDrawnDefault}),
     };
   };
   return {

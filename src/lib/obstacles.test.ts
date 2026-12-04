@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {justSeen, mergeObstacles, modeMax, obstacleName, sameObstacles, sinceOf, withoutObstacle, wouldStop, type Obstacle} from './obstacles';
+import {justSeen, lostSince, mergeObstacles, modeMax, obstacleName, sameObstacles, sightLost, sinceOf, withoutObstacle, wouldStop, type Obstacle} from './obstacles';
 
 const seen = (id: number, last_t: number, more: Partial<Obstacle> = {}): Obstacle => ({
   id,
@@ -64,5 +64,19 @@ describe('obstacles', () => {
     expect(obstacleName({kind: 'OBJECT', class: 'sports ball'})).toBe('Sports ball');
     expect(obstacleName({kind: 'OBJECT', class: 'bicycle'})).toBe('bicycle');
     expect(obstacleName({kind: 'UNKNOWN', class: ''})).toBe('Something');
+  });
+
+  it('says the sight gone only after 5 s without it, and not with obstacle_mode off', () => {
+    const dark = {ok: false, reason: 'TOO_DARK'};
+    // kept from when it went, not moved on by each answer
+    expect(lostSince(dark, undefined, 1000)).toBe(1000);
+    expect(lostSince(dark, 1000, 4000)).toBe(1000);
+    expect(lostSince({ok: true, reason: null}, 1000, 4000)).toBeUndefined();
+    expect(lostSince(undefined, 1000, 4000)).toBeUndefined();
+    expect(sightLost({mode: 'stop', sight: dark}, 1000, 5999)).toBeUndefined();
+    expect(sightLost({mode: 'stop', sight: dark}, 1000, 6000)).toBe(dark);
+    expect(sightLost({mode: 'off', sight: dark}, 1000, 9000)).toBeUndefined();
+    expect(sightLost({mode: 'show', sight: {ok: true, reason: null}}, 1000, 9000)).toBeUndefined();
+    expect(sightLost(undefined, 1000, 9000)).toBeUndefined();
   });
 });

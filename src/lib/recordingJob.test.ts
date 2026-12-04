@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {pinSquare} from '@/app/map/editing';
-import {dropsJob, lanesKey, MODE_GAP_MS} from './recordingJob';
+import {doubtsJob, dropsJob, lanesKey, MODE_GAP_MS} from './recordingJob';
 
 const square = (x: number, y: number, side: number) => [
   {x, y},
@@ -53,5 +53,13 @@ describe('the interrupted job after recording mode', () => {
     expect(lanesKey(again)).toBe(began);
     expect(lanesKey(map({...lawn, properties: {name: 'Front', type: 'mow'}}, pin('p', 2, 2)))).not.toBe(began);
     expect(lanesKey(map({...lawn, outline: square(0, 0, 10.05)}))).not.toBe(began);
+  });
+});
+
+describe('doubtsJob', () => {
+  it('tells a job still there after a mode not watched to its end, when the areas are others than it began with', () => {
+    expect(doubtsJob('b', 'a', true)).toBe(true);
+    expect(doubtsJob('a', 'a', true)).toBe(false);
+    expect(doubtsJob('b', 'a', false)).toBe(false);
   });
 });

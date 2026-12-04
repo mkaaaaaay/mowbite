@@ -1,5 +1,5 @@
-import {scrub} from './gardenExport';
-import {describe, explain, noteworthy, OUTCOMES, rawLine, withState, type MowerEvent, type Run} from './events';
+import {PRIVATE_PARAM} from './support/redact';
+import {describe, explain, noteworthy, OUTCOMES, withState, type MowerEvent, type Run} from './events';
 import {gpsBefore, gpsOffOnPurpose, type GpsSample} from './gpslog';
 import {leftoverAreas} from './leftovers';
 import {containsPoint, polygonArea} from './geometry';
@@ -25,7 +25,11 @@ export interface SensorBucket {
 }
 
 export interface DiagnosisInput {
-  run: Run;
+  // the time it's about: a run from a minute before to a minute after, or any span of time
+  span: {from: number; to: number};
+  run?: Run;
+  // what the mower said in the span, with the areas' names as they should be in the file
+  events: MowerEvent[];
   appVersion: string;
   created: number; // unix s
   methods: string[] | null;
@@ -38,15 +42,12 @@ export interface DiagnosisInput {
   ros: RosLogLine[];
   plannerLines: PlannerLine[] | null;
   sensors: SensorBucket[];
-  drive: unknown;
   // the map as the run left the dock (kept by the container when it changed), null when there's none for it
   startMap: MowerMap | null;
   // the plans of the areas as the mower started on them
   plans: KeptPlan[];
   // the settings kept when the run left the dock, null when the container has none for it (older data)
   snapshot: {t: number; params: Record<string, unknown> | null; planner: Record<string, unknown> | null} | null;
-  // the garden to plan and drive it again (lib/gardenExport), last in the file
-  garden?: unknown;
   // the mower runs MowBite OS: no names of OpenMower in the file
   os?: boolean;
 }
@@ -251,12 +252,28 @@ export function fromDock(x: number, y: number, dock: {position: {x: number; y: n
   return `${Math.abs(along).toFixed(2)} m ${along >= 0 ? 'past' : 'short of'} the dock point in its direction, ${Math.abs(side).toFixed(2)} m to the ${side >= 0 ? 'left' : 'right'}`;
 }
 
+// the index of the first sample after t (or at t, with atToo); the samples in time order
+function after(gps: readonly GpsSample[], t: number, atToo = false): number {
+  let lo = 0;
+  let hi = gps.length;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (gps[m].t < t || (!atToo && gps[m].t === t)) lo = m + 1;
+    else hi = m;
+  }
+  return lo;
+}
+// the last sample at or before t
+const lastAt = (gps: readonly GpsSample[], t: number): GpsSample | undefined => gps[after(gps, t) - 1];
+
 // how the position at a moment was known: gps, or the wheels only since the last real gps sample
 function positionSource(gps: readonly GpsSample[], t: number): string {
-  const at = gps.filter((s) => s.t <= t + 1).pop();
+  const at = lastAt(gps, t + 1);
   if (!at || t - at.t > 5) return '';
   if (at.acc !== null && !at.stale) return `position with GPS (${cm(at.acc)})`;
-  const lastReal = gps.filter((s) => s.t <= t && s.acc !== null && !s.stale).pop();
+  let i = after(gps, t);
+  while (i > 0 && (gps[i - 1].acc === null || gps[i - 1].stale)) i--;
+  const lastReal = gps[i - 1];
   return `position from wheel odometry only${lastReal ? ` (no GPS since ${stamp(lastReal.t)}, ${Math.round(t - lastReal.t)} s)` : ''}, can be off by a metre or more`;
 }
 
@@ -336,8 +353,13 @@ const angleDeg = (a: number) => ((((a * 180) / Math.PI) % 360) + 540) % 360 - 18
 export function planSpot(plan: KeptPlan, path: number, index: number, x: number, y: number, heading?: number | null) {
   const p = plan.paths[path];
   if (!p || p.points.length < 2 || p.poseIndex.length !== p.points.length) return null;
+  // the last point at or before the index (poseIndex grows along the path)
   let k = 0;
-  while (k + 1 < p.poseIndex.length && p.poseIndex[k + 1] <= index) k++;
+  for (let hi = p.poseIndex.length - 1; k < hi; ) {
+    const m = (k + hi + 1) >> 1;
+    if (p.poseIndex[m] <= index) k = m;
+    else hi = m - 1;
+  }
   const a = p.points[k];
   const b = p.points[Math.min(k + 1, p.points.length - 1)];
   const span = p.poseIndex[Math.min(k + 1, p.poseIndex.length - 1)] - p.poseIndex[k];
@@ -365,16 +387,6 @@ export function planSpot(plan: KeptPlan, path: number, index: number, x: number,
   };
 }
 
-// the plan the mower was on at a sample: its area (index among the mowing areas of the map) and the latest plan kept
-// for it before
-function planOf(d: DiagnosisInput, s: GpsSample): KeptPlan | null {
-  const map = d.startMap ?? d.map;
-  if (!map || s.area === undefined || s.area === null || s.area < 0) return null;
-  const area = map.areas.filter((a) => a.properties.type === 'mow')[s.area];
-  if (!area) return null;
-  return d.plans.filter((p) => p.areaId === area.id && p.t <= s.t + 2).pop() ?? null;
-}
-
 const fmt1 = (v: number | null | undefined, unit: string, digits = 1) => (v === null || v === undefined ? '-' : `${v.toFixed(digits)}${unit}`);
 
 // the drive around a moment: mow motor, battery and the two drive escs, 30 s before to 10 s after
@@ -392,37 +404,19 @@ function driveAround(gps: readonly GpsSample[], t: number): string | null {
   );
 }
 
-// planner.drive per area: how many points of the track it checked and where the body got into the margins (x, y, how
-// far in m), the answer as it came where it looks different
-export function driveLines(drive: unknown, map: MowerMap | null | undefined): string[] {
-  const areas = (drive as {areas?: unknown} | null)?.areas;
-  if (!areas || typeof areas !== 'object') return [JSON.stringify(drive)];
-  return Object.entries(areas as Record<string, {checked?: unknown; places?: unknown}>).map(([id, a]) => {
-    const known = map?.areas.find((x) => x.id === id)?.properties.name;
-    // two areas of the same name told apart by their id
-    const twice = known !== undefined && map!.areas.filter((x) => x.properties.name === known).length > 1;
-    const name = known === undefined ? `"${id}"` : twice ? `"${known}" ${id}` : `"${known}"`;
-    const checked = typeof a?.checked === 'number' ? a.checked : 0;
-    const places = (Array.isArray(a?.places) ? (a.places as unknown[]) : []).filter(
-      (p): p is number[] => Array.isArray(p) && p.length >= 3 && p.slice(0, 3).every((v) => typeof v === 'number'),
-    );
-    if (!checked) return `  ${name}: not driven`;
-    if (!places.length) return `  ${name}: ${checked} points checked, the body kept its margins`;
-    const worst = places.reduce((w, p) => Math.max(w, p[2]), 0);
-    const shown = places.slice(0, 5).map((p) => `${p[0].toFixed(2)}, ${p[1].toFixed(2)} (${(p[2] * 100).toFixed(0)} cm)`);
-    return (
-      `  ${name}: ${checked} points checked, the body got into the margins at ${places.length} places, ${(worst * 100).toFixed(0)} cm the most: ` +
-      shown.join('; ') +
-      (places.length > shown.length ? `; and ${places.length - shown.length} more` : '')
-    );
-  });
+// a gps sample as the raw data has it, local metres to the millimetre; the second half only from newer containers
+export const GPS_COLUMNS = ['state', 'x', 'y', 'accuracy m', 'Wi-Fi dBm', 'charge V', 'charge A', 'heading', 'area', 'path', 'index', 'battery V', 'mow A', 'mow rpm', 'esc left °C', 'esc right °C'];
+export function gpsFields(s: GpsSample): string[] {
+  const v = (x: number | string | null | undefined) => String(x ?? '-');
+  const f = [s.state, s.x.toFixed(3), s.y.toFixed(3), `${s.acc === null ? '-' : s.acc.toFixed(3)}${s.stale ? '*' : ''}`, v(s.wifi), v(s.vCharge), v(s.iCharge)];
+  if (s.vBattery !== undefined) f.push(...[s.heading, s.area, s.path, s.pathIndex, s.vBattery, s.mowCurrent, s.mowRpm, s.escLeft, s.escRight].map(v));
+  return f;
 }
 
-export function buildDiagnosis(d: DiagnosisInput): string {
-  const {run, os = false} = d;
-  // OpenMower's names only on OpenMower
-  const term = os
-    ? {ros: 'mower log', rosLog: 'mower log', events: 'mower events', src: 'log', settings: 'Mower settings', paramsFile: '', plan: "the mower's plan", raw: 'Raw: mower events'}
+// OpenMower's names only on OpenMower
+const terms = (os: boolean) =>
+  os
+    ? {ros: 'mower log', rosLog: 'mower log', events: 'mower events', src: 'log', settings: 'Mower settings', paramsFile: '', plan: "the mower's plan"}
     : {
         ros: 'ROS',
         rosLog: 'ROS log',
@@ -431,29 +425,45 @@ export function buildDiagnosis(d: DiagnosisInput): string {
         settings: 'OpenMower',
         paramsFile: 'params/json, ',
         plan: "OpenMower's plan",
-        raw: 'Raw: OpenMower events (event_history)',
       };
+
+export function buildDiagnosis(d: DiagnosisInput): string {
+  const {run, events, os = false} = d;
+  const term = terms(os);
   const {ros, rosLog} = term;
-  // a minute before, what led to the start (a planner sending it out, the end of the run before)
-  const from = run.start - 60;
-  const to = run.end + 60;
+  // for a run a minute before, what led to the start (a planner sending it out, the end of the run before)
+  const {from, to} = d.span;
+  const start = run?.start ?? from;
+  const end = run?.end ?? to;
+  // a span may have several days
+  const time = (t: number) => stamp(t, !run);
+  // the plan the mower was on at a sample: its area (index among the mowing areas of the map) and the latest plan kept
+  // for it before
+  const mowAreas = (d.startMap ?? d.map)?.areas.filter((a) => a.properties.type === 'mow') ?? [];
+  const planOf = (s: GpsSample): KeptPlan | null => {
+    const area = s.area === undefined || s.area === null || s.area < 0 ? undefined : mowAreas[s.area];
+    return (area && d.plans.filter((p) => p.areaId === area.id && p.t <= s.t + 2).pop()) ?? null;
+  };
   const out: string[] = [];
   const h = (title: string) => out.push('', title, '-'.repeat(title.length));
 
   out.push('MowBite diagnosis', '=================');
-  out.push(`Run: ${stamp(run.start, true)} to ${stamp(run.end)} (${mins(run.end - run.start)}), outcome: ${OUTCOMES[run.outcome].label}`);
-  out.push(`Areas: ${run.areas.join(', ') || '-'}, blades on ${mins(run.bladeSeconds)}, job ${run.jobId ?? '-'}`);
-  out.push(`Created ${stamp(d.created, true)} with MowBite ${d.appVersion}, times are local (UTC${utcOffset(new Date(run.start * 1000).getTimezoneOffset())})`);
+  if (!run) out.push(`Time: ${stamp(from, true)} to ${stamp(to, true)}, not one run`);
+  else {
+    out.push(`Run: ${stamp(run.start, true)} to ${stamp(run.end)} (${mins(run.end - run.start)}), outcome: ${OUTCOMES[run.outcome].label}`);
+    out.push(`Areas: ${run.areas.join(', ') || '-'}, blades on ${mins(run.bladeSeconds)}, job ${run.jobId ?? '-'}`);
+  }
+  out.push(`Created ${stamp(d.created, true)} with MowBite ${d.appVersion}, times are local (UTC${utcOffset(new Date(start * 1000).getTimezoneOffset())})`);
 
   h('Summary');
-  if (d.gps) out.push(...gpsSummary(d.gps.filter((s) => s.t >= run.start && s.t <= run.end), d.gpsLimit));
+  if (d.gps) out.push(...gpsSummary(d.gps.slice(after(d.gps, start, true), after(d.gps, end)), d.gpsLimit));
   // how well the mower followed its plans while mowing: the largest distance across and where
   if (d.gps && d.plans.length) {
     let worst: {t: number; across: number; x: number; y: number} | null = null;
     let n = 0;
-    for (const s of d.gps) {
-      if (s.state !== 'MOWING' || s.t < run.start || s.t > run.end) continue;
-      const plan = planOf(d, s);
+    for (const s of d.gps.slice(after(d.gps, start, true), after(d.gps, end))) {
+      if (s.state !== 'MOWING') continue;
+      const plan = planOf(s);
       const spot = plan && planSpot(plan, s.path ?? -1, s.pathIndex ?? -1, s.x, s.y);
       if (!spot) continue;
       n++;
@@ -463,7 +473,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   }
   const sensors = new Map<string, {lo: number; hi: number}>();
   for (const b of d.sensors) {
-    if (b.t + 300 < run.start || b.t > run.end) continue;
+    if (b.t + 300 < start || b.t > end) continue;
     const s = sensors.get(b.id) ?? {lo: Infinity, hi: -Infinity};
     sensors.set(b.id, {lo: Math.min(s.lo, b.lo), hi: Math.max(s.hi, b.hi)});
   }
@@ -471,7 +481,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   // what's in the timeline, from a minute before the run to a minute after
   const inRun = (t: number) => t >= from && t <= to;
   out.push(
-    `Logs in this file: ${term.events} ${run.events.length}, ${ros} warnings/errors ${d.ros.filter((l) => inRun(l.t)).length}, planner lines ${
+    `Logs in this file: ${term.events} ${events.length}, ${ros} warnings/errors ${d.ros.filter((l) => inRun(l.t)).length}, planner lines ${
       d.plannerLines ? d.plannerLines.filter((l) => inRun(l.t)).length + (d.plannerLines.some((l) => l.t < from) ? '' : ' (the planner keeps them only since its last start)') : 'none (no planner.log)'
     }, GPS samples ${d.gps?.length ?? 'none'}`,
   );
@@ -482,7 +492,9 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   const problems: {t: number; lines: string[]}[] = [];
   const context = (t: number, x?: number, y?: number, type?: string) => {
     const lines: string[] = [];
-    const sample = d.gps?.filter((s) => s.t <= t + 1).pop();
+    const sample = d.gps && lastAt(d.gps, t + 1);
+    // what the helpers below look at, from a minute before to 10 s after
+    const near = d.gps && d.gps.slice(after(d.gps, t - 60, true), after(d.gps, t + 10));
     const px = x ?? sample?.x;
     const py = y ?? sample?.y;
     // from the dock while docking or undocking, on the map otherwise
@@ -493,42 +505,42 @@ export function buildDiagnosis(d: DiagnosisInput): string {
     }
     const src = d.gps ? positionSource(d.gps, t) : '';
     if (src) lines.push(`    ${src}`);
-    const b = d.gps && gpsBefore(d.gps, t, d.gpsLimit);
+    const b = near && gpsBefore(near, t, d.gpsLimit);
     if (b)
       lines.push(
         `    GPS the minute before: ${b.dockOff ? 'off in the dock approach (normal); ' : ''}${b.noFix - b.none} s over 5 cm, ${b.none} s no GPS, worst ${b.worst === null ? 'no GPS' : cm(b.worst)}` +
           (b.at ? `, at the moment ${b.at.acc === null ? 'none' : cm(b.at.acc)}` : ''),
       );
-    const c = d.gps && chargeContact(d.gps, t);
+    const c = near && chargeContact(near, t);
     if (c) lines.push(`    ${c}`);
-    const plan = sample && sample.state === 'MOWING' ? planOf(d, sample) : null;
+    const plan = sample && sample.state === 'MOWING' ? planOf(sample) : null;
     const spot = plan && sample && px !== undefined && py !== undefined ? planSpot(plan, sample.path ?? -1, sample.pathIndex ?? -1, px, py, sample.heading) : null;
     if (spot)
       lines.push(
         `    Plan: ${spot.where}; ${cm(spot.across)} beside the planned line, ${cm(spot.behind)} from where the plan was then` +
           (spot.headingOff === null ? '' : `, heading off by ${Math.round(spot.headingOff)}°`),
       );
-    const drive = d.gps && driveAround(d.gps, t);
+    const drive = near && driveAround(near, t);
     if (drive) lines.push(`    ${drive}`);
     return lines;
   };
   // emergency stops only in the ros log, the ones OpenMower wrote an EMERGENCY event for are there already. stops close
   // together (a bumper pressed again right after each reset) are one problem
-  const evStops = run.events.filter((e) => e.type === 'EMERGENCY' && e.emergency);
+  const evStops = events.filter((e) => e.type === 'EMERGENCY' && e.emergency);
   const notes: string[] = [];
   const groups: {t: number; end: number; reasons: Set<string>; inputs: Set<string>; n: number; lifted: string | null}[] = [];
-  for (const e of rosEmergencies(d.ros.filter((l) => l.t >= run.start && l.t <= run.end + 5))) {
+  for (const e of rosEmergencies(d.ros.filter((l) => l.t >= start && l.t <= end + 5))) {
     if (evStops.some((x) => Math.abs(x.t - e.t) < 2)) continue;
     // a bump driving into the dock that docked right after (no retry, no error) is how docking goes on some mowers
-    const docked = run.events.find((x) => x.type === 'DOCKED' && x.t >= e.t && x.t - e.t <= 5);
-    const failedAfter = run.events.some((x) => /DOCKING_(RETRY|FAILED)/.test(x.type) && x.t >= e.t && (!docked || x.t <= docked.t));
+    const docked = events.find((x) => x.type === 'DOCKED' && x.t >= e.t && x.t - e.t <= 5);
+    const failedAfter = events.some((x) => /DOCKING_(RETRY|FAILED)/.test(x.type) && x.t >= e.t && (!docked || x.t <= docked.t));
     // lifted and somewhere else a moment later: carried, most likely
     let lifted: string | null = null;
     if (/LIFT/.test(e.reasons) && d.gps) {
-      const before = d.gps.filter((g) => g.t <= e.t).pop();
-      const after = d.gps.find((g) => g.t >= e.t + 1 && g.t <= e.t + 4);
-      if (before && after && Math.hypot(after.x - before.x, after.y - before.y) > 0.2)
-        lifted = `lifted and moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(2)} m within ${(after.t - before.t).toFixed(0)} s: carried by hand?`;
+      const before = lastAt(d.gps, e.t);
+      const later = d.gps[after(d.gps, e.t + 1, true)];
+      if (before && later && later.t <= e.t + 4 && Math.hypot(later.x - before.x, later.y - before.y) > 0.2)
+        lifted = `lifted and moved ${Math.hypot(later.x - before.x, later.y - before.y).toFixed(2)} m within ${(later.t - before.t).toFixed(0)} s: carried by hand?`;
     }
     if (docked && !failedAfter) {
       notes.push(`${stamp(e.t)}  ${e.inputs.join(', ') || e.reasons} while docking, docked ${(docked.t - e.t).toFixed(1)} s later${lifted ? `, ${lifted}` : ''}`);
@@ -550,7 +562,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   }
   const resets = (from: number, to: number) => d.ros.filter((l) => l.t >= from && l.t <= to && /Got reset emergency action/.test(l.text)).length;
   // a docking retry or failure right after stops: they were its cause
-  const gaveUp = (g: {end: number}) => run.events.find((x) => /DOCKING_(RETRY|FAILED)|UNDOCKING_FAILED/.test(x.type) && x.t >= g.end && x.t - g.end <= 10);
+  const gaveUp = (g: {end: number}) => events.find((x) => /DOCKING_(RETRY|FAILED)|UNDOCKING_FAILED/.test(x.type) && x.t >= g.end && x.t - g.end <= 10);
   for (const g of groups) {
     const what = `${[...g.reasons].join(', ')}${g.inputs.size ? `; inputs: ${[...g.inputs].join(', ')}` : ''}`;
     const r = resets(g.t, g.end + 3);
@@ -565,7 +577,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
       const along = d.ros
         .filter((l) => l.t >= g.t && l.t <= g.end && /Emergency reason changed from: '' to/.test(l.text))
         // the same sample as "Where" takes for a single stop
-        .map((l) => d.gps!.filter((s) => s.t <= l.t + 1).pop())
+        .map((l) => lastAt(d.gps!, l.t + 1))
         .filter((s): s is GpsSample => !!s)
         .map((s) => (s.x - dock.position.x) * Math.cos(dock.heading) + (s.y - dock.position.y) * Math.sin(dock.heading));
       if (along.length > 1)
@@ -579,7 +591,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   }
 
   const dockingDistance = (d.snapshot?.params ?? d.params)['/mower_logic/docking_distance'];
-  for (const {event, state} of withState(run.events).filter(({event, state}) => noteworthy(event, state, os))) {
+  for (const {event, state} of withState(events).filter(({event, state}) => noteworthy(event, state, os))) {
     const lines = [`${stamp(event.t)}  ${describe(event, state, os).text}` + (event.x !== undefined ? `  at ${event.x.toFixed(2)}, ${event.y?.toFixed(2)}` : '')];
     const gpsTimeout = (d.snapshot?.params ?? d.params)['/mower_logic/gps_timeout'];
     let hint = explain(event, state, typeof gpsTimeout === 'number' ? gpsTimeout : undefined, os);
@@ -601,7 +613,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
 
   h(`Timeline (events, ${ros}, planner and GPS by time; repeats counted, filler lines only in the raw ${rosLog})`);
   const lines: Line[] = [
-    ...run.events.map((e) => ({t: e.t, src: 'event', text: `${e.type} ${describe(e, undefined, os).text}${e.x !== undefined ? ` (${e.x.toFixed(2)}, ${e.y?.toFixed(2)})` : ''}`})),
+    ...events.map((e) => ({t: e.t, src: 'event', text: `${e.type} ${describe(e, undefined, os).text}${e.x !== undefined ? ` (${e.x.toFixed(2)}, ${e.y?.toFixed(2)})` : ''}`})),
     // the planner's own warnings come in its log too, once is enough
     ...tidyRos(
       d.ros
@@ -613,18 +625,20 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   ].sort((a, b) => a.t - b.t);
   let started = false;
   for (const l of collapse(lines)) {
-    if (!started && l.t >= run.start) {
+    if (!started && run && l.t >= start) {
       out.push(`${'-'.repeat(11)}  run starts`);
       started = true;
     }
-    const more = l.n > 1 ? `  (${l.n}x until ${stamp(l.until)})` : '';
-    out.push(`${stamp(l.t)}  ${l.src.padEnd(15)} ${l.text.replace(/\n/g, '\n' + ' '.repeat(28))}${more}`);
+    const more = l.n > 1 ? `  (${l.n}x until ${time(l.until)})` : '';
+    const at = time(l.t);
+    // more lines of one under its text
+    out.push(`${at}  ${l.src.padEnd(15)} ${l.text.replace(/\n/g, '\n' + ' '.repeat(at.length + 18))}${more}`);
   }
 
   h('Settings');
   const snap = d.snapshot;
   const om = Object.entries(snap?.params ?? d.params)
-    .filter(([k]) => k.startsWith('/mower_logic/') || k.startsWith('/xbot_positioning/'))
+    .filter(([k]) => (k.startsWith('/mower_logic/') || k.startsWith('/xbot_positioning/')) && !PRIVATE_PARAM.test(k))
     .sort(([a], [b]) => a.localeCompare(b));
   // on MowBite OS by the setting's own name, without the node in front
   const key = (k: string) => (os ? k.replace(/^\/[^/]+\//, '') : k);
@@ -671,7 +685,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
     }
     // the planner says so when it hands mower_logic the leftover passes in place of an area's plan. armed alone they may
     // not be driven at all (the check after a run arms them and stays in for a few)
-    const leftovers = [...leftoverAreas((d.plannerLines ?? []).filter((l) => l.t >= run.start && l.t <= run.end))];
+    const leftovers = [...leftoverAreas((d.plannerLines ?? []).filter((l) => l.t >= start && l.t <= end))];
     if (leftovers.length)
       out.push(
         `  the mower drove the leftover passes, not the whole plan above: ${leftovers.map((id) => `"${shownMap?.areas.find((a) => a.id === id)?.properties.name ?? id}"`).join(', ')}`,
@@ -679,34 +693,7 @@ export function buildDiagnosis(d: DiagnosisInput): string {
   }
   out.push(`Mower answers: ${d.methods?.join(', ') ?? 'unknown (no rpc.methods)'}`);
 
-  if (d.drive) {
-    h('Planner body check of the real track (planner.drive)');
-    out.push(...driveLines(d.drive, shownMap));
-  }
-
-  out.push('', '', '########## Raw data ##########');
-  h(`Raw: ${ros} warnings and errors`);
-  out.push(...d.ros.filter((l) => l.t >= from && l.t <= to).map((l) => `${stamp(l.t)}  ${l.level.padEnd(5)} ${l.text}`));
-  h(term.raw);
-  // as the mower has them, without what the app works out (sentHome)
-  out.push(...run.events.map((e: MowerEvent) => rawLine(e)));
-  if (d.gps?.length) {
-    h('Raw: GPS once a second (time, state, x, y, accuracy m, Wi-Fi dBm, charge V, charge A, heading, area, path, index, battery V, mow A, mow rpm, esc left °C, esc right °C; * = accuracy left over)');
-    out.push(
-      ...d.gps.map(
-        (s) =>
-          `${stamp(s.t)} ${s.state} ${s.x.toFixed(3)} ${s.y.toFixed(3)} ${s.acc === null ? '-' : s.acc.toFixed(3)}${s.stale ? '*' : ''} ${s.wifi ?? '-'} ${s.vCharge ?? '-'} ${s.iCharge ?? '-'}` +
-          (s.vBattery === undefined
-            ? ''
-            : ` ${s.heading ?? '-'} ${s.area ?? '-'} ${s.path ?? '-'} ${s.pathIndex ?? '-'} ${s.vBattery ?? '-'} ${s.mowCurrent ?? '-'} ${s.mowRpm ?? '-'} ${s.escLeft ?? '-'} ${s.escRight ?? '-'}`),
-      ),
-    );
-  }
-  if (d.garden) {
-    h('Raw: the garden to plan and drive again (JSON, mowbite-garden-export)');
-    out.push(JSON.stringify(d.garden));
-  }
-  return scrub(out.join('\n') + '\n');
+  return out.join('\n') + '\n';
 }
 
 // the planner lines the container kept (docker/logkeeper.sh): "<unix time> <LEVEL> <message as in json>"

@@ -329,7 +329,11 @@
 }
 
 .controls button:disabled {
-  opacity: 0.35;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 
@@ -392,6 +396,11 @@
   border-color: var(--error);
   background: color-mix(in srgb, var(--error) 18%, transparent);
   color: var(--error);
+}
+
+/* the reset of a stop that came with the blade, for after switching off only: plain */
+.controls .resetLater {
+  grid-column: 1 / -1;
 }
 
 .controls .resetJobButton,

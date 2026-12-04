@@ -415,7 +415,11 @@ describe("the demo mower's container", () => {
     expect(lines.some((l) => l[0] === 'om_mow_motor_rpm' && Number(l[4]) > 2000)).toBe(true);
     const cycles = parseBattery(await (await demoFetch('/cgi-bin/battery')).text());
     expect(cycles.filter((c) => c.kind === 'charge').length).toBeGreaterThan(20);
-    expect((await demoFetch('/cgi-bin/roslog?oldest')).ok).toBe(false);
+    // the last week of the logs and the gps
+    const oldest = Number(await (await demoFetch('/cgi-bin/roslog?oldest')).text());
+    expect(Date.now() / 1000 - oldest).toBeCloseTo(7 * 86400, -2);
+    const t = Date.now() / 1000;
+    expect((await (await demoFetch(`/cgi-bin/gpslog?from=${Math.round(t - 3600)}&to=${Math.round(t)}`)).text()).split('\n').length).toBeGreaterThanOrEqual(720);
     await demoFetch('/cgi-bin/params', {method: 'POST', body: 'enabled 1\n/mower_logic/gps_timeout 20\n'});
     expect(parseKept(await (await demoFetch('/cgi-bin/params')).text())).toEqual({enabled: true, values: {gps_timeout: 20}});
     expect(await (await demoFetch('/version.json')).json()).toHaveProperty('version');

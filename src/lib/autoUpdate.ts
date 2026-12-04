@@ -72,8 +72,8 @@ export async function updaterWhere(): Promise<string | null> {
   }
 }
 
-export async function loadUpdate(): Promise<UpdateState | null> {
-  const res = await containerFetch(endpoint(), {cache: 'no-store'});
+export async function loadUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
+  const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
   if (!res?.ok) return null;
   const s = (await res.json()) as UpdateState;
   const at = Number(res.headers.get('X-Now'));
