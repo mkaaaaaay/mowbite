@@ -72,6 +72,11 @@ const OS_CARDS: [string, string, string?][] = [
     'If the sizes were changed after a drive, its values no longer fit: drive again. In the setup its step is ticked once you apply values or keep the sizes on purpose, a new drive opens it again.',
   ],
   [
+    'Values that stay fixed',
+    'Some sizes are known exactly from how the mower is built, on the Tron the antenna sits in the middle. You can switch such a value off on the calibration page: the drive then leaves it as it is and the result shows it as fixed.',
+    'If the drive measures a fixed value clearly differently, the result says so at the value: check whether the fixed value is right.',
+  ],
+  [
     'Afterwards: the docking station',
     'If the antenna sits differently than assumed, the docking station lies off on the map. MowBite tells you after applying: record the station again then, the record page guides you.',
   ],

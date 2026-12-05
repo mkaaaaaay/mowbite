@@ -25,6 +25,8 @@ export interface CalibValue {
   // within the fixed bounds and not poor: offered to take
   ok: boolean;
   warning: string | null;
+  // left out of this drive on purpose: fixed on the mower, or not measurable there; the warning says which
+  skipped: boolean;
 }
 
 export interface CalibResult {
@@ -75,7 +77,7 @@ export function readValue(v: Record<string, unknown> | null | undefined): CalibV
   const name = str(v?.name);
   if (!v || !name) return null;
   const quality = v.quality === 'good' || v.quality === 'fair' || v.quality === 'poor' ? v.quality : null;
-  return {name, value: num(v.value), unit: str(v.unit) ?? '', old: num(v.old), sigma: num(v.sigma), quality, ok: v.ok === true && num(v.value) !== null, warning: str(v.warning)};
+  return {name, value: num(v.value), unit: str(v.unit) ?? '', old: num(v.old), sigma: num(v.sigma), quality, ok: v.ok === true && num(v.value) !== null, warning: str(v.warning), skipped: v.skipped === true};
 }
 
 export function readResult(answer: unknown): CalibResult | null {
@@ -281,6 +283,8 @@ const SAYS: [RegExp, (n: string[], m: RegExpMatchArray) => string][] = [
     re(`left/right: the (left|right) wheel is in effect ${N} % smaller \\(diameter, wear, dirt\\): ${N} and ${N} ticks/m left and right; OpenMower has one ticks_per_m for both`),
     smallerWheel,
   ],
+  [/^fixed on this mower: not changed by the calibration$/, () => tr('Fixed on this mower: the calibration drive leaves it as it is.')],
+  [/^not measured on this platform \(no wheel ticks\)$/, () => tr('Not measured on this mower: it has no wheel ticks.')],
   [/^no wheel ticks recorded: the wheel distance comes only from them$/, () => tr('No wheel ticks recorded: the wheel distance comes only from them.')],
   [
     re(`left/right: the (left|right) wheel turns ${N} % faster than asked \\(motor, gearbox, control\\)`),
@@ -304,6 +308,20 @@ const SAYS: [RegExp, (n: string[], m: RegExpMatchArray) => string][] = [
   [/^the calibration is being evaluated$/, () => tr('The calibration is being worked out.')],
   [NONE_RECORDED, () => tr('No calibration recorded.')],
 ];
+
+// a value fixed on the mower that the drive measured clearly otherwise (more than 2 sigma off), by its name
+export interface Apart {
+  name: string;
+  fixed: number;
+  measured: number;
+  sigma: number;
+}
+const APART = re(`(\\w+) is fixed at (-?[\\d.]+(?:e[-+]?\\d+)?), but the drive says ${N} \\+- ${N} \\S+: is it set right\\?`);
+export function readApart(warning: string): Apart | null {
+  const m = warning.match(APART);
+  return m ? {name: m[1], fixed: +m[2], measured: +m[3], sigma: +m[4]} : null;
+}
+
 export function calibText(said: string): string {
   for (const [pattern, say] of SAYS) {
     const m = said.match(pattern);

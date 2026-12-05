@@ -10,6 +10,7 @@ import {useEggForced, useHalloween, useUmbrella} from '@/lib/eggs';
 import LogicHint from '@/components/LogicHint';
 import LoveMower from '@/components/LoveMower';
 import MapView from '@/components/MapView';
+import ResetEmergency from '@/components/ResetEmergency';
 import {useRecordingJob} from '@/components/RecordingWatch';
 import {useMapAhead} from '@/components/useMapAhead';
 import {CameraIcon, ChevronIcon, CloseIcon, HomeIcon, PauseIcon, PlayIcon, RecordIcon, SkipIcon, WarningIcon} from '@/components/icons';
@@ -40,10 +41,12 @@ import {gpsOffNow} from '@/lib/gpslog';
 import {fileDay} from '@/lib/history';
 import {describe, emergencyText, explain, groupRuns, noteworthy, OUTCOMES, resetRefusedText, stopReleaseText, type MowerEvent, type Run} from '@/lib/events';
 import {useOsApi, usePlatform, useStopRelease} from '@/lib/mowerOs';
+import {afterBladeStop, useBladeStop} from '@/hooks/useBladeStop';
 import CameraView from '@/components/CameraView';
 import {useCameras} from '@/hooks/useCameras';
 import {useObstacles} from '@/hooks/useObstacles';
 import {ObstacleCard} from '@/components/ObstacleCard';
+import {SightAtStart, SightBanner} from '@/components/ObstacleSight';
 import {useChargeConfirmed} from '@/hooks/useChargeConfirmed';
 import {mowerKey} from '@/lib/mowers';
 import {settingsStore, showDashCamera} from '@/lib/settings';
@@ -80,7 +83,8 @@ import {useLeftoverRun} from '@/hooks/useLeftoverRun';
 import MowerSwitch from '@/components/MowerSwitch';
 import {useMowerChoice} from '@/hooks/useMowerChoice';
 import {UpdateBanner} from '@/components/Updates';
-import {OsRestart, SetupWifiLost, SetupWifiOpen, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {HardwareOff, OsRestart, SetupWifiLost, SetupWifiOpen, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {useHardwareOff} from '@/lib/hostOs';
 import {ACTION, PARAM, RPC} from '@/lib/openmower';
 
 // skipping an area or a path drops what's left of it, so it goes out only after a few seconds; a second tap or leaving
@@ -224,12 +228,17 @@ export default function Home() {
   const {hasAction, publishAction} = useMowerActions();
   const methods = useRpcMethods();
   // an interrupted job still there after recording mode tried to drop it
-  const jobStays = useRecordingJob().drop === 'left';
+  const jobDrop = useRecordingJob().drop;
+  const jobStays = jobDrop === 'left';
+  // recording mode ended unwatched with other areas: the job may still follow the old map
+  const jobDoubt = jobDrop === 'doubt';
   const choice = useMowerChoice();
   const {infos, values} = useMowerSensors();
   const {refused, reset} = useEmergencyReset(!!state?.emergency);
   // the release with STOP at the mower, where it has one
   const stopRelease = useStopRelease();
+  // a stop that came with the blade of mowing by hand: not how to reset it
+  const bladeStop = useBladeStop();
   const justReset = useJustReset(!!state?.emergency);
   const justStopped = useJustStopped(!!state?.emergency);
   // a refused reset shows under the emergency stop already
@@ -242,6 +251,8 @@ export default function Home() {
   useMapAhead(map);
   const recent = useRecentRuns(state?.current_state);
   const why = useEmergencyReasons(!!state?.emergency, emergencySince(recent?.today));
+  // the drivers off after the installation: that, not the emergency it reports without them
+  const hardwareOff = useHardwareOff();
   const platform = usePlatform();
   const os = platform === 'os';
   const om = platform === 'om';
@@ -401,7 +412,7 @@ export default function Home() {
   // by current_area and the map like the progress (the history comes up to 30 s later), else by the last area event
   const onArea = current === 'MOWING' && (state?.current_area ?? -1) >= 0 ? map?.areas.filter((a) => a.properties.type === 'mow')[state!.current_area!] : undefined;
   const area = current === 'MOWING' ? onArea?.properties.name || lastOf((e) => e.type === 'AREA')?.area_name : undefined;
-  const head = state ? headline(state, docked, charger, charge, area, confirmed) : null;
+  const head = !state ? null : hardwareOff ? {title: tr('Hardware off'), tone: 'warn'} : headline(state, docked, charger, charge, area, confirmed);
 
   // dressed up: a towel at 42 %, an umbrella while it sits out the rain, a witch's hat on halloween
   const halloween = useHalloween();
@@ -493,6 +504,8 @@ export default function Home() {
         <UsbMode banner />
         <TrialConfirm banner />
         <SetupWifiOpen banner />
+        <HardwareOff banner />
+        <SightBanner />
 
         {!state &&
           (link.silent ? (
@@ -537,22 +550,28 @@ export default function Home() {
                 {/* which mower this is, with more than one to pick from */}
                 {choice.many && <span className={styles.mowerName}>{choice.name}</span>}
                 <h2>{head.title}</h2>
-                {!!state.emergency && why && <strong className={styles.reason}>{upperFirst(emergencyText(why))}</strong>}
+                {!!state.emergency && !hardwareOff && why && <strong className={styles.reason}>{upperFirst(emergencyText(why))}</strong>}
                 {/* MowBite OS didn't let go when it was reset, why and what to do instead of the usual words */}
-                {!!state.emergency && refused && <strong className={styles.refused}>{resetRefusedText(refused)}</strong>}
+                {!!state.emergency && !hardwareOff && refused && <strong className={styles.refused}>{resetRefusedText(refused)}</strong>}
                 {live ? (
                   <span className={styles.dim}>
-                    {state.emergency
-                      ? [refused ? explain(refused) : tr('Release the mower, then reset the emergency to drive again.'), stopRelease && stopReleaseText(stopRelease)]
-                          .filter(Boolean)
-                          .join(' ')
-                      : choosingPlatform(state)
-                        ? tr("MowBite OS doesn't know yet which mower this is, so it talks to no board. Choose it in the setup.")
-                        : pausedInDock && hasAction(ACTION.goHome)
-                          ? tr('Put in the dock by hand? Tap End here, then it counts as docked and charges. The next start mows on where it stopped.')
-                          : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
-                              .filter(Boolean)
-                              .join(' · ')}
+                    {hardwareOff
+                      ? tr('Switch the hardware on in the setup first.')
+                      : state.emergency
+                        ? [
+                            refused && explain(refused),
+                            bladeStop ? afterBladeStop() : !refused && tr('Release the mower, then reset the emergency to drive again.'),
+                            !bladeStop && stopRelease && stopReleaseText(stopRelease),
+                          ]
+                            .filter(Boolean)
+                            .join(' ')
+                        : choosingPlatform(state)
+                          ? tr("MowBite OS doesn't know yet which mower this is, so it talks to no board. Choose it in the setup.")
+                          : pausedInDock && hasAction(ACTION.goHome)
+                            ? tr('Put in the dock by hand? Tap End here, then it counts as docked and charges. The next start mows on where it stopped.')
+                            : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
+                                .filter(Boolean)
+                                .join(' · ')}
                   </span>
                 ) : link.resuming ? (
                   <span className={styles.dim}>{tr('connecting…')}</span>
@@ -592,6 +611,10 @@ export default function Home() {
 
             <div className={styles.controls}>
               {commandNote && <p className={[styles.commandNote, commandNote.warn ? styles.warn : ''].join(' ')}>{commandNote.text}</p>}
+              {/* the obstacle sensors don't see: said before a start, it isn't held back */}
+              {live && !driving && hasAction(ACTION.startMowing) && !state.emergency && !hardwareOff && (
+                <SightAtStart className={[styles.commandNote, styles.warn].join(' ')} />
+              )}
               {/* MowBite OS's calibration drive: its stop here too, its page has the rest */}
               {calibrationDrive && (
                 <div className={styles.calibrationDrive}>
@@ -600,11 +623,15 @@ export default function Home() {
                 </div>
               )}
               {/* first, the buttons below are locked until it's reset */}
-              {!!state.emergency && (
-                <button className={styles.reset} disabled={!live || justStopped} onClick={reset}>
-                  <WarningIcon size={20} />
-                  {tr('Reset emergency')}
-                </button>
+              {!!state.emergency && !hardwareOff && (
+                <ResetEmergency
+                  bladeStop={bladeStop}
+                  red={styles.reset}
+                  plain={styles.resetLater}
+                  disabled={!live || justStopped}
+                  onReset={reset}
+                  icon={20}
+                />
               )}
               {/* as wide as the card together, one alone the whole width. without the connection, and those held back
                   for a second after a tap or after the emergency reset (the row takes its button's place), they stay
@@ -675,8 +702,15 @@ export default function Home() {
                   {skip?.id === ACTION.skipPath ? tr('Undo ({n} s)', {n: skip.left}) : tr('Skip this path')}
                 </button>
               )}
-              {live && hasAction(ACTION.resetJob) && !state.emergency && jobStays && (
+              {live && hasAction(ACTION.resetJob) && !state.emergency && !hardwareOff && jobStays && (
                 <p className={[styles.commandNote, styles.warn].join(' ')}>{tr('The interrupted job still follows the old map. Drop it before the next start.')}</p>
+              )}
+              {live && hasAction(ACTION.resetJob) && !state.emergency && !hardwareOff && jobDoubt && (
+                <p className={[styles.commandNote, styles.warn].join(' ')} data-job-doubt>
+                  {tr(
+                    "The areas changed in recording mode while this app wasn't watching. The interrupted job may still follow the old map, also through a new obstacle. Drop it before you continue.",
+                  )}
+                </p>
               )}
               {live &&
                 hasAction(ACTION.resetJob) &&
@@ -707,7 +741,7 @@ export default function Home() {
               {/* idle in front of the station, where the mower offers it. both held a moment after the emergency's reset */}
               <DockingTest styles={styles} live={live && !justReset} idle={plainIdle(state) && !state.emergency && !charger} state={current} />
               {/* idle in the dock: what the last mow left, and mowing just that */}
-              {live && hasAction(ACTION.startMowing) && !state.emergency && !wasLeftovers && (
+              {live && hasAction(ACTION.startMowing) && !state.emergency && !hardwareOff && !wasLeftovers && (
                 <LeftoversCard
                   key={leftoverJob ?? ''}
                   jobId={leftoverJob}

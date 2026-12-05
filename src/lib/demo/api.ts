@@ -43,11 +43,14 @@ function backupList() {
   return backups;
 }
 
-// what the mower did at a moment (unix seconds): mowing, charging for an hour after it, or full in the dock. the latest
-// mow first, one taken up again is mowing while the one before would still be charging
+// the mow going on at a moment, the latest first: one taken up again is mowing while the one before would still be charging
+const mowAt = (t: number) => [...demoMows()].reverse().find((m) => t >= m.start && t < m.end);
+
+// what the mower did at a moment (unix seconds): mowing, charging for an hour after it, or full in the dock
 function phase(t: number): {mowing: boolean; charging: boolean; battery: number} {
+  const now = mowAt(t);
+  if (now) return {mowing: true, charging: false, battery: Math.max(0.05, 1 - (t - now.start) / 6000)};
   for (const m of [...demoMows()].reverse()) {
-    if (t >= m.start && t < m.end) return {mowing: true, charging: false, battery: Math.max(0.05, 1 - (t - m.start) / 6000)};
     const low = Math.max(0.05, 1 - (m.end - m.start) / 6000);
     const charged = (t - m.end) / 3600;
     if (t >= m.end && low + charged < 1) return {mowing: false, charging: true, battery: low + charged};
@@ -143,8 +146,52 @@ function batteryHistory(): string {
   return lines.join('\n');
 }
 
+// what the container keeps of the last week: the gps every 5 s (lib/gpslog), the ros warnings and the planner's lines
+const KEPT_DAYS = 7;
+const oldestKept = () => Math.round(Date.now() / 1000 - KEPT_DAYS * 86400);
+// "<unix time> ..." lines in [from, to]
+const within = (lines: string[], from: number, to: number) =>
+  lines
+    .filter((l) => {
+      const t = Number(l.split(' ')[0]);
+      return t >= from && t <= to;
+    })
+    .join('\n');
+
+function gpsHistory(from: number, to: number): string {
+  const dock = demoMap().docking_stations[0].position;
+  const lines: string[] = [];
+  for (let t = Math.ceil(Math.max(from, oldestKept()) / 5) * 5; t <= to; t += 5) {
+    const m = mowAt(t);
+    const a = m ? (t - m.start) / 60 : 0;
+    const [x, y] = m ? [dock.x + 3 + 2.5 * Math.sin(a), dock.y - 4 + 2 * Math.sin(a * 1.7)] : [dock.x, dock.y];
+    const charge = m ? '0.0 0.00' : '28.6 0.12';
+    const motor = m ? '1.42 3150 41.5 40.8' : '0.00 0 30.1 30.4';
+    lines.push(`${t} ${m ? 'MOWING' : 'IDLE'} ${x.toFixed(3)} ${y.toFixed(3)} 0.018 -61 ${charge} ${(a % 6.28).toFixed(3)} ${m ? 0 : '-'} - - 27.4 ${motor}`);
+  }
+  return lines.join('\n');
+}
+
+const rosHistory = (from: number, to: number) =>
+  within(
+    demoMows().flatMap((m) => [
+      `${(m.start + 2.4).toFixed(3)} WARN /mower_logic: Starting mowing, battery at 98%`,
+      `${(m.end - 30.2).toFixed(3)} WARN /mower_logic: Docking: GPS accuracy 0.04 m, approaching the dock`,
+    ]),
+    from,
+    to,
+  );
+
+const plannerHistory = (from: number, to: number) =>
+  within(
+    demoMows().flatMap((m) => [`${(m.start + 1.1).toFixed(3)} INFO planning area 1: 42 passes, 18.5 m2`, `${(m.start + 1.9).toFixed(3)} INFO plan kept`]),
+    from,
+    to,
+  );
+
 // what stats.sh counts, from the demo mows: blade time and 0.3 m/s with the blade by the hour, 40 m without a run.
 // the blades two thirds through their hours
+
 let parts: string[] | null = null;
 function demoStats(): {text: string; blade: number} {
   const now = Date.now() / 1000;
@@ -418,6 +465,8 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
   const {pathname, searchParams: q} = new URL(url, 'http://demo.invalid');
   const post = init?.method === 'POST';
   const body = typeof init?.body === 'string' ? init.body : '';
+  // a path that never answers (a click test's switch), until the one asking gives up
+  if (pathname === demoFlags().mowbiteDemoHang) return new Promise((_, fail) => init?.signal?.addEventListener('abort', () => fail(init.signal!.reason)));
   switch (pathname) {
     case '/version.json':
     case '/cgi-bin/version':
@@ -557,8 +606,20 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
       }
       return text(demoStats().text);
     }
+    case '/cgi-bin/gpslog': {
+      if (q.has('oldest')) return text(String(oldestKept()));
+      if (q.has('from')) return text(gpsHistory(Number(q.get('from')), Number(q.get('to'))));
+      // no plans or snapshots kept
+      return q.has('plans') ? text('') : missing();
+    }
+    case '/cgi-bin/roslog': {
+      if (q.has('oldest')) return text(String(oldestKept()));
+      const t = Number(q.get('t'));
+      return text(rosHistory(t - Number(q.get('before') ?? 120), t + Number(q.get('after') ?? 60)));
+    }
+    case '/cgi-bin/plannerlog':
+      return text(plannerHistory(Number(q.get('from')), Number(q.get('to'))));
     default:
-      // the kept ros log among others: the demo mower has none
       return missing();
   }
 }

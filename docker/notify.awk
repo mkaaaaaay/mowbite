@@ -143,6 +143,8 @@ function reason(j,   r, m) {
   if (r == "BLADE_REFUSED") return tx("the blade didn't switch on", "das Messer ging nicht an")
   if (r == "BLADE_SPINUP_FAILED") return tx("the blade didn't reach its speed", "das Messer kam nicht auf Drehzahl")
   if (r == "OBSTACLE") return tx("the camera still sees ", "die Kamera sieht noch ") kind_text(field(j, "kind")) tx(" in the way", " im Weg")
+  if (r == "NO_WAY_AROUND") return tx("no way past the obstacle it bumped into", "kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist")
+  if (r == "BLADE_NOT_RELEASED") return tx("the blade isn't released on this mower yet, finish the blade step of the setup", "das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen")
   m = field(j, "message")
   if (m != "") return m
   gsub(/_/, " ", r)

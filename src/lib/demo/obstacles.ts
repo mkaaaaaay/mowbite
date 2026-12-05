@@ -1,11 +1,13 @@
 import {fromBase64} from '../base64';
 import {OBSTACLE_MODES, RPC, TOPIC} from '../openmower';
 import {sha256Js} from '../sha256';
+import {demoFlags} from './flags';
 
 // What the obstacle sensors of a mower with MowBite OS saw, for the click tests (vision.obstacles.*), like MowBite OS
 // answers it. The demo is an OpenMower and has none, a test switches them on before the page loads
-// (window.mowbiteDemoObstacles). Two entries have a small photo of the garden, the person was seen with photos off.
-// The platform can stop for them and drive around them, the ball was driven around
+// (window.mowbiteDemoObstacles), a reason in window.mowbiteDemoSight takes their sight (TOO_DARK, say). Two entries
+// have a small photo of the garden, the person was seen with photos off. The platform can stop for them and drive
+// around them, the ball was driven around
 
 // a hedgehog and a ball on the lawn, 160 x 120
 const PHOTOS: Record<string, Uint8Array> = {
@@ -22,6 +24,10 @@ const photo = (name: string, box: {x: number; y: number; w: number; h: number}) 
 });
 const PIECE = 65536;
 const MODE_MAX = 'avoid';
+const sightNow = () => {
+  const reason = demoFlags().mowbiteDemoSight;
+  return typeof reason === 'string' ? {ok: false, reason} : {ok: true, reason: null};
+};
 const invalid = (field: string, message: string) => Object.assign(new Error(message), {code: -32602, data: {field, reason: 'INVALID'}});
 
 // now: the demo's clock in unix s. param: obstacle_mode and obstacle_photos as params.set has them
@@ -45,7 +51,7 @@ export function demoObstacles(deliver: (topic: string, text: string) => void, no
           mode: OBSTACLE_MODES[Math.min(param('obstacle_mode'), OBSTACLE_MODES.indexOf(MODE_MAX))] ?? 'off',
           mode_max: MODE_MAX,
           photos: !!param('obstacle_photos'),
-          sight: {ok: true, reason: null},
+          sight: sightNow(),
           limit: {entries: 200, bytes: 20971520, days: 14},
           obstacles: list.filter((o) => since === undefined || o.last_t > since),
         };

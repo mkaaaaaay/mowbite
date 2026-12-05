@@ -2,7 +2,7 @@ import {heldBack} from '@/hooks/useMowerActions';
 import {changeOf, readValue, type CalibResult, type CalibValue} from './calibration';
 import type {MowerEvent} from './events';
 import {geometryChanged, saveGeometry, type Geometry} from './mowerBody';
-import {CALIBRATION_PHASES, RPC} from './openmower';
+import {CALIBRATED_KEYS, CALIBRATION_FIXED_API, CALIBRATION_PHASES, RPC} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
 
 // MowBite OS's calibration drive (calibration.*, masterplan 3): the mower drives a lane to and fro by itself, without
@@ -53,7 +53,9 @@ export function stripCorners(space: CalibSpace, at: {x: number; y: number}): {x:
   return [corner(-over, space.width / 2), corner(space.lane_length + over, space.width / 2), corner(space.lane_length + over, -space.width / 2), corner(-over, -space.width / 2)];
 }
 
-export type OsStatus = 'done' | 'not_evaluated' | 'failed';
+export type OsStatus = 'done' | 'partial' | 'not_evaluated' | 'failed';
+// evaluated with values to take: all of them good (done) or only some (partial)
+export const evaluated = (status: OsStatus) => status === 'done' || status === 'partial';
 // the last calibration.apply of a result: when, the keys it took ([] for none on purpose) and the sizes' version after it
 export interface Applied {
   t: number;
@@ -93,7 +95,7 @@ function readApplied(v: unknown): Applied | null {
 export function readOsResult(answer: unknown): OsResult | null {
   const r = answer as Record<string, unknown> | null;
   if (!r || typeof r !== 'object' || !Array.isArray(r.values)) return null;
-  const status = r.status === 'done' || r.status === 'not_evaluated' || r.status === 'failed' ? r.status : null;
+  const status = r.status === 'done' || r.status === 'partial' || r.status === 'not_evaluated' || r.status === 'failed' ? r.status : null;
   const time = num(r.time);
   if (!status || time === null) return null;
   const b = (r.based_on ?? {}) as Record<string, unknown>;
@@ -119,10 +121,11 @@ export function readOsResult(answer: unknown): OsResult | null {
 }
 
 // What can be done with a value of the result as the mower's sizes are now. take: it can be ticked. applied: the mower
-// has it from this result. same: the mower had it before the drive already. The rest can't be taken: the planner
-// doesn't trust it (not_ok), the mower has no size for it (no_key), it's outside what the mower accepts
-// (out_of_range, never cut to fit), or the sizes were changed since the drive (stale, then for all of them)
-export type Offer = 'take' | 'applied' | 'same' | 'not_ok' | 'no_key' | 'out_of_range' | 'stale';
+// has it from this result. same: the mower had it before the drive already. The rest can't be taken: the drive left it
+// out (skipped, its warning says why), the planner doesn't trust it (not_ok), the mower has no size for it (no_key),
+// it's outside what the mower accepts (out_of_range, never cut to fit), or the sizes were changed since the drive
+// (stale, then for all of them)
+export type Offer = 'take' | 'applied' | 'same' | 'skipped' | 'not_ok' | 'no_key' | 'out_of_range' | 'stale';
 export interface Offered {
   value: OsValue;
   offer: Offer;
@@ -154,11 +157,12 @@ export function stale(result: OsResult, g: Geometry, apply = false): boolean {
 }
 
 export function offers(result: OsResult, g: Geometry, apply = false): Offered[] {
-  const old = result.status !== 'done' || stale(result, g, apply);
+  const old = !evaluated(result.status) || stale(result, g, apply);
   return result.values.map((value): Offered => {
     const s = sizeNow(g, value.key);
     const range = s && typeof s.min === 'number' && typeof s.max === 'number' ? {min: s.min, max: s.max} : {};
     const offer = ((): Offer => {
+      if (value.skipped) return 'skipped';
       if (!value.ok || value.value === null) return 'not_ok';
       if (!s) return 'no_key';
       if (old) return 'stale';
@@ -215,6 +219,22 @@ export function stationAgain(result: OsResult, offered: Offered[]): number | nul
     .map((o) => Math.abs(o.value.value! - o.value.old!));
   return result.stationAgain && moved.length ? Math.max(...moved) : null;
 }
+
+// the fixed keys as robot.geometry has them, null from an OS before api 75 or for a list that can't be read
+export function fixedKeys(g: Geometry | null, api: number): string[] | null {
+  const v = g?.calibration_fixed?.value;
+  return api >= CALIBRATION_FIXED_API && Array.isArray(v) && v.every((k) => typeof k === 'string') ? v : null;
+}
+// the list with key fixed or measured again, in the order of CALIBRATED. the OS takes it in place of the one before
+export function withFixed(fixed: string[], key: string, on: boolean): string[] {
+  const next = new Set(fixed);
+  if (on) next.add(key);
+  else next.delete(key);
+  return CALIBRATED_KEYS.filter((k) => next.has(k));
+}
+// a new list counts as a change of the sizes: a result not yet taken from no longer fits after it
+export const saveFixed = async (version: number, fixed: string[]): Promise<Geometry> =>
+  geometryChanged(await callCommand<Geometry>(RPC.geometrySet, {version, calibration_fixed: fixed}, 10000));
 
 // the drive's start and stop come together and only while its program runs, the result is there without it
 export const offersDrive = (methods: Set<string> | null | undefined) =>

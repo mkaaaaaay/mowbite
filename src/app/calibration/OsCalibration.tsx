@@ -17,10 +17,14 @@ import {dayClock} from '@/lib/dates';
 import {describe, reasonSentence} from '@/lib/events';
 import {fmt, tr} from '@/lib/i18n';
 import {loadGeometry, type Geometry} from '@/lib/mowerBody';
+import {useOsApi} from '@/lib/mowerOs';
+import {CALIBRATED} from '@/lib/openmower';
 import {
   backSettings,
   CHECK_EVERY_MS,
   CHECK_FRESH_MS,
+  evaluated,
+  fixedKeys,
   notTaken,
   offers,
   offersApply,
@@ -30,12 +34,14 @@ import {
   osCalibResult,
   osCalibStart,
   preselected,
+  saveFixed,
   setBack,
   setSizes,
   startRefused,
   stationAgain,
   stripCorners,
   takeSettings,
+  withFixed,
   type CalibProblem,
   type CalibSpace,
   type Offered,
@@ -159,7 +165,7 @@ function Values({
     <>
       {old && <p className={styles.warn}>{tr('The sizes were changed after this drive. Its values no longer fit: drive again.')}</p>}
       {offered.map((o) => (
-        <ValueCard key={o.value.name} v={o.value}>
+        <ValueCard key={o.value.name} v={o.value} result={result}>
           {o.offer === 'take' ? (
             <label className={styles.take}>
               <input
@@ -275,6 +281,67 @@ function Values({
   );
 }
 
+// which of the calibrated sizes the drive measures, a switch each: one switched off stays as it is (calibration_fixed)
+function Measured({
+  geo,
+  fixed,
+  result,
+  canChange,
+  onGeo,
+}: {
+  geo: Geometry;
+  fixed: string[];
+  result: OsResult | null;
+  canChange: boolean;
+  onGeo: (g: Geometry) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const keys = CALIBRATED.filter(([key]) => geo.settings[key]?.settable);
+  // a new list changes the sizes' version: what the last drive offers to take no longer fits then
+  const open = !!result && evaluated(result.status) && offers(result, geo, true).some((o) => o.offer === 'take');
+  const set = (key: string, measured: boolean) => {
+    setBusy(true);
+    setError(null);
+    saveFixed(geo.version, withFixed(fixed, key, !measured))
+      .then(onGeo, (e) => {
+        if (e instanceof RpcError && e.data?.reason === 'VERSION') loadGeometry().then(onGeo, () => {});
+        setError(geometryError(e));
+      })
+      .finally(() => setBusy(false));
+  };
+  if (!keys.length) return null;
+  return (
+    <section className={styles.card} aria-label={tr('What the drive measures')}>
+      <h2>{tr('What the drive measures')}</h2>
+      <p className={styles.dim}>{tr('Switch a value off only when it is known exactly, for example from how the mower is built. The drive then leaves it as it is.')}</p>
+      <div className={styles.checks}>
+        {keys.map(([key, name]) => {
+          const now = geo.settings[key].value;
+          return (
+            <label key={key} className={styles.check} data-key={key}>
+              <input type="checkbox" role="switch" checked={!fixed.includes(key)} disabled={!canChange || busy} onChange={(e) => set(key, e.target.checked)} />
+              <div>
+                {nameOf(name)}
+                <small>
+                  {typeof now === 'number' && showValue(name, now)}
+                  {fixed.includes(key) && ` · ${tr('fixed')}`}
+                </small>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      {open && <p className={styles.dim}>{tr('A change here means the values of the last drive can no longer be applied.')}</p>}
+      {error && (
+        <p className={styles.warn} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 // the last result as the OS keeps it: how the drive ended, and its values against the sizes the mower has now
 function Result({
   result,
@@ -328,7 +395,7 @@ function Result({
       <section className={styles.card}>
         <h2>{tr('Last calibration drive')}</h2>
         <p className={styles.dim}>{dayClock(result.time)}</p>
-        {result.status === 'done' ? (
+        {evaluated(result.status) ? (
           <p className={styles.lead}>
             {tr('From {m} m in {runs} runs and {turns} turns. Tick what to apply.', {
               m: fmt(result.basedOn.m, 0),
@@ -346,9 +413,9 @@ function Result({
             {result.error && <p className={styles.dim}>{calibText(result.error)}</p>}
           </>
         )}
-        {result.status === 'done' && !geo && <p className={styles.warn}>{tr("The mower's sizes didn't come, so nothing can be applied right now.")}</p>}
+        {evaluated(result.status) && !geo && <p className={styles.warn}>{tr("The mower's sizes didn't come, so nothing can be applied right now.")}</p>}
       </section>
-      {result.status === 'done' && geo && (
+      {evaluated(result.status) && geo && (
         <Values key={`${result.id}:${geo.version}`} result={result} offered={offers(result, geo, apply)} canChange={canChange} busy={busy} apply={apply} onSet={set} />
       )}
       {error && (
@@ -400,6 +467,7 @@ export function OsCalibration() {
 
   const [result, setResult] = useState<OsResult | null>(null);
   const [geo, setGeo] = useState<Geometry | null>(null);
+  const fixed = fixedKeys(geo, useOsApi());
   const connected = link.connected;
   // read when the page opens, after a drive and once the connection is back
   useEffect(() => {
@@ -562,6 +630,7 @@ export function OsCalibration() {
         )}
         {kept && !running && result && <Result result={result} geo={geo} canChange={live && idle} apply={offersApply(methods)} onGeo={setGeo} onResult={setResult} />}
         {kept && !running && !result && methods !== undefined && <p className={styles.dim}>{tr('Not driven yet')}</p>}
+        {!running && geo && fixed && <Measured geo={geo} fixed={fixed} result={result} canChange={live && idle} onGeo={setGeo} />}
         <Link href="/guide/calibration" className={`${styles.link} ${styles.guide}`}>
           <GuideIcon size={16} />
           {tr('How the calibration drive works')}

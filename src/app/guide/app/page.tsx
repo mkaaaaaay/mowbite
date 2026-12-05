@@ -5,14 +5,15 @@ import {useMowerSounds} from '@/hooks/useMowerSounds';
 import {obstacleMark} from '@/components/ObstacleGlyph';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {SHORT} from '@/lib/camera';
-import {useDockTestSeries} from '@/lib/mowerOs';
+import {useDockTestSeries, useOsApi} from '@/lib/mowerOs';
+import {REMOTE_STOP_API} from '@/lib/remoteStop';
 import {soundLanguageText} from '@/lib/openMowerSounds';
 import {DOCK_TEST_REACH, DOCK_TEST_RUNS, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
 import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
-// the dashboard's values, the cameras, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
+// the dashboard's values, the stop button, the cameras, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
 
 const DUR = SCREEN_LOOP;
 const {card, field, well, text, dim, accent, onAccent} = PAINT;
@@ -211,7 +212,7 @@ function ObstaclesArt() {
 
 const OBSTACLES_STEP: GuideStep = {
   title: 'Obstacles',
-  text: "A mower with MowBite OS and an obstacle sensor can show on the map what it saw. Switch it on in Settings › Mower › Obstacles. Each one is a round with a sign for a person, an animal or a thing, it pulses while it's just been seen. Tap the sign: when and how often it was seen and, with photos on, its photo with a box round it, to download as well. Delete one there, or all of them in the settings. Where the mower can, it also stops for them: it stands with the blade off and goes on by itself once the place is free. Set to drive around, it drives around an object that stands still, with the blade on, and the circle round it shows on the map as unmowed; people and animals it never drives around. Set to show, the settings count how often it would have stopped. The camera only looks ahead, it's a help and no replacement for keeping an eye on the mower. The photos stay on the mower and can show people.",
+  text: "A mower with MowBite OS and an obstacle sensor can show on the map what it saw. Switch it on in Settings › Mower › Obstacles. Each one is a round with a sign for a person, an animal or a thing, it pulses while it's just been seen. Tap the sign: when and how often it was seen and, with photos on, its photo with a box round it, to download as well. Delete one there, or all of them in the settings. Where the mower can, it also stops for them: it stands with the blade off and goes on by itself once the place is free. Set to drive around, it drives around an object that stands still, with the blade on, and the circle round it shows on the map as unmowed; people and animals it never drives around. Set to show, the settings count how often it would have stopped. When the sensor can't see, too dark or covered say, the overview says so with the reason: before a start and, a few seconds on, while the mower is out. It still mows then, but sees nothing in its way. The camera looks ahead. On a mower with a camera behind, that one looks back while it backs onto the docking station; near the station the mower then only stops for people and animals. If it can't see, the mower waits a few seconds, docks anyway and says so. The camera is a help and no replacement for keeping an eye on the mower. The photos stay on the mower and can show people.",
   Art: ObstaclesArt,
 };
 
@@ -260,6 +261,64 @@ const SOUNDS_STEP: GuideStep = {
   Art: SoundsArt,
 };
 
+// the support package's sheet: its parts ticked, the track left out, then saved
+function SupportArt() {
+  return (
+    <Scene label={tr('Support package')}>
+      <rect x={12} y={14} width={296} height={172} rx={12} style={card} />
+      <text x={26} y={40} fontSize={14} fontWeight={600} style={text}>
+        {tr('Support package')}
+      </text>
+      <Tick y={68} label={tr('Mower log')} />
+      <Tick y={92} label={tr('Events')} />
+      <Tick y={116} label={tr('Planner log')} />
+      <Tick y={140} label={tr('The driven track')} at={0.25} />
+      <g opacity={0}>
+        {appear(0.6)}
+        <rect x={190} y={150} width={104} height={28} rx={14} style={accent} />
+        <text x={242} y={168} fontSize={12} textAnchor="middle" style={onAccent}>
+          {tr('Save the file')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const SUPPORT_STEP: GuideStep = {
+  title: 'Support package',
+  text: 'If something went wrong, make a support package: at a run under Activity, or for the last days in the settings. You see every part before you save it and can leave parts out. The app uploads nothing.',
+  Art: SupportArt,
+};
+
+// the dashboard with the red STOP at the bottom right, pressed, and its answer coming up over it
+function StopArt() {
+  return (
+    <Scene label={tr('Stop button')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <Head name={tr('Back lawn')} />
+      <g opacity={0}>
+        {appear(0.45)}
+        <rect x={60} y={96} width={176} height={40} rx={10} style={field} />
+        <text x={72} y={121} fontSize={12} fontWeight={600} style={text}>
+          {tr('Mower stopped')}
+        </text>
+      </g>
+      <polygon points="262,140 280,140 293,153 293,171 280,184 262,184 249,171 249,153" style={{fill: '#c62828'}}>
+        {anim('opacity', DUR, [0, 0.3, 0.35, 0.4, 1], [1, 1, 0.6, 1, 1])}
+      </polygon>
+      <text x={271} y={166} fontSize={11} fontWeight={800} textAnchor="middle" style={{fill: '#fff'}}>
+        STOP
+      </text>
+    </Scene>
+  );
+}
+
+const STOP_STEP: GuideStep = {
+  title: 'Stop button',
+  text: "On a mower with MowBite OS a red STOP button sits at the bottom right while the mower drives, mows, calibrates or runs a setup step, also in an emergency stop and without the connection. While it stands calmly, in the dock or on the lawn, the button is gone. One press stops a mower that drives or mows, like STOP at the mower: the emergency stop is on then, and the dashboard says what to do next. Without Wi-Fi the press doesn't reach it, then press STOP at the mower. The button doesn't replace it.",
+  Art: StopArt,
+};
+
 const STEPS: GuideStep[] = [
   {
     title: 'Your dashboard',
@@ -285,13 +344,16 @@ export default function AppGuidePage() {
   const series = useDockTestSeries() ? ` ${tr(DOCK_TEST_SERIES, {n: DOCK_TEST_RUNS})}` : '';
   const testStep = {...DOCK_TEST_STEP, vars: {...DOCK_TEST_REACH, series}};
   const sounds = useMowerSounds()?.kind === 'openmower';
+  const stop = useOsApi() >= REMOTE_STOP_API;
   const steps = [
     ...STEPS.slice(0, 1),
+    ...(stop ? [STOP_STEP] : []),
     ...(cameras ? [CAMERA_STEP] : []),
     ...(obstacles ? [OBSTACLES_STEP] : []),
     ...(dockTest ? [testStep] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
     ...STEPS.slice(1),
+    SUPPORT_STEP,
   ];
   return <Guide steps={steps} done={{label: 'To the dashboard', href: '/'}} />;
 }

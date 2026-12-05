@@ -7,7 +7,8 @@ import de from './i18n/de';
 // (all of them, exactly, {present: true} for one that's there). {field} is put in as it is, {field:n} with n decimals,
 // "?" when it's missing. {X_clock} is a field X in unix s as the reader's own clock time (HH:MM), put in by the reader
 // itself: a variant with it has when X_clock and one without the time after it, for a reader that doesn't. no_fix is
-// put in the same way, true for an accuracy of 999 m and more (no position at all, not 999 m off). The severity is for
+// put in the same way, true for an accuracy of 999 m and more (no position at all, not 999 m off), and from_app, true for
+// a client that starts with "app." (the app's own). The severity is for
 // events that don't bring their own (OpenMower, MowBite OS before E6).
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -44,6 +45,9 @@ const STATE_NAMES: [string, string][] = [
   ['PAUSED', 'Paused'],
   ['AREA_RECORDING', 'Recording an area'],
 ];
+
+// why setup.ports.listen turned a port down, besides BUSY
+export const PORT_REFUSALS = ['PORT_UNKNOWN', 'PORT_IN_USE', 'PORT_NOT_OPENED', 'LISTENING'];
 
 // a step of recording an area the mower turned down (RECORDING_REFUSED, MowBite OS only), the recording stays open
 export const REFUSED_STEPS: Record<string, string> = {
@@ -98,6 +102,8 @@ export const EVENTS: Record<string, EventText> = {
       {when: {state: 'PAUSED', reason: {present: true}}, en: 'Paused', severity: 'warning'},
       // a step of the setup program that turns the wheels runs (api 44)
       alone({when: {state: 'IDLE', sub_state: 'SETUP'}, en: 'Setup step running'}),
+      // straight ahead until the heading is known, then the command that waited for it (api 79)
+      alone({when: {state: 'IDLE', sub_state: 'ALIGNING'}, en: 'Driving straight ahead to find its heading'}),
       // it runs as no mower yet (api 57)
       alone({when: {state: 'SETUP', sub_state: 'PLATFORM'}, en: 'Waiting for the choice of the mower'}),
       ...STATE_NAMES.map(([state, en]) => alone({when: {state}, en})),
@@ -188,6 +194,11 @@ export const EVENTS: Record<string, EventText> = {
       {en: 'Emergency stop', reason_is: 'emergency_bits'},
     ],
   },
+  // a stop on mowbite/stop, which needs no login, latched the emergency stop; once per latch (api 77)
+  REMOTE_STOP: {
+    severity: 'warning',
+    variants: [alone({when: {from_app: true}, en: 'Emergency stop sent from the app'}), alone({en: 'Emergency stop sent over the network'})],
+  },
   NAVIGATION_ERROR: {
     severity: 'error',
     reader_logic: true,
@@ -229,6 +240,7 @@ export const EVENTS: Record<string, EventText> = {
     severity: 'info',
     variants: [
       {when: {status: 'done'}, en: 'Calibration done'},
+      {when: {status: 'partial'}, en: 'Calibration drive done, some values usable', severity: 'warning'},
       {when: {status: 'not_evaluated'}, en: 'Calibration drive done, not evaluated', severity: 'warning'},
       {en: 'Calibration drive done, the evaluation failed', severity: 'warning'},
     ],
@@ -315,8 +327,19 @@ export const EVENTS: Record<string, EventText> = {
     severity: 'info',
     variants: [alone({when: {obstacle_id: {present: false}}, en: 'All seen obstacles deleted'}), alone({en: 'A seen obstacle deleted'})],
   },
-  // the obstacle sensors see again, or no longer and why
-  OBSTACLE_SIGHT: {severity: 'info', variants: [alone({when: {ok: true}, en: 'Obstacle detection sees again'}), {en: "Obstacle detection can't see"}]},
+  // the bumper stopped it, from now on it keeps out of a circle (keep_out_r) around the spot; once per hit (api 79)
+  OBSTACLE_BUMPED: one('Bumped into something, it drives around the spot from now on'),
+  // the obstacle sensors see again, or no longer and why, once more with at_start as a mowing job starts without sight
+  OBSTACLE_SIGHT: {
+    severity: 'info',
+    variants: [
+      alone({when: {ok: true}, en: 'Obstacle detection sees again'}),
+      {when: {at_start: true}, en: "Mowing started while obstacle detection can't see", severity: 'warning'},
+      {en: "Obstacle detection can't see"},
+    ],
+  },
+  // docking backs in although a sensor watching behind can't see, a reminder that leaves the sight as it is (api 80)
+  REVERSING_WITHOUT_SIGHT: {severity: 'warning', variants: [{en: "Docking backwards while obstacle detection behind can't see"}]},
   // the methods MowBite OS offers changed (a camera came up or its process ended), the app asks for them again
   METHODS_CHANGED: one("The mower's functions changed"),
   DRIVE: {
@@ -356,6 +379,8 @@ export const EVENTS: Record<string, EventText> = {
     variants: [{when: {area_type: 'nav'}, en: 'Navigation area recorded'}, {en: 'Mowing area recorded'}],
   },
   DOCK_RECORDED: one('Docking station recorded'),
+  // the docking station or the point in front of it outside the drivable areas, once when the map or the station change so
+  DOCK_OUTSIDE_AREAS: one('No way to the docking station', 'warning'),
   // after robot.geometry.set, the sizes it's about the app names itself (changed, below_default)
   GEOMETRY_CHANGED: {
     severity: 'info',
@@ -384,10 +409,24 @@ export const EVENTS: Record<string, EventText> = {
       alone({when: {what: 'safety_opened'}, en: 'Safety measured, the mower drives by itself again'}),
       // setup.platform.set chose another mower, MowBite OS starts again as it (api 57)
       alone({when: {what: 'platform'}, en: 'Mower chosen: {platform}'}),
+      // the first start of a step blade wrote allow_blade, MowBite OS restarts for it
+      alone({when: {what: 'blade_allowed'}, en: 'Blade allowed by the setup, MowBite OS restarts'}),
+      // the owner's measurement released its firmware on this mower, or a failed run took it back (api 73)
+      alone({when: {what: 'firmware_measured'}, en: 'Firmware released for this mower'}),
+      alone({when: {what: 'firmware_revoked'}, en: 'Firmware release taken back, a run failed', severity: 'warning'}),
       alone({en: 'Setup stage done'}),
     ],
   },
-  SETUP_REFUSED: one('Setup step refused'),
+  SETUP_REFUSED: {
+    severity: 'info',
+    variants: [
+      // setup.ports.listen turned down (api 71)
+      ...PORT_REFUSALS.map((reason) => ({when: {reason}, en: 'Port not listened to'})),
+      // BUSY carries no port, listenPort adds it
+      {when: {reason: 'BUSY', port: {present: true}}, en: 'Port not listened to'},
+      {en: 'Setup step refused'},
+    ],
+  },
   SETUP_BLOCKED: one('Setup step waiting'),
   // robot.geometry.set changed the sizes, the areas recorded on this mower couldn't take them
   RECORDED_BODY_KEPT: one('Sizes not saved with the areas', 'warning'),
@@ -530,6 +569,9 @@ export const REASONS: Record<string, Variant[]> = {
   ],
   NO_DOCK: [r('no docking station on the map')],
   DOCK_UNREACHABLE: [r('the docking station is outside the areas it may drive in')],
+  // DOCK_OUTSIDE_AREAS (api 79)
+  STATION_OUTSIDE: [r('the docking station is outside the areas it may drive in')],
+  APPROACH_OUTSIDE: [r('the point in front of the docking station is outside the areas it may drive in')],
   REFERENCE_MISMATCH: [
     r('the docking station is {distance:2} m from where the map has it, at most {limit:2} m allowed', {
       when: {distance: {present: true}, limit: {present: true}},
@@ -548,7 +590,24 @@ export const REASONS: Record<string, Variant[]> = {
     r('position accurate to {accuracy:2} m, {limit:2} m or better needed', {when: {limit: {present: true}}}),
     r('position accurate to {accuracy:2} m'),
   ],
-  NO_HEADING: [r('heading not known yet')],
+  // align: why the drive straight ahead that would find it can't run or brought none (api 79)
+  NO_HEADING: [
+    r('heading not known yet, finding it needs an RTK fix (accurate to {accuracy:2} m, {limit:2} m needed): wait for it or drive the mower 1 to 2 m straight ahead by remote control', {
+      when: {align: 'ACCURACY', accuracy: {present: true}, limit: {present: true}},
+    }),
+    r('heading not known yet, the position got worse than an RTK fix while finding it: drive the mower 1 to 2 m straight ahead by remote control', {
+      when: {align: 'ACCURACY'},
+    }),
+    r("heading not known yet, the mower's sizes aren't loaded yet: drive it 1 to 2 m straight ahead by remote control", {when: {align: 'BODY'}}),
+    r('heading not known yet, too little room here to find it ({needed:1} m all around needed): drive the mower 1 to 2 m straight ahead by remote control', {
+      when: {align: 'ROOM', needed: {present: true}},
+    }),
+    r("heading not known yet, {driven:1} m straight ahead didn't bring it: drive the mower 1 to 2 m straight ahead by remote control", {
+      when: {align: 'FAILED', driven: {present: true}},
+    }),
+    r('heading not known yet, drive the mower 1 to 2 m straight ahead by remote control', {when: {align: {present: true}}}),
+    r('heading not known yet'),
+  ],
   HEADING: [r('heading not good enough')],
   MAP_MISMATCH: [
     r('the map has no reference point recorded', {when: {datum_state: 'unbound'}}),
@@ -579,7 +638,17 @@ export const REASONS: Record<string, Variant[]> = {
   DONE: [r('arrived')],
   CANCELED: [r('canceled')],
   STOPPED: [r('stopped')],
-  TRANSIT_FAILED: [r('no way there could be planned')],
+  // DRIVE: cause what the planner found (api 79)
+  TRANSIT_FAILED: [
+    r('no way there on which the whole mower stays in the areas', {when: {cause: 'NO_WAY'}}),
+    r('the mower stands outside the areas it may drive in', {when: {cause: 'START_OUTSIDE'}}),
+    r('the goal is outside the areas it may drive in', {when: {cause: 'GOAL_OUTSIDE'}}),
+    r("the planner isn't ready yet", {when: {cause: 'NOT_READY'}}),
+    r("the planner didn't accept the request", {when: {cause: 'BAD_REQUEST'}}),
+    r('the search for a way reached its limit', {when: {cause: 'SEARCH_LIMIT'}}),
+    r('an error in the planner', {when: {cause: 'INTERNAL'}}),
+    r('no way there could be planned'),
+  ],
   FOLLOWER_REFUSED: [r("the path follower didn't take the path")],
   ALREADY_THERE: [r('already there')],
   PLANNER_TIMEOUT: [r('no answer from the planner')],
@@ -666,20 +735,27 @@ export const REASONS: Record<string, Variant[]> = {
   COVERED: [r('the lens is covered or dirty')],
   // STATE PAUSED (api 53)
   MAP_CHANGED: [r('the mowing areas changed while mowing, Continue plans anew')],
+  // the bumper hit something without a way around, the spot isn't kept in mind (api 79)
+  NO_WAY_AROUND: [r('no way past the obstacle it bumped into')],
   DOCK_CONTACT: [r('touched the docking station while mowing')],
   POSITION_UNSTABLE: [
     r('lost the position {times} times in a row without getting on', {when: {times: {present: true}}}),
     r('lost the position again and again without getting on'),
   ],
-  // STATE PAUSED and MOWING_REFUSED where obstacle_mode stops for them (api 51), kind the most serious one that holds it
+  // STATE PAUSED and a start turned down where obstacle_mode stops for them (api 51, drives api 79), kind the most serious
+  // one that holds it
   OBSTACLE: [
-    r('the camera still sees a person in the way', {when: {type: 'MOWING_REFUSED', kind: 'PERSON'}}),
-    r('the camera still sees an animal in the way', {when: {type: 'MOWING_REFUSED', kind: 'ANIMAL'}}),
-    r('the camera still sees an obstacle in the way', {when: {type: 'MOWING_REFUSED'}}),
+    ...['MOWING_REFUSED', 'DRIVE_REFUSED', 'CALIBRATION_REFUSED'].flatMap((type) => [
+      r('the camera still sees a person in the way', {when: {type, kind: 'PERSON'}}),
+      r('the camera still sees an animal in the way', {when: {type, kind: 'ANIMAL'}}),
+      r('the camera still sees an obstacle in the way', {when: {type}}),
+    ]),
     r('a person in the way', {when: {kind: 'PERSON'}}),
     r('an animal in the way', {when: {kind: 'ANIMAL'}}),
     r('an obstacle in the way'),
   ],
+  // MOWING_REFUSED with mow_with_blade while the driver doesn't let the blade turn (api 79)
+  BLADE_NOT_RELEASED: [r("the blade isn't released on this mower yet, finish the blade step of the setup")],
   // MOWING_REFUSED while the map of an older backup isn't confirmed (data.rollback.confirm)
   DATA_ROLLBACK: [r("the map of the restored backup isn't confirmed yet")],
   SELF_TEST: [r('the camera is still testing itself after the start, for that the mower has to stand with the blade off')],
@@ -742,7 +818,17 @@ export const REASONS: Record<string, Variant[]> = {
   UNKNOWN_REVISION: [r("the mower doesn't know this version")],
   // the calibration drive (CALIBRATION_REFUSED, CALIBRATION_FAILED): rate and limit in reports a second
   NO_RTK: [r('the exact position (RTK fix) was lost on the way', {when: {type: 'SETUP_STEP'}}), r('no RTK fix')],
+  // blocked_by: what ends the strip short (api 79)
   NO_ROOM: [
+    r('not enough room here, the drive needs {length:1} m and has {free_length:1} m, the docking station is in the way: drive the mower away from it', {
+      when: {blocked_by: 'station', length: {present: true}, free_length: {present: true}},
+    }),
+    r('not enough room here, the drive needs {length:1} m and has {free_length:1} m, an obstacle is in the way: drive the mower away from it', {
+      when: {blocked_by: 'obstacle', length: {present: true}, free_length: {present: true}},
+    }),
+    r('not enough room here, the drive needs {length:1} m and has {free_length:1} m, the area ends: drive the mower further into the area', {
+      when: {blocked_by: 'edge', length: {present: true}, free_length: {present: true}},
+    }),
     r('not enough room here, the drive needs {length:1} m and has {free_length:1} m', {
       when: {length: {present: true}, free_length: {present: true}},
     }),
@@ -797,7 +883,12 @@ export const REASONS: Record<string, Variant[]> = {
   STOPPED_EARLY: [r('a short trigger brought the emergency stop already')],
   WRONG_SIGN: [r('the motion sensor reported the move the other way round')],
   LIMIT: [r('a value is out of its bounds')],
-  NO_DATA: [r('no data from the inputs of the board', {when: {source: 'hw/inputs'}}), r('no data from board, motion sensor or GPS')],
+  NO_DATA: [
+    r('no data from the inputs of the board', {when: {source: 'hw/inputs'}}),
+    r('no link counts from the driver of the board', {when: {source: 'hw/link_stats'}}),
+    r("the mower didn't report its firmware after the restart", {when: {source: 'hw/capabilities'}}),
+    r('no data from board, motion sensor or GPS'),
+  ],
   INPUT_ACTIVE: [r('the input is still switched, let go of it first')],
   // the step that assigns the lines of the inputs (inputs_assign) and the lines of a step input
   LINE_SILENT: [r('line {lines} did not switch with any action', {when: {lines: {present: true}}}), r('a line of this input did not switch')],
@@ -807,6 +898,8 @@ export const REASONS: Record<string, Variant[]> = {
   // the table of inputs_assign or the date and stand time of summary, after the restart
   NOT_APPLIED: [
     r('the mower does not use what the step wrote, {key} is set by hand in the device file', {when: {key: {present: true}}}),
+    r('the drivers are still off after the restart', {when: {check: 'hardware'}}),
+    r("the mower doesn't use the release after the restart", {when: {check: 'firmware'}}),
     r('the mower does not use what the step wrote after the restart'),
   ],
   RESTART_FAILED: [r('MowBite OS was not back within {limit:0} s', {when: {limit: {present: true}}}), r('MowBite OS was not back in time')],
@@ -819,6 +912,12 @@ export const REASONS: Record<string, Variant[]> = {
   PLATFORM_FIXED: [r('the installation sets which mower this is')],
   UNKNOWN_PLATFORM: [r("this version of MowBite OS doesn't know the mower")],
   VERSION: [r('the setup changed in the meantime, try again')],
+  // setup.ports.listen turned down (api 71): by the node of the platform or another program that holds the port, the
+  // error of opening it
+  PORT_UNKNOWN: [r('the mower has no such port, reload the list')],
+  PORT_IN_USE: [r('{node} uses the port', {when: {node: {present: true}}}), r('{by} uses the port', {when: {by: {present: true}}}), r('a driver or another program uses the port')],
+  PORT_NOT_OPENED: [r("the port couldn't be opened ({error})", {when: {error: {present: true}}}), r("the port couldn't be opened")],
+  LISTENING: [r('another port is being listened to, wait for its result')],
   WRONG_METHOD: [r('this step is done another way')],
   // the steps that turn the wheels (kind drive) and the lock of the safety
   NOT_OFFERED: [r("the board of this mower doesn't offer this check")],
@@ -833,6 +932,8 @@ export const REASONS: Record<string, Variant[]> = {
   NOT_DONE: [r("the action wasn't done, the check doesn't count")],
   OUTDATED: [r('a new calibration drive ran or its values were changed since', {when: {step: 'calibration'}}), r('what the step checked no longer holds')],
   NOT_RELEASED: [r("the emergency stop of the step couldn't be released")],
+  // step position: the map didn't take the reference point it measured (api 79)
+  DATUM: [r("the position was exact, but the mower couldn't store the reference point of the garden")],
   NO_START: [r("the wheels or the blade didn't turn on the command")],
   NO_RESTART: [r("after the release the wheels didn't turn again")],
   NO_RETURN: [r("the driver of the board wasn't back within {limit:0} s", {when: {limit: {present: true}}}), r("the driver of the board wasn't back in time")],
@@ -840,6 +941,12 @@ export const REASONS: Record<string, Variant[]> = {
   STARTED_AGAIN: [r('a wheel or the blade turned while it had to stand')],
   WRONG_DIRECTION: [r('a wheel turned the other way round than asked')],
   WRONG_WHEEL: [r('another wheel than the right one turned, the motors are swapped')],
+  // the owner's measurement of firmware the driver doesn't list (api 73)
+  NOT_OPENED: [r("the driver didn't let the measurement run or ended it")],
+  RUN_AGAIN: [r('the run passed, {passed} of {needed} in a row so far', {when: {needed: {present: true}}}), r('the run passed, another one in a row has to pass')],
+  FIRMWARE_CHANGED: [r("the firmware changed during the run, it doesn't count")],
+  FIRMWARE_OLDER: [r("a board's firmware is older than every known one, update it with the vendor first")],
+  NO_DEVICE_ID: [r("the mower can't tell itself apart, the measurement isn't possible on it")],
 };
 
 // what led it in on a try that failed (guide at DOCKING_RETRY and DOCKING_FAILED), put before the rest
@@ -862,7 +969,7 @@ export const DOCK_CAUSES: Record<string, {help: string; fix: string}> = {
   },
   MARKER_MISMATCH: {
     help: 'The marker is not where the docking station was recorded in the map. The mower then docks neither by camera nor by its position.',
-    fix: 'Record the station again or check the calibration of the camera.',
+    fix: "Record the station again, with an exact position (RTK fixed). If that doesn't help, check the calibration of the camera.",
   },
 };
 // a docking test that couldn't start where the mower stands (cause at DOCKING_RETRY and DOCKING_FAILED), the catalog's

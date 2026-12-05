@@ -36,6 +36,8 @@ export interface Obstacle {
 interface Sight {
   ok: boolean;
   reason: string | null;
+  // the sensor without sight, only from OBSTACLE_SIGHT
+  source?: string;
 }
 export interface ObstacleList {
   // the one in effect, and the highest this platform can do (api 51)
@@ -54,6 +56,8 @@ export const PHOTO_PIECE = 65536;
 const PHOTO_BYTES = 1 << 20;
 // seen this recently, it's there now
 const JUST_SEEN_S = 10;
+// without sight this long before the app says so: none for a moment at a job's start
+export const SIGHT_LOST_MS = 5000;
 
 // the highest obstacle_mode to offer: show before api 51
 export const modeMax = (list: Pick<ObstacleList, 'mode_max'> | undefined) => Math.max(1, OBSTACLE_MODES.indexOf(list?.mode_max ?? 'show'));
@@ -68,6 +72,12 @@ export const forgetPhotos = (list: Obstacle[], id: number | null) =>
   list.forEach((o) => (id === null || o.id === id) && o.image && forgetImage(o.image.sha256));
 
 const newestFirst = (a: Obstacle, b: Obstacle) => b.last_t - a.last_t || b.id - a.id;
+
+// since when the sensors don't see (ms): kept while they still don't, from now once they stop, none while they see
+export const lostSince = (sight: Sight | undefined, before: number | undefined, now: number) => (!sight || sight.ok ? undefined : (before ?? now));
+// the sight to warn about: gone for SIGHT_LOST_MS with obstacle_mode not off
+export const sightLost = (head: Pick<ObstacleList, 'mode' | 'sight'> | undefined, lostAt: number | undefined, now: number) =>
+  head?.sight && head.mode !== 'off' && !head.sight.ok && lostAt !== undefined && now - lostAt >= SIGHT_LOST_MS ? head.sight : undefined;
 
 // the entries seen anew put over the ones known
 export function mergeObstacles(known: Obstacle[], newer: Obstacle[]): Obstacle[] {
