@@ -378,6 +378,14 @@ describe('what the container sends', {timeout: 30_000}, () => {
       "Steve didn't start mowing: position accurate to 0.12 m.",
     );
     expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"NO_HEADING"}'), os)[0].message).toBe("Steve didn't start mowing: heading not known yet.");
+    // api 79
+    const de = os.replace('lang en', 'lang de');
+    expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"BLADE_NOT_RELEASED","message":"Blade not released"}'), de)[0].message).toBe(
+      'Steve hat nicht mit dem Mähen begonnen: das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen.',
+    );
+    expect(run(event(100, '{"type":"STATE","state":"PAUSED","reason":"NO_WAY_AROUND","resume":"user","message":"No way around"}'), de)[0].message).toBe(
+      'Steve hat pausiert: kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist. Wartet, bis du fortsetzt.',
+    );
     expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"NO_SAFETY_MEASUREMENT"}'), os)[0].message).toBe(
       "Steve didn't start mowing: safety not yet verified on this platform, mowing and driving are blocked.",
     );

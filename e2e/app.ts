@@ -39,7 +39,7 @@ export const demoFlagNow = (page: Page, name: string, value: unknown) => page.ev
 
 // the demo mower as the app reaches it (lib/demo/client): what it has on a topic now, and a call to it like another phone
 // would make one
-type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'emergency' | 'refuseReset' | 'cameras' | 'set'>;
+type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'emergency' | 'refuseReset' | 'cameras' | 'set'> & {drop: () => void};
 export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
   await page.waitForFunction(() => 'mowbiteDemo' in window);
   return page.evaluate((t) => JSON.parse((window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.retained(t)[0][1]), topic);
@@ -49,10 +49,10 @@ export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
 export const demoState = async (page: Page) => (await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state;
 // it's out mowing when the demo opens: sent home, and the way there driven at once
 // the blade by hand in recording mode: on takes two taps, the second counts after a moment
-export async function bladeOn(page: Page) {
-  const on = page.locator('button:visible', {hasText: 'Blade on'});
+export async function bladeOn(page: Page, say: (text: string) => string = (text) => text) {
+  const on = page.locator('button:visible', {hasText: say('Blade on')});
   await on.click();
-  await expect(on).toHaveText('Sure? Blade on');
+  await expect(on).toHaveText(say('Sure? Blade on'));
   await page.waitForTimeout(700);
   await on.click();
 }
@@ -75,6 +75,8 @@ export const demoEmergency = (page: Page, reasons?: string[]) =>
 // a reset turned down the way MowBite OS does it (EMERGENCY_RESET_REFUSED with these fields), null lets it go again
 export const demoRefuseReset = (page: Page, why: Record<string, unknown> | null) =>
   page.evaluate((w) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.refuseReset(w), why);
+// the connection to the demo mower lost, for good
+export const demoDrop = (page: Page) => page.evaluate(() => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.drop());
 // what goes on around the demo mower (World.set), e.g. the receiver's accuracy
 export const demoAround = (page: Page, change: Parameters<World['set']>[0]) =>
   page.evaluate((c) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.set(c), change);

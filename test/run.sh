@@ -325,6 +325,17 @@ gets restoredslow 'abort_mowing$' 30 && [ -n "$(due restoredslow)" ] &&
   bad "scheduler: a stop time still counts as to come while it's carried out" "$(sent restoredslow)"
 nodue restoredslow 20
 expect "scheduler: and no longer once the mower is sent home and paused" "$(due restoredslow) $(slog restoredslow | grep -c '^stopped_end$')" " 1"
+# an OpenMower without the pause (params.set unanswered): the watch after the stop time goes on after a restart
+soon=$(($(date +%s) + 15))
+start restorednopause "$(state MOWING)" "$(base "$DAY")" "RUN_STATE=$((soon - 600)) $soon end front" RUN_DUE=1 UNANSWERED=params.set
+gets restorednopause 'abort_mowing$' 40
+sleep 14
+expect "scheduler: without the pause its stop time stays to come while it watches" "$([ -n "$(due restorednopause)" ] && echo kept)" "kept"
+homes=$(sent restorednopause | grep -c 'abort_mowing$')
+docker restart -t 1 mbt-restorednopause > /dev/null
+for _ in $(seq 40); do [ "$(sent restorednopause | grep -c 'abort_mowing$')" -gt "$homes" ] && break; sleep 1; done
+expect "scheduler: and after a restart of the container it's sent home again while it mows" \
+  "$([ "$(sent restorednopause | grep -c 'abort_mowing$')" -gt "$homes" ] && echo again)" "again"
 logs "scheduler: a failed undocking is logged" retry '^undock_failed path_failed 1( at=[0-9:]+)?$'
 logs "scheduler: and the plan started again" retry '^start_retry 2 3( at=[0-9:]+)?$' 30
 sleep 3

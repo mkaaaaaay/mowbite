@@ -163,6 +163,11 @@ export function liveNow(): boolean {
   start();
   return link.connected && !!link.state && Date.now() - link.lastAt <= STALE_MS;
 }
+// the last state as it is now, outside a page and without following it
+export function stateNow(): MowerState | null {
+  start();
+  return link.state;
+}
 // the states in which the mower is out: paused counts too, it's standing somewhere on the lawn then. recording drives
 // with gps as well
 export const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);

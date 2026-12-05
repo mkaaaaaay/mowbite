@@ -1,0 +1,102 @@
+/* bottom right above the tab bar, on desktop in the corner */
+.stop {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  /* shows up without a jump once the mower is out */
+  animation: stopIn 150ms ease-out;
+}
+
+.stop > * {
+  pointer-events: auto;
+}
+
+/* an octagon like the sign; the shape sits on a layer of its own, so the shadow and the focus ring aren't cut off */
+.button {
+  position: relative;
+  isolation: isolate;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  box-shadow: none;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.3));
+}
+
+.button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: polygon(29.3% 0, 70.7% 0, 100% 29.3%, 100% 70.7%, 70.7% 100%, 29.3% 100%, 0 70.7%, 0 29.3%);
+  background: #b3261e;
+}
+
+.stop .button:active {
+  box-shadow: none;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.3));
+  transform: scale(0.96);
+}
+
+.stop .button:active::before {
+  background: #8f1e18;
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--bubble);
+  color: var(--foreground);
+  font-size: 14px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+}
+
+.said span {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.bad {
+  border-color: var(--error);
+}
+
+@media (min-width: 900px) {
+  .stop {
+    bottom: 24px;
+    right: 24px;
+  }
+}
+
+@keyframes stopIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stop {
+    animation: none;
+  }
+}

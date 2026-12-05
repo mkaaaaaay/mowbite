@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoFlag, demoState, demoWith, expect, SIM, tab, test} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
 // them on. three entries, the hedgehog and the ball with a photo, the person without
@@ -79,6 +79,25 @@ test.describe('obstacles', () => {
     await tab(page, '/map').click();
     await expect(page.locator('polygon[data-area]:visible').first()).toBeVisible();
     await expect(page.locator('[data-obstacle]')).toHaveCount(0);
+  });
+
+  test("without sight: a banner while it's out, a few seconds late, a note before the start, which still goes", async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await demoFlag(page, 'mowbiteDemoSight', 'TOO_DARK');
+    await page.goto('/');
+    await expect(page.locator('[data-obstacle]:visible')).toHaveCount(3);
+    const banner = page.locator('[data-sight-lost]');
+    // not at once: at a job's start the sight may be gone for a moment
+    await expect(banner).toHaveCount(0);
+    await expect(banner).toContainText("Obstacle detection can't see: too dark to see", {timeout: 10000});
+    await expect(banner).toContainText('Keep an eye on it.');
+    await demoDocked(page);
+    await expect(banner).toHaveCount(0);
+    await expect(page.locator('[data-sight-start]')).toContainText("too dark to see. Starting works, but the mower won't see what's in its way.");
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await expect.poll(() => demoState(page)).not.toBe('IDLE');
+    await expect(page.locator('[data-sight-start]')).toHaveCount(0);
+    await expect(banner).toBeVisible();
   });
 
   test('without an obstacle sensor nothing of it shows', async ({page}) => {

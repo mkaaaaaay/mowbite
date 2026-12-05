@@ -1,6 +1,17 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+
+const asked = vi.hoisted(() => [] as unknown[]);
+vi.mock('./rpc', async (real) => ({
+  ...(await real<typeof import('./rpc')>()),
+  callRpc: async (_method: string, params: unknown) => {
+    asked.push(params);
+    return {url: 'http://mower:8890/cam?t=2', protocol: 'mjpeg', expires: 0};
+  },
+}));
 import {
   afterClosed,
+  leave,
+  openStream,
   ANSWER_MS,
   blockedHere,
   cameraLabel,
@@ -465,5 +476,23 @@ describe('a stream of a camera', () => {
       await refused;
       expect(Peer.made[0].open).toBe(false);
     }
+  });
+});
+
+describe('openStream', () => {
+  it('frees the place of the stream last left, once, only where the mower takes it', async () => {
+    asked.length = 0;
+    leave('http://mower:8890/cam?t=1');
+    await openStream('rear', 'mjpeg', undefined, true);
+    await openStream('rear', 'mjpeg', undefined, true);
+    leave('http://mower:8890/cam?t=2');
+    await openStream('front', 'mjpeg', false);
+    await openStream('front', 'mjpeg', false, true);
+    expect(asked).toEqual([
+      {id: 'rear', protocol: 'mjpeg', replaces: 'http://mower:8890/cam?t=1'},
+      {id: 'rear', protocol: 'mjpeg'},
+      {id: 'front', protocol: 'mjpeg', detections: false},
+      {id: 'front', protocol: 'mjpeg', detections: false},
+    ]);
   });
 });

@@ -11,6 +11,7 @@ import type {Datum} from '@/lib/imagery';
 import {RpcError} from '@/lib/rpc';
 import {rpcErrorText} from '@/lib/rpcText';
 import {sameContent, samePlanning} from '@/lib/sameMap';
+import {fileStamp} from '@/lib/dates';
 import {saveFile} from '@/lib/saveFile';
 
 export function useMapBackups(
@@ -92,10 +93,7 @@ export function useMapBackups(
     }
   };
   // a backup, or the map as it's shown now, as a file
-  const fileName = (t: Date, ext: string) => {
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `mowbite-map-${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}.${ext}`;
-  };
+  const fileName = (t: Date, ext: string) => `mowbite-map-${fileStamp(t)}.${ext}`;
   // with the datum it was made with: a backup's own, the mower's for the map shown
   const download = async (b: BackupInfo | null) => {
     const m = b ? await loadBackup(b.id) : shown && {map: shown, datum};

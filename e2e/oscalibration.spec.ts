@@ -186,6 +186,68 @@ test('a drive that was not evaluated has nothing to apply', async ({page}) => {
   await expect(page.getByRole('checkbox')).toHaveCount(0);
 });
 
+// the planner trusts only some of the values: those can be applied as after a whole evaluation
+test('a drive with only some values usable offers those', async ({page}) => {
+  await demoFlag(page, 'mowbiteDemoCalibResult', 'partial');
+  await onLawn(page);
+  await start(page);
+  await demoAhead(page, 60);
+  await expect(page.getByText('Calibration drive done, some values usable', {exact: true})).toBeVisible();
+  await expect(page.getByText('Not driven yet')).toHaveCount(0);
+  await expect(card(page, 'Distance per wheel turn').getByRole('checkbox')).toBeVisible();
+  await expect(page.getByRole('button', {name: /^Apply \d values?$/})).toBeVisible();
+});
+
+// calibration_fixed (api 75): the Tron's antenna sits in the middle, the drive leaves antenna_y as it is
+test('a value fixed on the mower is left out of the drive with why, and a switch each says what the drive measures', async ({page}) => {
+  await demoFlag(page, 'mowbiteDemoCalibFixed', ['antenna_y']);
+  await onLawn(page);
+  const measured = page.getByRole('region', {name: 'What the drive measures'});
+  const ahead = measured.getByRole('switch', {name: /Antenna ahead of the axle/});
+  await expect(measured.getByRole('switch', {name: /Antenna left of the middle/})).not.toBeChecked();
+  await expect(measured.getByRole('switch', {name: /Distance per wheel turn/})).toBeChecked();
+  // the antenna ahead fixed too: the next drive leaves both as they are
+  await expect(ahead).toBeChecked();
+  await ahead.click();
+  await expect(ahead).not.toBeChecked();
+  await expect(ahead).toBeEnabled();
+  await page.screenshot({path: test.info().outputPath('oscalib-measured.png'), fullPage: true});
+
+  await start(page);
+  await demoAhead(page, 60);
+  await expect(page.getByText('Calibration done', {exact: true})).toBeVisible();
+  const x = card(page, 'Antenna ahead of the axle');
+  await expect(x).toContainText('Fixed on this mower: the calibration drive leaves it as it is.');
+  // measured 9.7 cm off the fixed value: said at the value, not as a note below
+  await expect(x).toContainText('Is the fixed value right?');
+  await expect(x).not.toContainText('too inaccurate');
+  await expect(x.getByRole('checkbox')).toHaveCount(0);
+  const y = card(page, 'Antenna left of the middle');
+  await expect(y).toContainText('Fixed on this mower: the calibration drive leaves it as it is.');
+  await expect(y).not.toContainText('Is the fixed value right?');
+  await expect(page.getByText(/is fixed at/)).toHaveCount(0);
+  await expect(card(page, 'Distance per wheel turn').getByRole('checkbox')).toBeChecked();
+  await page.screenshot({path: test.info().outputPath('oscalib-fixed.png'), fullPage: true});
+
+  // a new list changes the sizes: the values of this drive no longer fit
+  await expect(measured.getByText('A change here means the values of the last drive can no longer be applied.')).toBeVisible();
+  await measured.getByRole('switch', {name: /Antenna ahead of the axle/}).click();
+  await expect(page.getByText('The sizes were changed after this drive. Its values no longer fit: drive again.')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(measured.getByRole('switch', {name: /Antenna ahead of the axle/})).toBeChecked();
+});
+
+test('an OS before api 75 has no switches for what the drive measures', async ({page}) => {
+  await demoFlag(page, 'mowbiteDemoOsApi', 74);
+  await demoFlag(page, 'mowbiteDemoCalibFixed', ['antenna_y']);
+  await onLawn(page);
+  await start(page);
+  await demoAhead(page, 60);
+  await expect(card(page, 'Distance per wheel turn').getByRole('checkbox')).toBeChecked();
+  await expect(page.getByRole('region', {name: 'What the drive measures'})).toHaveCount(0);
+  await expect(page.getByRole('switch')).toHaveCount(0);
+});
+
 test('the setup step, the settings and its guide lead to the calibration drive', async ({page}) => {
   await demoWith(page, 'Os', 'Calibration', 'Geometry', 'Setup');
   await page.goto('/setup/');

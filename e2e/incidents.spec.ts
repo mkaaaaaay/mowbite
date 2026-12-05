@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoEmergency, demoWith, expect, SIM, tab, test} from './app';
+import {demoEmergency, demoFlag, demoWith, expect, SIM, tab, test} from './app';
 
 // the blackbox of a mower with MowBite OS on the activity page: the demo is an OpenMower and keeps no incidents until
 // a test switches them on. with them it has a crash from yesterday and opens one for each problem
@@ -12,6 +12,15 @@ test.describe('incidents', () => {
     await expect(page.getByRole('button', {name: 'Problems'})).toBeVisible();
     await expect(page.locator('#blackbox')).toHaveCount(0);
     await expect(page.locator('#stops')).toHaveCount(0);
+  });
+
+  test('a journal that does not answer is said instead of loading on', async ({page}) => {
+    await demoWith(page, 'Incidents');
+    await demoFlag(page, 'mowbiteDemoJournalDown', true);
+    await page.goto('/activity/');
+    const box = page.locator('#blackbox');
+    await expect(box).toContainText('the journal is not running');
+    await expect(box).not.toContainText('loading…');
   });
 
   test('one looked into, downloaded and deleted', async ({page}) => {
@@ -41,6 +50,31 @@ test.describe('incidents', () => {
     await page.waitForTimeout(700);
     await crash.getByRole('button', {name: 'Sure? Delete'}).click();
     await expect(box).toContainText('No incidents kept.');
+  });
+
+  test('the whole runs downloaded where MowBite OS offers them, off at first', async ({page}) => {
+    await demoWith(page, 'Os', 'Incidents');
+    await page.goto('/activity/');
+    const crash = page.locator('#blackbox [data-incident]').filter({hasText: 'A process of MowBite OS ended by itself'});
+    await crash.getByRole('button', {expanded: false}).click();
+    const whole = crash.getByRole('checkbox', {name: 'Whole runs'});
+    await expect(whole).not.toBeChecked();
+    await expect(crash).not.toContainText('the file gets larger');
+    await whole.check();
+    await expect(crash).toContainText('With the whole runs from their start, not only the time around it, the file gets larger.');
+    const saved = page.waitForEvent('download');
+    await crash.getByRole('button', {name: 'Download'}).click();
+    expect(readFileSync(await (await saved).path()).length).toBe(600000);
+  });
+
+  test('no whole runs before api 79', async ({page}) => {
+    await demoWith(page, 'Os', 'Incidents');
+    await demoFlag(page, 'mowbiteDemoOsApi', 78);
+    await page.goto('/activity/');
+    const crash = page.locator('#blackbox [data-incident]').filter({hasText: 'A process of MowBite OS ended by itself'});
+    await crash.getByRole('button', {expanded: false}).click();
+    await expect(crash.getByRole('checkbox', {name: 'With position and date'})).toBeVisible();
+    await expect(crash.getByRole('checkbox', {name: 'Whole runs'})).toHaveCount(0);
   });
 
   test('a moment marked, and all deleted after asking', async ({page}) => {

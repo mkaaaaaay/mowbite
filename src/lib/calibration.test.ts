@@ -17,7 +17,7 @@ vi.mock('./rpc', () => ({callRpc: async () => ({}), callCommand: async () => ({}
 vi.mock('./autoUpdate', () => ({requestCalib: async () => {}, requestCalibBack: async () => {}}));
 
 vi.stubEnv('APP_CALIBRATION', '1');
-const {calibByHand, calibLeftOver, calibLines, calibMissing, calibProgress, calibStart, calibText, canCalibrate, changeOf, lackDone, lacks, noneRecorded, preselected, readLast, readPaths, readProgress, readResult} = await import('./calibration');
+const {calibByHand, calibLeftOver, calibLines, calibMissing, calibProgress, calibStart, calibText, canCalibrate, changeOf, lackDone, lacks, noneRecorded, preselected, readApart, readLast, readPaths, readProgress, readResult, readValue} = await import('./calibration');
 
 // an answer of planner.calib.result as the planner gives it (mowbite-calib/1)
 const answer = {
@@ -192,5 +192,23 @@ describe('a calibration', () => {
     );
     expect(calibText('no wheel ticks recorded: the wheel distance comes only from them')).toBe('No wheel ticks recorded: the wheel distance comes only from them.');
     expect(calibText('something new')).toBe('something new');
+  });
+
+  // values fixed on the mower or not measurable there: left out with why, not offered
+  it('reads a value the drive left out, with why', () => {
+    const fixed = readValue({name: 'antenna_offset_y', value: null, unit: 'm', old: 0, sigma: null, quality: 'poor', ok: false, warning: 'fixed on this mower: not changed by the calibration', skipped: true})!;
+    expect(fixed).toMatchObject({skipped: true, ok: false, value: null});
+    expect(preselected(fixed)).toBe(false);
+    expect(calibText(fixed.warning!)).toBe('Fixed on this mower: the calibration drive leaves it as it is.');
+    expect(calibText('not measured on this platform (no wheel ticks)')).toBe('Not measured on this mower: it has no wheel ticks.');
+    // a skipped that is no bool counts as measured, as on the mower
+    expect(readValue({name: 'ticks_per_m', value: 1000, ok: true, skipped: 'yes'})!.skipped).toBe(false);
+  });
+
+  it('reads the warning that a fixed value was measured clearly otherwise, by its name', () => {
+    expect(readApart('antenna_offset_y is fixed at 0.1, but the drive says 0.080 +- 0.0042 m: is it set right?')).toEqual({name: 'antenna_offset_y', fixed: 0.1, measured: 0.08, sigma: 0.0042});
+    expect(readApart('imu_roll is fixed at 1e-05, but the drive says 0.0300 +- 0.00175 rad: is it set right?')).toEqual({name: 'imu_roll', fixed: 1e-5, measured: 0.03, sigma: 0.00175});
+    expect(readApart('ticks_per_m is fixed at 1000, but the drive says 941.0 +- 3.00 ticks/m: is it set right?')?.measured).toBe(941);
+    expect(readApart('no RTK fixed positions (0)')).toBeNull();
   });
 });

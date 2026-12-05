@@ -57,11 +57,12 @@ export function getMqttClient(): MqttClient {
     client.on('connect', () => {
       if (handlers.size) client!.subscribe([...handlers.keys()].map(withPrefix));
     });
-    client.on('message', (full, payload) => {
+    client.on('message', (full, payload, packet) => {
       const topic = unprefix(full);
       if (topic === null) return;
-      if (held && !NEVER_HELD.some((t) => topic.startsWith(t))) held.list.push([topic, payload]);
-      else deliver(topic, payload);
+      const retained = !!packet?.retain;
+      if (held && !NEVER_HELD.some((t) => topic.startsWith(t))) held.list.push([topic, payload, retained]);
+      else deliver(topic, payload, retained);
     });
   }
   return client;
@@ -185,11 +186,12 @@ function connect(): MqttClient {
 // One listener for the whole app hands each message to whoever asked for its topic (without the prefix, + for one
 // level). Every topic is subscribed once, and again after a reconnect. The subscriptions stay when the last one
 // stops listening, retained topics like the map wouldn't come again otherwise.
-export type TopicHandler = (payload: Buffer, topic: string) => void;
+// retained: the one the broker kept, sent after subscribing, not one sent now
+export type TopicHandler = (payload: Buffer, topic: string, retained: boolean) => void;
 const handlers = new Map<string, Set<TopicHandler>>();
 
-function deliver(topic: string, payload: Buffer) {
-  for (const [t, set] of handlers) if (t === topic || matches(t, topic)) set.forEach((h) => h(payload, topic));
+function deliver(topic: string, payload: Buffer, retained: boolean) {
+  for (const [t, set] of handlers) if (t === topic || matches(t, topic)) set.forEach((h) => h(payload, topic, retained));
 }
 
 // While another page is being drawn the messages wait, at most ms, and come in one go once it's there (passMessages).
@@ -197,7 +199,7 @@ function deliver(topic: string, payload: Buffer) {
 // would only be drawn once its time ran out. An rpc's answer doesn't wait, its call would time out meanwhile; the
 // state, the actions and the events don't either, buttons and the emergency stop go by them
 const NEVER_HELD = [TOPIC.rpcResponse, TOPIC.robotState, TOPIC.actions, TOPIC.events];
-let held: {list: [string, Buffer][]; timer: ReturnType<typeof setTimeout>} | null = null;
+let held: {list: [string, Buffer, boolean][]; timer: ReturnType<typeof setTimeout>} | null = null;
 
 export function holdMessages(ms = 10000) {
   if (held) clearTimeout(held.timer);
@@ -209,7 +211,7 @@ export function passMessages() {
   if (!h) return;
   clearTimeout(h.timer);
   held = null;
-  for (const [topic, payload] of h.list) deliver(topic, payload);
+  for (const [topic, payload, retained] of h.list) deliver(topic, payload, retained);
 }
 
 const matches = (pattern: string, topic: string) => {
@@ -238,19 +240,24 @@ export function topicStore<T>(topic: string, initial: T, parse: (payload: Buffer
   let value = initial;
   let started = false;
   const listeners = new Set<() => void>();
-  return {
-    subscribe(listener: () => void) {
-      if (!started) {
-        started = true;
-        onTopic(topic, (payload, t) => {
-          try {
-            value = parse(payload, value, t);
-          } catch {
-            return; // malformed payload
-          }
-          listeners.forEach((l) => l());
-        });
+  // keeps from here on, before a page reads it: for a retained topic something else listens for too, the one message
+  // goes to those listening when the topic is first asked for
+  const start = () => {
+    if (started) return;
+    started = true;
+    onTopic(topic, (payload, t) => {
+      try {
+        value = parse(payload, value, t);
+      } catch {
+        return; // malformed payload
       }
+      listeners.forEach((l) => l());
+    });
+  };
+  return {
+    start,
+    subscribe(listener: () => void) {
+      start();
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

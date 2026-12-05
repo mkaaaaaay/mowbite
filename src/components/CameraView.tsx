@@ -7,17 +7,20 @@ import {useSure} from '@/hooks/useSure';
 import {
   afterClosed,
   blockedHere,
+  BUSY_RETRY_MS,
   cameraLabel,
   cameraParts,
   cameraReason,
   closed,
   fallbackProtocol,
   giveBack,
+  leave,
   openStream,
   pickProtocol,
   pictureRatio,
   playMjpeg,
   playWhep,
+  SETTLE_MS,
   streamFailure,
   streamUrl,
   unlockCamera,
@@ -26,7 +29,7 @@ import {
 import {tr, useLang} from '@/lib/i18n';
 import {useOsApi} from '@/lib/mowerOs';
 import {brokerHost} from '@/lib/mqttClient';
-import {CAMERA_DETECTIONS_API, CAMERA_LOCKED, RPC} from '@/lib/openmower';
+import {CAMERA_DETECTIONS_API, CAMERA_LOCKED, CAMERA_REPLACES_API, RPC} from '@/lib/openmower';
 import {isApp} from '@/lib/native';
 import {RpcError} from '@/lib/rpc';
 import {answerError, rpcErrorText} from '@/lib/rpcText';
@@ -73,7 +76,15 @@ export default function CameraView({plain, fill, onHide}: {plain?: boolean; fill
             {camera.reason === CAMERA_LOCKED && <Unlock id={camera.id} />}
           </Note>
         ) : (
-          shown && <Player key={`${camera.id} ${changes[camera.id] ?? 0} ${detections}`} camera={camera} detections={detections} onLive={setLive} />
+          shown && (
+            <Player
+              key={`${camera.id} ${changes[camera.id] ?? 0} ${detections}`}
+              camera={camera}
+              detections={detections}
+              replaces={api >= CAMERA_REPLACES_API}
+              onLive={setLive}
+            />
+          )
         )}
         {!plain && (
           <>
@@ -170,10 +181,12 @@ type Shown = {phase: 'connecting' | 'playing' | 'ended'} | {phase: 'failed'; tex
 
 // one connection to a camera, closed when it goes (another camera, the page left or put away). each try asks the
 // mower for a stream anew, its address is good for one connection
-function Player({camera, detections, onLive}: {camera: Camera; detections?: boolean; onLive: (live: boolean) => void}) {
+function Player({camera, detections, replaces, onLive}: {camera: Camera; detections?: boolean; replaces: boolean; onLive: (live: boolean) => void}) {
   const [shown, setShown] = useState<Shown>({phase: 'connecting'});
   useEffect(() => onLive(shown.phase === 'playing'), [shown.phase, onLive]);
   const [tries, setTries] = useState(0);
+  // whether a CAMERA_BUSY was tried again already, quietly
+  const busyTried = useRef(false);
   const video = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   // mjpeg once webrtc was turned down, until tried again
@@ -187,9 +200,12 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
     if (!protocol) return;
     let alive = true;
     let close: (() => Promise<void>) | null = null;
+    // the mower's url of the stream, its place freed by the next one
+    let url: string | null = null;
     const shut = () => {
       if (close) closed(close);
-      close = null;
+      if (url) leave(url);
+      close = url = null;
     };
     // (some browsers tell it with every frame)
     const playing = () => alive && setShown((s) => (s.phase === 'playing' ? s : {phase: 'playing'}));
@@ -202,26 +218,29 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
     };
     const failed = (text: string, detail?: string) => void (alive && setShown({phase: 'failed', text, detail}));
     (async () => {
+      await new Promise((settled) => setTimeout(settled, SETTLE_MS));
       // (the last one closed first, else switching could hold both places for a moment)
-      await afterClosed();
+      if (alive) await afterClosed();
       if (!alive) return;
-      const s = await openStream(camera.id, protocol, detections);
-      const url = streamUrl(s.url, brokerHost());
+      const s = await openStream(camera.id, protocol, detections, replaces);
+      const at = streamUrl(s.url, brokerHost());
       if (!alive) {
         // (the view went meanwhile: its place given back)
-        if (!blockedHere(url)) closed(() => giveBack(s, url));
+        leave(s.url);
+        if (!blockedHere(at)) closed(() => giveBack(s, at));
         return;
       }
-      if (blockedHere(url))
+      url = s.url;
+      if (blockedHere(at))
         return failed(tr("This page is open over https, the browser doesn't load the camera's picture over plain http. Open MowBite over http or use the app."));
       if (s.protocol === 'webrtc') {
         const v = video.current!;
         v.onplaying = playing;
-        close = await playWhep(url, v, ended);
+        close = await playWhep(at, v, ended);
       } else if (s.protocol === 'mjpeg') {
         const img = new Image();
         img.alt = '';
-        const stop = await playMjpeg(url, img, playing, ended);
+        const stop = await playMjpeg(at, img, playing, ended);
         // (one given up while it connected never gets onto the page)
         if (alive) box.current?.appendChild(img);
         close = async () => {
@@ -233,6 +252,9 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
     })().catch((e) => {
       if (e instanceof RpcError && e.data?.event === 'CAMERA_REFUSED' && other) {
         if (alive) setFallback(other);
+      } else if (e instanceof RpcError && e.data?.event === 'CAMERA_REFUSED' && e.data.reason === 'CAMERA_BUSY' && !busyTried.current) {
+        busyTried.current = true;
+        setTimeout(() => alive && setTries((t) => t + 1), BUSY_RETRY_MS);
       } else if (e instanceof RpcError && e.data?.event === 'CAMERA_REFUSED')
         failed(cameraReason(e.data.reason as string | undefined, e.data.message as string | undefined));
       else if (e instanceof RpcError) failed(rpcErrorText(e));
@@ -245,7 +267,7 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
       alive = false;
       shut();
     };
-  }, [camera.id, other, protocol, tries, detections]);
+  }, [camera.id, other, protocol, tries, detections, replaces]);
 
   if (!protocol) return <Note text={unknownProtocol(camera.protocols.join(', '))} />;
   const again = (
@@ -253,6 +275,7 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
       onClick={() => {
         setShown({phase: 'connecting'});
         setFallback(null);
+        busyTried.current = false;
         setTries(tries + 1);
       }}
     >
@@ -261,7 +284,8 @@ function Player({camera, detections, onLive}: {camera: Camera; detections?: bool
   );
   return (
     <>
-      <video ref={video} className={mjpeg ? styles.gone : undefined} autoPlay muted playsInline />
+      {/* (hidden until its picture plays: an empty one shows the browser's own play button on iPhones) */}
+      <video ref={video} className={mjpeg ? styles.gone : shown.phase === 'playing' ? undefined : styles.waiting} autoPlay muted playsInline />
       <div ref={box} className={styles.mjpeg} />
       {shown.phase === 'connecting' && <Note busy text={tr('Connecting to the camera…')} />}
       {shown.phase === 'ended' && (

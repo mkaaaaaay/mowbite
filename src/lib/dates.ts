@@ -1,5 +1,11 @@
 import {locale, monthStyle} from './i18n';
 
+// a day as YYYY-MM-DD in local time; the scheduler compares it with its own date in the browser's time zone
+export function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+// a time in a file name: YYYY-MM-DD-HHMM in local time
+export const fileStamp = (d: Date) => `${localDay(d)}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
 export const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 // today/yesterday in the app's language, like the weekday names. the formatters once per language, making them costs
@@ -79,3 +85,10 @@ export function duration(seconds: number) {
 
 // "20260926" (event history file name) -> Date
 export const parseDay = (d: string) => new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
+
+// [from, to) in pieces of at most a day (unix s): the mower's logs answer a day at a time
+export function dayPieces(from: number, to: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let a = Math.floor(from); a < to; a += 86400) out.push([a, Math.ceil(Math.min(to, a + 86400))]);
+  return out;
+}

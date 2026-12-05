@@ -405,3 +405,21 @@ export function BackIcon({size = 20}: IconProps) {
     </svg>
   );
 }
+
+// a crescent moon, for a quiet time
+export function MoonIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.2 15.3A9 9 0 0 1 8.7 3.8a9 9 0 1 0 11.5 11.5z" />
+    </svg>
+  );
+}
+
+// a light bulb, in front of showing a light on the mower
+export function BulbIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M12 2.5a6.5 6.5 0 0 0-3.8 11.8V17h7.6v-2.7A6.5 6.5 0 0 0 12 2.5zM9 21h6" />
+    </svg>
+  );
+}

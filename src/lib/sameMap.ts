@@ -2,7 +2,7 @@ import type {MowerMap} from '@/hooks/useMowerMap';
 import {openRings} from './rings';
 
 // area settings only newer openmower versions keep, older ones drop them when saving (pin too, its square says it then)
-export const NEW_AREA_SETTINGS = ['mowable', 'angle_min', 'angle_max', 'mow_around', 'margin', 'planner', 'drawn'] as const;
+export const NEW_AREA_SETTINGS = ['mowable', 'angle_min', 'angle_max', 'mow_around', 'margin', 'planner', 'drawn', 'drawn_edge'] as const;
 // what the app calls them where it says one got dropped (drawn has a text of its own)
 export const DROPPED_WORDS: Record<string, string> = {
   mowable: "don't mow",
@@ -11,6 +11,7 @@ export const DROPPED_WORDS: Record<string, string> = {
   mow_around: 'mow around it',
   margin: 'Own safety distance',
   planner: "the area's own planner settings",
+  drawn_edge: 'Drawn line',
 };
 
 // same content. areas the editor didn't touch keep their object, so only changed ones get compared as text

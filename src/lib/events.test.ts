@@ -874,6 +874,55 @@ describe('reasons as fixed names (MowBite OS)', () => {
     });
   });
 
+  it("says what api 79 added: the planner's cause of a drive, the new events and reasons", () => {
+    // fields MowerEvent doesn't name, read by the texts only
+    const said = (type: string, extra: object) => describeEvent(os(type, extra as Partial<MowerEvent>), undefined, true).text;
+    const transit = (cause?: string) => said('DRIVE', {phase: 'end', arrived: false, reason: 'TRANSIT_FAILED', ...(cause ? {cause} : {})});
+    expect(transit('NO_WAY')).toBe('Drive ended: no way there on which the whole mower stays in the areas');
+    expect(transit('START_OUTSIDE')).toBe('Drive ended: the mower stands outside the areas it may drive in');
+    expect(transit('GOAL_OUTSIDE')).toBe('Drive ended: the goal is outside the areas it may drive in');
+    expect(transit('SEARCH_LIMIT')).toBe('Drive ended: the search for a way reached its limit');
+    expect(transit()).toBe('Drive ended: no way there could be planned');
+    const transitHelp = (cause: string) => explain(os('DRIVE', {phase: 'end', arrived: false, reason: 'TRANSIT_FAILED', cause}), undefined, undefined, true);
+    expect(transitHelp('START_OUTSIDE')).toBe('Drive the mower back into an area by remote control, then try again.');
+    expect(transitHelp('INTERNAL')).toBeUndefined();
+
+    expect(said('DOCK_OUTSIDE_AREAS', {reason: 'APPROACH_OUTSIDE'})).toBe(
+      'No way to the docking station: the point in front of the docking station is outside the areas it may drive in',
+    );
+    expect(explain(os('DOCK_OUTSIDE_AREAS', {reason: 'STATION_OUTSIDE'}), undefined, undefined, true)).toBe(
+      'Record a navigation area around the docking station that touches the mowing area.',
+    );
+    expect(said('REMOTE_STOP', {client: 'app.k3x9'})).toBe('Emergency stop sent from the app');
+    for (const client of ['ha', 'apple', '']) expect(said('REMOTE_STOP', {client}), client).toBe('Emergency stop sent over the network');
+    expect(said('OBSTACLE_BUMPED', {keep_out_x: 1, keep_out_y: 2, keep_out_r: 0.6})).toBe('Bumped into something, it drives around the spot from now on');
+    expect(said('OBSTACLE_SIGHT', {ok: false, reason: 'COVERED', at_start: true})).toBe("Mowing started while obstacle detection can't see: the lens is covered or dirty");
+    expect(said('REVERSING_WITHOUT_SIGHT', {reason: 'TOO_DARK', source: 'rear'})).toBe('Driving backwards, obstacle detection off (too dark)');
+    expect(said('REVERSING_WITHOUT_SIGHT', {reason: 'NEW', source: 'rear'})).toBe('Driving backwards, obstacle detection off');
+    expect(said('STUCK', {reason: 'WHEELS_SLIPPING', try: 1, tries: 2})).toBe('Stuck, backing out (1/2): wheels slipping');
+    expect(said('STATE', {state: 'PAUSED', reason: 'WHEELS_SLIPPING', backed_out: 2})).toBe('Paused: wheels slipping');
+    expect(said('STATE', {state: 'IDLE', sub_state: 'ALIGNING'})).toBe('Driving straight ahead to find its heading');
+    expect(said('STATE', {state: 'PAUSED', reason: 'NO_WAY_AROUND'})).toBe('Paused: no way past the obstacle it bumped into');
+
+    expect(said('DRIVE_REFUSED', {reason: 'OBSTACLE', kind: 'ANIMAL'})).toBe('Drive not started: the camera still sees an animal in the way');
+    expect(said('CALIBRATION_REFUSED', {reason: 'OBSTACLE', kind: 'OBJECT'})).toBe('Calibration not started: the camera still sees an obstacle in the way');
+    expect(said('MOWING_REFUSED', {reason: 'BLADE_NOT_RELEASED'})).toBe("Mowing not started: the blade isn't released on this mower yet, finish the blade step of the setup");
+    expect(said('SETUP_STEP', {state: 'failed', reason: 'DATUM'})).toBe(
+      "Setup step failed: the position was exact, but the mower couldn't store the reference point of the garden",
+    );
+
+    expect(said('DRIVE_REFUSED', {reason: 'NO_HEADING', align: 'ROOM', needed: 1.84, room: 0.9})).toBe(
+      'Drive not started: heading not known yet, too little room here to find it (1.8 m all around needed): drive the mower 1 to 2 m straight ahead by remote control',
+    );
+    expect(said('MOWING_REFUSED', {reason: 'NO_HEADING', align: 'FAILED', driven: 1.52})).toBe(
+      "Mowing not started: heading not known yet, 1.5 m straight ahead didn't bring it: drive the mower 1 to 2 m straight ahead by remote control",
+    );
+    expect(said('MOWING_REFUSED', {reason: 'NO_HEADING'})).toBe('Mowing not started: heading not known yet');
+    expect(said('CALIBRATION_REFUSED', {reason: 'NO_ROOM', length: 6, free_length: 2.34, blocked_by: 'station', station_clearance: 0.5})).toBe(
+      'Calibration not started: not enough room here, the drive needs 6.0 m and has 2.3 m, the docking station is in the way: drive the mower away from it',
+    );
+  });
+
   it('refusals while recording as before, with the names', () => {
     const refused = (action: string, extra: Partial<MowerEvent>) => describeEvent(os('RECORDING_REFUSED', {action, ...extra})).text;
     expect(refused('finish_mowing_area', {reason: 'RING_FEW_POINTS', points: 2, limit: 3})).toBe(

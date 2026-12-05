@@ -59,6 +59,15 @@
     },
     {
      "when": {
+      "state": "IDLE",
+      "sub_state": "ALIGNING"
+     },
+     "en": "Driving straight ahead to find its heading",
+     "with_reason": false,
+     "de": "Fährt geradeaus, um seine Ausrichtung zu finden"
+    },
+    {
+     "when": {
       "state": "SETUP",
       "sub_state": "PLATFORM"
      },
@@ -508,6 +517,24 @@
     }
    ]
   },
+  "REMOTE_STOP": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "from_app": true
+     },
+     "en": "Emergency stop sent from the app",
+     "with_reason": false,
+     "de": "Notaus aus der App ausgelöst"
+    },
+    {
+     "en": "Emergency stop sent over the network",
+     "with_reason": false,
+     "de": "Notaus über das Netz ausgelöst"
+    }
+   ]
+  },
   "NAVIGATION_ERROR": {
    "severity": "error",
    "reader_logic": true,
@@ -754,6 +781,14 @@
      },
      "en": "Calibration done",
      "de": "Kalibrierung fertig"
+    },
+    {
+     "when": {
+      "status": "partial"
+     },
+     "en": "Calibration drive done, some values usable",
+     "severity": "warning",
+     "de": "Kalibrierfahrt fertig, ein Teil der Werte ist brauchbar"
     },
     {
      "when": {
@@ -1081,6 +1116,15 @@
     }
    ]
   },
+  "OBSTACLE_BUMPED": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Bumped into something, it drives around the spot from now on",
+     "de": "Gegen etwas gestoßen, er umfährt die Stelle ab jetzt"
+    }
+   ]
+  },
   "OBSTACLE_SIGHT": {
    "severity": "info",
    "variants": [
@@ -1093,8 +1137,91 @@
      "de": "Hinderniserkennung sieht wieder"
     },
     {
+     "when": {
+      "at_start": true
+     },
+     "en": "Mowing started while obstacle detection can't see",
+     "severity": "warning",
+     "de": "Mähen gestartet, die Hinderniserkennung sieht nichts"
+    },
+    {
      "en": "Obstacle detection can't see",
      "de": "Hinderniserkennung sieht nichts"
+    }
+   ]
+  },
+  "REVERSING_WITHOUT_SIGHT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "TOO_DARK"
+     },
+     "en": "Driving backwards, obstacle detection off (too dark)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu dunkel)"
+    },
+    {
+     "when": {
+      "reason": "TOO_BRIGHT"
+     },
+     "en": "Driving backwards, obstacle detection off (too bright)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu hell)"
+    },
+    {
+     "when": {
+      "reason": "COVERED"
+     },
+     "en": "Driving backwards, obstacle detection off (lens covered)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Linse verdeckt)"
+    },
+    {
+     "when": {
+      "reason": "NO_SIGNAL"
+     },
+     "en": "Driving backwards, obstacle detection off (no picture)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (kein Bild)"
+    },
+    {
+     "when": {
+      "reason": "TOO_HOT"
+     },
+     "en": "Driving backwards, obstacle detection off (too hot)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (zu heiß)"
+    },
+    {
+     "when": {
+      "reason": "SELF_TEST"
+     },
+     "en": "Driving backwards, obstacle detection off (self-test)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Selbsttest)"
+    },
+    {
+     "when": {
+      "reason": "LOCKED_AFTER_CRASH"
+     },
+     "en": "Driving backwards, obstacle detection off (camera locked)",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus (Kamera gesperrt)"
+    },
+    {
+     "en": "Driving backwards, obstacle detection off",
+     "with_reason": false,
+     "de": "Fährt rückwärts, Hinderniserkennung aus"
+    }
+   ]
+  },
+  "STUCK": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Stuck, backing out ({try}/{tries})",
+     "de": "Festgefahren, setzt zurück ({try}/{tries})"
     }
    ]
   },
@@ -1331,6 +1458,15 @@
     }
    ]
   },
+  "DOCK_OUTSIDE_AREAS": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "No way to the docking station",
+     "de": "Kein Weg zum Dock"
+    }
+   ]
+  },
   "GEOMETRY_CHANGED": {
    "severity": "info",
    "variants": [
@@ -1427,6 +1563,31 @@
      "de": "Mäher gewählt: {platform}"
     },
     {
+     "when": {
+      "what": "blade_allowed"
+     },
+     "en": "Blade allowed by the setup, MowBite OS restarts",
+     "with_reason": false,
+     "de": "Messer in der Einrichtung zugelassen, MowBite OS startet neu"
+    },
+    {
+     "when": {
+      "what": "firmware_measured"
+     },
+     "en": "Firmware released for this mower",
+     "with_reason": false,
+     "de": "Firmware für diesen Mäher freigegeben"
+    },
+    {
+     "when": {
+      "what": "firmware_revoked"
+     },
+     "en": "Firmware release taken back, a run failed",
+     "severity": "warning",
+     "with_reason": false,
+     "de": "Firmware-Freigabe zurückgenommen, ein Lauf ist durchgefallen"
+    },
+    {
      "en": "Setup stage done",
      "with_reason": false,
      "de": "Einrichtungsabschnitt fertig"
@@ -1436,6 +1597,44 @@
   "SETUP_REFUSED": {
    "severity": "info",
    "variants": [
+    {
+     "when": {
+      "reason": "PORT_UNKNOWN"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "PORT_IN_USE"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "PORT_NOT_OPENED"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "LISTENING"
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
+    {
+     "when": {
+      "reason": "BUSY",
+      "port": {
+       "present": true
+      }
+     },
+     "en": "Port not listened to",
+     "de": "Nicht mitgehört"
+    },
     {
      "en": "Setup step refused",
      "de": "Einrichtungsschritt abgelehnt"
@@ -2127,6 +2326,18 @@
     "de": "das Dock liegt außerhalb des befahrbaren Bereichs"
    }
   ],
+  "STATION_OUTSIDE": [
+   {
+    "en": "the docking station is outside the areas it may drive in",
+    "de": "das Dock liegt außerhalb des befahrbaren Bereichs"
+   }
+  ],
+  "APPROACH_OUTSIDE": [
+   {
+    "en": "the point in front of the docking station is outside the areas it may drive in",
+    "de": "der Punkt vor dem Dock liegt außerhalb des befahrbaren Bereichs"
+   }
+  ],
   "REFERENCE_MISMATCH": [
    {
     "en": "the docking station is {distance:2} m from where the map has it, at most {limit:2} m allowed",
@@ -2223,6 +2434,62 @@
    }
   ],
   "NO_HEADING": [
+   {
+    "en": "heading not known yet, finding it needs an RTK fix (accurate to {accuracy:2} m, {limit:2} m needed): wait for it or drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ACCURACY",
+     "accuracy": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, um sie zu finden braucht der Mäher RTK-Fix (auf {accuracy:2} m genau, nötig sind {limit:2} m): darauf warten oder den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, the position got worse than an RTK fix while finding it: drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ACCURACY"
+    },
+    "de": "Ausrichtung noch unbekannt, beim Suchen wurde die Position schlechter als RTK-Fix: den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, the mower's sizes aren't loaded yet: drive it 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "BODY"
+    },
+    "de": "Ausrichtung noch unbekannt, die Maße des Mähers sind noch nicht geladen: ihn per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, too little room here to find it ({needed:1} m all around needed): drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "ROOM",
+     "needed": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, hier ist zu wenig Platz, um sie zu finden ({needed:1} m rundum nötig): den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, {driven:1} m straight ahead didn't bring it: drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": "FAILED",
+     "driven": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, {driven:1} m geradeaus haben sie nicht gebracht: den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
+   {
+    "en": "heading not known yet, drive the mower 1 to 2 m straight ahead by remote control",
+    "when": {
+     "align": {
+      "present": true
+     }
+    },
+    "de": "Ausrichtung noch unbekannt, den Mäher per Fernsteuerung 1 bis 2 m geradeaus fahren"
+   },
    {
     "en": "heading not known yet",
     "de": "Ausrichtung noch unbekannt"
@@ -2396,6 +2663,55 @@
   ],
   "TRANSIT_FAILED": [
    {
+    "en": "no way there on which the whole mower stays in the areas",
+    "when": {
+     "cause": "NO_WAY"
+    },
+    "de": "kein Weg dorthin, auf dem der ganze Mäher in den Flächen bleibt"
+   },
+   {
+    "en": "the mower stands outside the areas it may drive in",
+    "when": {
+     "cause": "START_OUTSIDE"
+    },
+    "de": "der Mäher steht außerhalb des befahrbaren Bereichs"
+   },
+   {
+    "en": "the goal is outside the areas it may drive in",
+    "when": {
+     "cause": "GOAL_OUTSIDE"
+    },
+    "de": "das Ziel liegt außerhalb des befahrbaren Bereichs"
+   },
+   {
+    "en": "the planner isn't ready yet",
+    "when": {
+     "cause": "NOT_READY"
+    },
+    "de": "der Planer ist noch nicht bereit"
+   },
+   {
+    "en": "the planner didn't accept the request",
+    "when": {
+     "cause": "BAD_REQUEST"
+    },
+    "de": "der Planer hat die Anfrage nicht angenommen"
+   },
+   {
+    "en": "the search for a way reached its limit",
+    "when": {
+     "cause": "SEARCH_LIMIT"
+    },
+    "de": "die Wegsuche hat ihre Grenze erreicht"
+   },
+   {
+    "en": "an error in the planner",
+    "when": {
+     "cause": "INTERNAL"
+    },
+    "de": "ein Fehler im Planer"
+   },
+   {
     "en": "no way there could be planned",
     "de": "kein Weg dorthin planbar"
    }
@@ -2416,6 +2732,12 @@
    {
     "en": "no answer from the planner",
     "de": "keine Antwort vom Planer"
+   }
+  ],
+  "WHEELS_SLIPPING": [
+   {
+    "en": "wheels slipping",
+    "de": "Räder drehen durch"
    }
   ],
   "RING_FEW_POINTS": [
@@ -2819,6 +3141,12 @@
     "de": "die Mähflächen haben sich beim Mähen geändert, Weiter plant neu"
    }
   ],
+  "NO_WAY_AROUND": [
+   {
+    "en": "no way past the obstacle it bumped into",
+    "de": "kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist"
+   }
+  ],
   "DOCK_CONTACT": [
    {
     "en": "touched the docking station while mowing",
@@ -2865,6 +3193,52 @@
     "de": "die Kamera sieht noch ein Hindernis im Weg"
    },
    {
+    "en": "the camera still sees a person in the way",
+    "when": {
+     "type": "DRIVE_REFUSED",
+     "kind": "PERSON"
+    },
+    "de": "die Kamera sieht noch eine Person im Weg"
+   },
+   {
+    "en": "the camera still sees an animal in the way",
+    "when": {
+     "type": "DRIVE_REFUSED",
+     "kind": "ANIMAL"
+    },
+    "de": "die Kamera sieht noch ein Tier im Weg"
+   },
+   {
+    "en": "the camera still sees an obstacle in the way",
+    "when": {
+     "type": "DRIVE_REFUSED"
+    },
+    "de": "die Kamera sieht noch ein Hindernis im Weg"
+   },
+   {
+    "en": "the camera still sees a person in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED",
+     "kind": "PERSON"
+    },
+    "de": "die Kamera sieht noch eine Person im Weg"
+   },
+   {
+    "en": "the camera still sees an animal in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED",
+     "kind": "ANIMAL"
+    },
+    "de": "die Kamera sieht noch ein Tier im Weg"
+   },
+   {
+    "en": "the camera still sees an obstacle in the way",
+    "when": {
+     "type": "CALIBRATION_REFUSED"
+    },
+    "de": "die Kamera sieht noch ein Hindernis im Weg"
+   },
+   {
     "en": "a person in the way",
     "when": {
      "kind": "PERSON"
@@ -2881,6 +3255,12 @@
    {
     "en": "an obstacle in the way",
     "de": "ein Hindernis im Weg"
+   }
+  ],
+  "BLADE_NOT_RELEASED": [
+   {
+    "en": "the blade isn't released on this mower yet, finish the blade step of the setup",
+    "de": "das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen"
    }
   ],
   "DATA_ROLLBACK": [
@@ -3224,6 +3604,45 @@
   ],
   "NO_ROOM": [
    {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, the docking station is in the way: drive the mower away from it",
+    "when": {
+     "blocked_by": "station",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, das Dock ist im Weg: den Mäher davon wegfahren"
+   },
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, an obstacle is in the way: drive the mower away from it",
+    "when": {
+     "blocked_by": "obstacle",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, ein Hindernis ist im Weg: den Mäher davon wegfahren"
+   },
+   {
+    "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m, the area ends: drive the mower further into the area",
+    "when": {
+     "blocked_by": "edge",
+     "length": {
+      "present": true
+     },
+     "free_length": {
+      "present": true
+     }
+    },
+    "de": "hier ist zu wenig Platz, die Fahrt braucht {length:1} m und hat {free_length:1} m, die Fläche endet: den Mäher weiter in die Fläche fahren"
+   },
+   {
     "en": "not enough room here, the drive needs {length:1} m and has {free_length:1} m",
     "when": {
      "length": {
@@ -3489,6 +3908,20 @@
     "de": "keine Daten von den Eingängen der Platine"
    },
    {
+    "en": "no link counts from the driver of the board",
+    "when": {
+     "source": "hw/link_stats"
+    },
+    "de": "keine Verbindungszählung vom Treiber der Platine"
+   },
+   {
+    "en": "the mower didn't report its firmware after the restart",
+    "when": {
+     "source": "hw/capabilities"
+    },
+    "de": "der Mäher hat nach dem Neustart seine Firmware nicht gemeldet"
+   },
+   {
     "en": "no data from board, motion sensor or GPS",
     "de": "keine Daten von Platine, Lagesensor oder GPS"
    }
@@ -3561,6 +3994,20 @@
     "de": "der Mäher nutzt nicht, was der Schritt eingetragen hat, {key} ist in der Gerätedatei von Hand gesetzt"
    },
    {
+    "en": "the drivers are still off after the restart",
+    "when": {
+     "check": "hardware"
+    },
+    "de": "die Treiber laufen nach dem Neustart noch nicht"
+   },
+   {
+    "en": "the mower doesn't use the release after the restart",
+    "when": {
+     "check": "firmware"
+    },
+    "de": "der Mäher nutzt die Freigabe nach dem Neustart nicht"
+   },
+   {
     "en": "the mower does not use what the step wrote after the restart",
     "de": "der Mäher nutzt nach dem Neustart nicht, was der Schritt eingetragen hat"
    }
@@ -3626,6 +4073,57 @@
    {
     "en": "the setup changed in the meantime, try again",
     "de": "die Einrichtung hat sich inzwischen geändert, noch einmal versuchen"
+   }
+  ],
+  "PORT_UNKNOWN": [
+   {
+    "en": "the mower has no such port, reload the list",
+    "de": "diesen Anschluss gibt es am Mäher nicht, die Liste neu laden"
+   }
+  ],
+  "PORT_IN_USE": [
+   {
+    "en": "{node} uses the port",
+    "when": {
+     "node": {
+      "present": true
+     }
+    },
+    "de": "{node} nutzt den Anschluss"
+   },
+   {
+    "en": "{by} uses the port",
+    "when": {
+     "by": {
+      "present": true
+     }
+    },
+    "de": "{by} nutzt den Anschluss"
+   },
+   {
+    "en": "a driver or another program uses the port",
+    "de": "ein Treiber oder ein anderes Programm nutzt den Anschluss"
+   }
+  ],
+  "PORT_NOT_OPENED": [
+   {
+    "en": "the port couldn't be opened ({error})",
+    "when": {
+     "error": {
+      "present": true
+     }
+    },
+    "de": "der Anschluss ließ sich nicht öffnen ({error})"
+   },
+   {
+    "en": "the port couldn't be opened",
+    "de": "der Anschluss ließ sich nicht öffnen"
+   }
+  ],
+  "LISTENING": [
+   {
+    "en": "another port is being listened to, wait for its result",
+    "de": "an einem anderen Anschluss wird schon mitgehört, auf das Ergebnis warten"
    }
   ],
   "WRONG_METHOD": [
@@ -3722,6 +4220,12 @@
     "de": "der Notaus des Schritts ließ sich nicht aufheben"
    }
   ],
+  "DATUM": [
+   {
+    "en": "the position was exact, but the mower couldn't store the reference point of the garden",
+    "de": "die Position war genau, aber der Mäher konnte den Bezugspunkt des Gartens nicht speichern"
+   }
+  ],
   "NO_START": [
    {
     "en": "the wheels or the blade didn't turn on the command",
@@ -3771,6 +4275,45 @@
    {
     "en": "another wheel than the right one turned, the motors are swapped",
     "de": "es hat sich ein anderes Rad gedreht als das rechte, die Motoren sind vertauscht"
+   }
+  ],
+  "NOT_OPENED": [
+   {
+    "en": "the driver didn't let the measurement run or ended it",
+    "de": "der Treiber hat die Messung nicht zugelassen oder beendet"
+   }
+  ],
+  "RUN_AGAIN": [
+   {
+    "en": "the run passed, {passed} of {needed} in a row so far",
+    "when": {
+     "needed": {
+      "present": true
+     }
+    },
+    "de": "Lauf bestanden, bisher {passed} von {needed} in Folge"
+   },
+   {
+    "en": "the run passed, another one in a row has to pass",
+    "de": "Lauf bestanden, es muss noch einer in Folge bestehen"
+   }
+  ],
+  "FIRMWARE_CHANGED": [
+   {
+    "en": "the firmware changed during the run, it doesn't count",
+    "de": "die Firmware hat sich während des Laufs geändert, er zählt nicht"
+   }
+  ],
+  "FIRMWARE_OLDER": [
+   {
+    "en": "a board's firmware is older than every known one, update it with the vendor first",
+    "de": "die Firmware einer Platine ist älter als jede bekannte, erst über den Hersteller aktualisieren"
+   }
+  ],
+  "NO_DEVICE_ID": [
+   {
+    "en": "the mower can't tell itself apart, the measurement isn't possible on it",
+    "de": "der Mäher kann sich nicht eindeutig erkennen, die Messung ist auf ihm nicht möglich"
    }
   ]
  },

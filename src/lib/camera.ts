@@ -38,9 +38,21 @@ export interface Stream {
 export const loadCameras = () => callRpc<Camera[]>(RPC.cameraList);
 // a camera locked after a crash while it ran, streaming again (CAMERA_CHANGED follows); reason: what the lock said
 export const unlockCamera = (id: string) => callRpc<{unlocked: boolean; reason: string}>(RPC.cameraUnlock, {id}, 10000);
-// detections: boxes in the picture or not, left out for an older MowBite OS (it turns down a parameter it doesn't know)
-export const openStream = (id: string, protocol: string, detections?: boolean) =>
-  callRpc<Stream>(RPC.cameraStream, detections === undefined ? {id, protocol} : {id, protocol, detections});
+// the url of the stream last left from here, the place the next one replaces (never one another view still shows)
+let left: string | null = null;
+export const leave = (url: string) => void (left = url);
+// detections: boxes in the picture or not; replaces: the place of the stream last left freed first. both left out for
+// an older MowBite OS (it turns down a parameter it doesn't know)
+export function openStream(id: string, protocol: string, detections?: boolean, replaces = false): Promise<Stream> {
+  const freed = replaces ? left : null;
+  left = null;
+  return callRpc<Stream>(RPC.cameraStream, {id, protocol, ...(detections !== undefined && {detections}), ...(freed && {replaces: freed})});
+}
+// a switch waits this long for the next one before it asks for a stream: switching through the cameras takes no place
+// for those only passed
+export const SETTLE_MS = 300;
+// a stream turned down because two watch already is asked for once more after this, quietly
+export const BUSY_RETRY_MS = 1500;
 
 const POSITIONS: Record<CameraPosition, string> = {
   front: 'Front camera',

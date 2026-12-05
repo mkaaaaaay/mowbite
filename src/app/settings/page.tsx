@@ -1,6 +1,6 @@
 'use client';
 
-import {GardenDownload} from '@/components/Diagnosis';
+import {GardenDownload, SupportButton} from '@/components/SupportPackage';
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import {flushSettings, forgetOwnSettings, saveSettings, settingsStore, sharedSettings, type OtherMower, type Settings} from '@/lib/settings';
@@ -15,7 +15,7 @@ import {leaveFirst} from '@/lib/leaving';
 import {setSwipeEnabled, useSwipeEnabled} from '@/lib/swipe';
 import {OpenMowerNote, ParamGroupRows, summary, useCanSetParams} from '@/components/MowerParamSettings';
 import {AutoUpdate, DockgeUpdateGuide} from '@/components/AutoUpdate';
-import {OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {HostSsh} from '@/components/HostSsh';
 import {HostWifi} from '@/components/HostWifi';
 import {useHostOffers, useHostSsh, useHostWifiSsid} from '@/lib/hostOs';
@@ -33,6 +33,7 @@ import {offersSetup} from '@/lib/setup';
 import {CALIB_SHOWN, calibrationWay} from '@/lib/calibration';
 import {NotifySettings} from '@/components/NotifySettings';
 import {LightSettings} from '@/components/LightSettings';
+import {QuietHint} from '@/components/QuietTime';
 import {SoundSettings} from '@/components/SoundSettings';
 import {OpenMowerSounds} from '@/components/OpenMowerSounds';
 import {NtripSettings} from '@/components/NtripSettings';
@@ -99,7 +100,7 @@ function Group({
 }: {
   id: string;
   title: string;
-  hint?: string;
+  hint?: React.ReactNode;
   anchors?: string[];
   children: React.ReactNode;
 }) {
@@ -422,12 +423,18 @@ export default function SettingsPage() {
                   </Group>
                 )}
                 {lights && (
-                  <Group id="lights" title={tr('Lights')} hint={tr('Color and effect by state')}>
+                  <Group id="lights" title={tr('Lights')} hint={<QuietHint kind="light" plain={tr('Color and effect by state')} />}>
                     <LightSettings styles={styles} />
                   </Group>
                 )}
                 {mowerSounds && (
-                  <Group id="sounds" title={tr('Sounds')} hint={mowerSounds.kind === 'os' ? tr('Volume, listen to each sound') : soundHint(mowerSounds.running)}>
+                  <Group
+                    id="sounds"
+                    title={tr('Sounds')}
+                    hint={
+                      mowerSounds.kind === 'os' ? <QuietHint kind="sound" plain={tr('Volume, listen to each sound')} /> : soundHint(mowerSounds.running)
+                    }
+                  >
                     {mowerSounds.kind === 'os' ? <SoundSettings styles={styles} /> : <OpenMowerSounds styles={styles} running={mowerSounds.running} />}
                   </Group>
                 )}
@@ -547,6 +554,7 @@ export default function SettingsPage() {
                 <section className={styles.card}>
                   <h2>{tr('On the mower')}</h2>
                   <TrialConfirm />
+                  <HardwareOff />
                   <OsRestart />
                   <UsbMode />
                   {osUpdates ? (
@@ -566,13 +574,18 @@ export default function SettingsPage() {
                   </section>
                 </Group>
               )}
+              <Group id="support" title={tr('Support package')} hint={tr('One file to look into a problem')}>
+                <section className={styles.card}>
+                  <SupportButton className={styles.pillButton} label={tr('Make a support package')} />
+                </section>
+              </Group>
               {/* everything to plan and drive this garden again elsewhere, for sharing: one file */}
               {sizes && (
                 <Group id="garden" title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
                   <section className={styles.card}>
                     <p className={styles.dim}>
                       {tr(
-                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the diagnosis file of that run under Activity, it has this in it too.",
+                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the support package of that run under Activity, it has this in it too.",
                       )}
                     </p>
                     <GardenDownload className={styles.pillButton} />

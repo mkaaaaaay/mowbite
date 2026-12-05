@@ -1,0 +1,42 @@
+.box {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.part {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: 15px;
+  text-align: left;
+}
+
+.part small {
+  color: var(--text-secondary);
+  font-size: var(--text-s);
+  overflow-wrap: anywhere;
+}
+
+.preview pre {
+  max-height: 40vh;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--tile);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bare {
+  list-style: none;
+}
