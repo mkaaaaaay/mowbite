@@ -5,7 +5,7 @@ import {CheckIcon, HomeIcon, UndoIcon} from '@/components/icons';
 import {useMowerActions} from '@/hooks/useMowerActions';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
 import {readState, stateLine} from '@/lib/autoUpdate';
-import {calibLines, calibRefused, calibText, changeOf, preselected, readLast, readPaths, type CalibPath, type CalibResult, type CalibValue} from '@/lib/calibration';
+import {calibLines, calibRefused, calibText, changeOf, preselected, readApart, readLast, readPaths, type CalibPath, type CalibResult, type CalibValue} from '@/lib/calibration';
 import {dayClock} from '@/lib/dates';
 import {fmt, tr} from '@/lib/i18n';
 import {ACTION, paramsYaml} from '@/lib/openmower';
@@ -67,11 +67,15 @@ export function stationAgain(values: {name: string; old: number | null; value: n
   return most > STATION_AGAIN ? most : null;
 }
 
+// the planner's warning that a value fixed on the mower was measured clearly otherwise, null without one
+const apartOf = (result: CalibResult, name: string) => result.warnings.map(readApart).find((a) => a?.name === name) ?? null;
+
 // a value of the result against the one set now: how far it changes, how sure it is, what the planner says about it.
 // children: what can be done with it
-export function ValueCard({v, children}: {v: CalibValue; children?: React.ReactNode}) {
+export function ValueCard({v, result, children}: {v: CalibValue; result: CalibResult; children?: React.ReactNode}) {
   const c = changeOf(v);
-  const quality = v.quality ? (v.ok ? tr(QUALITY[v.quality]) : tr('too inaccurate')) : null;
+  const quality = v.quality && !v.skipped ? (v.ok ? tr(QUALITY[v.quality]) : tr('too inaccurate')) : null;
+  const apart = apartOf(result, v.name);
   return (
     <section className={[styles.card, styles.result, c?.big ? styles.big : '', v.ok ? '' : styles.off].join(' ')}>
       <div className={styles.resultTop}>
@@ -104,6 +108,15 @@ export function ValueCard({v, children}: {v: CalibValue; children?: React.ReactN
         </p>
       )}
       {v.warning && !(c?.big && v.warning.startsWith('large change')) && <p className={styles.note}>{calibText(v.warning)}</p>}
+      {apart && (
+        <p className={styles.warn}>
+          {tr('Fixed at {fixed}, but this drive measured {measured} (± {sigma}). Is the fixed value right?', {
+            fixed: showValue(v.name, apart.fixed),
+            measured: showValue(v.name, apart.measured),
+            sigma: showSigma(v.name, apart.sigma),
+          })}
+        </p>
+      )}
       {children}
     </section>
   );
@@ -114,11 +127,13 @@ export function ResultInfo({result}: {result: CalibResult}) {
   const speed = typeof result.info.speed_ratio === 'number' ? result.info.speed_ratio : null;
   // each wheel's ticks a metre against RTK (from the wheels' own counters): one value for both is all OpenMower has
   const sides = typeof result.info.ticks_per_m_left === 'number' && typeof result.info.ticks_per_m_right === 'number' ? [result.info.ticks_per_m_left, result.info.ticks_per_m_right] : null;
-  if (!result.warnings.length && speed === null && !sides) return null;
+  // a fixed value measured otherwise is said on its own card
+  const warnings = result.warnings.filter((w) => !result.values.some((v) => v.name === readApart(w)?.name));
+  if (!warnings.length && speed === null && !sides) return null;
   return (
     <section className={[styles.card, styles.info].join(' ')}>
       <b>{tr('Just for your information')}</b>
-      {result.warnings.map((w) => (
+      {warnings.map((w) => (
         <p key={w}>{calibText(w)}</p>
       ))}
       {speed !== null && <p>{tr('It drives at {p} % of the speed asked for.', {p: fmt(speed * 100, 0)})}</p>}
@@ -169,8 +184,8 @@ export function ResultView({
         })}
       </p>
       {result.values.map((v) => (
-        <ValueCard key={v.name} v={v}>
-          {v.ok ? (
+        <ValueCard key={v.name} v={v} result={result}>
+          {v.skipped ? null : v.ok ? (
             <label className={styles.take}>
               <input
                 type="checkbox"

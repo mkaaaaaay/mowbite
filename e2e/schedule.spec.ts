@@ -45,7 +45,7 @@ test('without mowing in the dark home at sunset stays on, with it the plan choos
   const sunset = plans(page).getByRole('checkbox', {name: /Home at sunset/});
   await expect(sunset).toBeChecked();
   await expect(sunset).toBeDisabled();
-  await expect(plans(page).getByText('Always, unless it may mow in the dark.')).toBeVisible();
+  await expect(plans(page).getByText(/\. Always, unless it may mow in the dark\.$/)).toBeVisible();
   await page.getByRole('button', {name: 'Mow anyway'}).click();
   await expect(start).toHaveValue('01:00');
   await expect(sunset).toBeEnabled();
@@ -76,6 +76,8 @@ test('a time for starts by hand: off at first, switched on with 19:00 and change
 
 test('a run says who started it, as far as the log knows', async ({page}) => {
   test.skip(SIM, 'the demo mower only');
+  // the demo's run going on began 9 minutes ago, just after midnight that's yesterday
+  await page.clock.install({time: new Date().setHours(12, 0, 0, 0)});
   await page.goto('/activity/');
   await expect(page.getByText('Started by hand')).toBeVisible();
 });

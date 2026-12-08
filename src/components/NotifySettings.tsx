@@ -1,12 +1,15 @@
 'use client';
 
 import {useMowerParams} from '@/hooks/useMowerParams';
+import {askPassword, purposeOf} from '@/lib/auth/ask';
+import {confirmationStore, loginOn} from '@/lib/auth/login';
 import {clock, dayLabel} from '@/lib/dates';
 import {deviceLang, tr, useLang} from '@/lib/i18n';
 import {apiBase, isDemo, selectedMower} from '@/lib/mowers';
 import {useMowbiteOs} from '@/lib/mowerOs';
 import {hasSunsetSwitch} from '@/lib/mowerParams';
 import {isApp} from '@/lib/native';
+import {RPC} from '@/lib/openmower';
 import {
   defaultNotify,
   loadNotify,
@@ -49,9 +52,27 @@ export function NotifySettings({settings, styles}: {settings: Settings; styles: 
   // what's on the mower, also between renders: a switch flipped right after another one builds on that
   const savedRef = useRef<NotifyConfig | null>(null);
   const setSaved = (c: NotifyConfig | null) => {
-    savedRef.current = c;
-    setSavedState(c);
+    const before = savedRef.current;
+    // what the login held back stays shown once an answer from the box brought it, in the form too: nothing could be
+    // typed there before
+    const s = c?.hidden && before && !before.hidden ? {...c, topic: before.topic, pushes: before.pushes, hidden: undefined} : c;
+    savedRef.current = s;
+    setSavedState(s);
+    if (s && !s.hidden) setForm((f) => (f?.hidden ? {...f, topic: s.topic, pushes: s.pushes, hidden: undefined} : f));
   };
+  // locked or run out with the login on: what the box showed is held back again, in the form too
+  useEffect(
+    () =>
+      confirmationStore.subscribe(() => {
+        const s = savedRef.current;
+        if (confirmationStore.until() !== null || !s || s.hidden || !loginOn()) return;
+        const held = {topic: '', pushes: [], hidden: {topic: !!s.topic, pushes: s.pushes.length}};
+        savedRef.current = {...s, ...held};
+        setSavedState(savedRef.current);
+        setForm((f) => (f ? {...f, ...held} : f));
+      }),
+    [],
+  );
   // switches save one after another
   const queue = useRef<Promise<void>>(Promise.resolve());
   const [state, setState] = useState<{busy?: boolean; error?: string; done?: string}>({});
@@ -115,9 +136,10 @@ export function NotifySettings({settings, styles}: {settings: Settings; styles: 
         const there = await loadNotify(next);
         const c = await saveNotify({...(there ?? next), ...patch});
         // what came back, the fields being typed in stay as they are
-        const {enabled, events, remind, emergencyWait, lang, pushes, stored, hasToken} = c;
-        if (savedRef.current) setSaved({...savedRef.current, enabled, events, remind, emergencyWait, lang, pushes, stored, hasToken});
-        setForm((f) => (f ? {...f, enabled, events, remind, emergencyWait, lang, pushes, stored, hasToken} : f));
+        const shown = {enabled: c.enabled, events: c.events, remind: c.remind, emergencyWait: c.emergencyWait, lang: c.lang, pushes: c.pushes, stored: c.stored, hasToken: c.hasToken};
+        const was = savedRef.current;
+        if (was) setSaved({...was, ...shown, ...(was.hidden && !c.hidden ? {topic: c.topic, hidden: undefined} : {})});
+        setForm((f) => (f ? {...f, ...shown} : f));
         setState({done: tr('Saved.')});
       } catch (e) {
         setState({error: failed(e)});
@@ -190,18 +212,35 @@ export function NotifySettings({settings, styles}: {settings: Settings; styles: 
     const c = await loadNotify(saved ?? form);
     if (!c) return;
     setSaved(c);
-    setForm((f) => (f ? {...f, pushes: c.pushes, stored: c.stored} : c));
+    const {pushes, stored} = savedRef.current ?? c;
+    setForm((f) => (f ? {...f, pushes, stored} : c));
+  };
+  // held back by the login: the password once, then all of it read in the box
+  const unlock = async (method: string) => {
+    if (await askPassword(purposeOf(method))) await reload();
   };
 
   const phone = isApp() && !isDemo();
   // MowBite's own messages on this phone, the topic is for other devices then
   const own = phone && (os || containerHas(u.level, 'phones'));
-  const dirty = JSON.stringify({...form, snooze: 0}) !== JSON.stringify({...saved, snooze: 0});
-  const live = !!saved && saved.enabled && (!!saved.topic || saved.pushes.length > 0);
+  // what a save sends, not what the mower keeps apart
+  const sent = (c: NotifyConfig | null) => JSON.stringify(c && {...c, snooze: 0, pushes: [], stored: false, hasToken: false, hidden: undefined});
+  const dirty = sent(form) !== sent(saved);
+  const live = !!saved && saved.enabled && (!!saved.topic || saved.pushes.length > 0 || !!saved.hidden?.topic || !!saved.hidden?.pushes);
   const subscribe = saved?.topic ? `${saved.server.replace(/\/+$/, '')}/${saved.topic}` : null;
 
-  // where the container sends through ntfy: the way in a browser and on other devices, in the app only for those
-  const topicFields = (
+  // where the container sends through ntfy: the way in a browser and on other devices, in the app only for those. with
+  // the login set only whether there is one until the password
+  const topicFields = saved?.hidden ? (
+    <div className={local.row}>
+      <span>
+        {tr('Topic')} · {saved.hidden.topic ? tr('set') : tr('not set')}
+      </span>
+      <button className={styles.pillButton} onClick={() => void unlock(RPC.notifyGet)}>
+        {tr('Show/Change')}
+      </button>
+    </div>
+  ) : (
     <>
       <div className={local.grid}>
         <label className={styles.field}>
@@ -259,11 +298,12 @@ export function NotifySettings({settings, styles}: {settings: Settings; styles: 
         )}
         {!own && ` ${tr('Install the ntfy app (Android or iOS) and subscribe to the topic below.')}`}
       </p>
+      {saved?.hidden && <p className={local.info}>{tr('The login is on. To see the topic and phones or to change something, the app asks for the password once.')}</p>}
       <label className={styles.check}>
         <input type="checkbox" checked={form.enabled} onChange={(e) => instant({enabled: e.target.checked})} />
         {tr('Send push messages')}
       </label>
-      {phone && saved && <PhonePushSettings saved={saved} reload={reload} styles={styles} />}
+      {phone && saved && <PhonePushSettings saved={saved} reload={reload} unlock={() => unlock(RPC.notifyPushAdd)} styles={styles} />}
       {own ? (
         <details className={local.more}>
           <summary>{tr('Through an ntfy topic, for other devices')}</summary>

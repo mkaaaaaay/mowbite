@@ -1,6 +1,8 @@
+import {withPassword} from './auth/ask';
+import {confirmed, confirmedUntil, loginOn} from './auth/login';
 import {apiBase, mowerFetch} from './mowers';
 import {RPC} from './openmower';
-import {callRpc, rpcMethods} from './rpc';
+import {callRpc, methodsUnknown, rpcMethods, RpcError} from './rpc';
 import {sha256Js} from './sha256';
 import {containerFetch} from './updates';
 
@@ -57,6 +59,8 @@ export interface NotifyConfig {
   pushes: string[];
   // saved on the mower before: without, it sends nothing (no events picked), also to a phone signed up
   stored: boolean;
+  // what MowBite OS with its login set holds back without a confirmation: whether there's a topic, how many phones
+  hidden?: {topic: boolean; pushes: number};
 }
 
 export const defaultNotify = (lang: 'de' | 'en', url: string, name = ''): NotifyConfig => ({
@@ -155,12 +159,20 @@ const endpoint = (base = apiBase()) => base + '/cgi-bin/notify';
 
 // MowBite OS from api 26 (notify.get), the selected mower only (base undefined or its own): rpc goes to that one
 export const notifyOnOs = async (base?: string) => (base === undefined || base === apiBase()) && !!(await rpcMethods())?.has(RPC.notifyGet);
+// the same for a call with a secret: before rpc.methods answered it isn't known, and the container's way would send it
+// in the clear to a mower that may have the login
+async function notifyOnOsSure(base?: string) {
+  if (await notifyOnOs(base)) return true;
+  if ((base === undefined || base === apiBase()) && methodsUnknown()) throw new RpcError(RPC.methods, 'timeout', 'rpc.methods unanswered');
+  return false;
+}
 
 // what notify.get and the other notify.* answer
 export interface OsNotify {
   enabled: boolean;
   server: string;
-  topic: string;
+  // both only with the login open or in the box of a confirmation, else has_topic and push_count
+  topic?: string;
   lang: 'de' | 'en';
   name: string;
   url: string;
@@ -168,20 +180,23 @@ export interface OsNotify {
   remind: number;
   emergency_wait: number;
   has_token: boolean;
-  pushes: string[];
+  pushes?: string[];
+  has_topic?: boolean;
+  push_count?: number;
   snooze: number;
   stored: boolean;
 }
 
 // never saved: what's shown is the fallback, with what the OS keeps apart from the settings
 export function fromOs(r: OsNotify, fallback: NotifyConfig): NotifyConfig {
-  const kept = {token: '', hasToken: r.has_token, snooze: r.snooze, pushes: r.pushes, stored: r.stored};
+  const hidden = r.topic === undefined || r.pushes === undefined ? {topic: !!r.has_topic, pushes: r.push_count ?? 0} : undefined;
+  const kept = {token: '', hasToken: r.has_token, snooze: r.snooze, pushes: r.pushes ?? [], stored: r.stored, hidden};
   if (!r.stored) return {...fallback, ...kept};
   return {
     ...kept,
     enabled: r.enabled,
     server: r.server,
-    topic: r.topic,
+    topic: r.topic ?? '',
     lang: r.lang,
     name: r.name,
     url: r.url,
@@ -207,10 +222,16 @@ export function toOs(c: NotifyConfig) {
   };
 }
 
+// with the login set the topic and the phones come only in the box: read there while a confirmation runs
+async function osNotify(): Promise<OsNotify> {
+  const inBox = confirmedUntil() ? await confirmed<OsNotify>(RPC.notifyGet, {}).catch(() => null) : null;
+  return inBox ?? callRpc<OsNotify>(RPC.notifyGet);
+}
+
 // null: not served by the container (the dev server, an older container) nor by MowBite OS, no push messages then.
 // undefined: the mower didn't answer
 export async function loadNotify(fallback: NotifyConfig): Promise<NotifyConfig | null | undefined> {
-  if (await notifyOnOs()) return callRpc<OsNotify>(RPC.notifyGet).then((r) => fromOs(r, fallback), () => undefined);
+  if (await notifyOnOs()) return osNotify().then((r) => fromOs(r, fallback), () => undefined);
   let res: Response | null;
   try {
     res = await containerFetch(endpoint(), {cache: 'no-store'});
@@ -224,16 +245,23 @@ export async function loadNotify(fallback: NotifyConfig): Promise<NotifyConfig |
 }
 
 export async function saveNotify(c: NotifyConfig): Promise<NotifyConfig> {
-  if (await notifyOnOs()) return fromOs(await callRpc<OsNotify>(RPC.notifySet, toOs(c)), c);
+  if (await notifyOnOsSure()) {
+    // a topic held back stays: read in the box (the save needs the confirmation anyway) instead of sent empty
+    const topic = c.hidden?.topic && !c.topic.trim() ? (await withPassword(RPC.notifySet, () => confirmed<OsNotify>(RPC.notifyGet, {}))).topic : undefined;
+    return fromOs(await callRpc<OsNotify>(RPC.notifySet, toOs({...c, topic: topic ?? c.topic})), c);
+  }
   const res = await mowerFetch(endpoint(), {method: 'POST', body: serializeNotify(c)});
   if (res.status === 400) throw new NotifyRejected((await res.text()).trim().replace(/^bad /, ''));
   if (!res.ok) throw new Error(`notify ${res.status}`);
   return parseNotify(await res.text(), c);
 }
 
-// notify.test, to all or to one phone, with the container's word for nowhere to send it
+// notify.test, to all or to one phone (its address in the box while the login is on), with the container's word for
+// nowhere to send it
 async function osTest(params: {address?: string}, none: string): Promise<string> {
-  const {result} = await callRpc<{result: string}>(RPC.notifyTest, params);
+  const {result} = await (params.address && loginOn()
+    ? withPassword(RPC.notifyTest, () => confirmed<{result: string}>(RPC.notifyTest, params))
+    : callRpc<{result: string}>(RPC.notifyTest, params));
   return result === 'no_target' ? none : result;
 }
 
@@ -247,20 +275,20 @@ export async function testNotify(): Promise<string> {
 // a phone's UnifiedPush address on the mower, it sends there too from now on (a few per mower, the oldest goes)
 // to the selected mower, or the one at base
 export async function addPush(address: string, base?: string): Promise<void> {
-  if (await notifyOnOs(base)) return void (await callRpc(RPC.notifyPushAdd, {address}));
+  if (await notifyOnOsSure(base)) return void (await callRpc(RPC.notifyPushAdd, {address}));
   const res = await mowerFetch(`${endpoint(base)}?push-add`, {method: 'POST', body: address});
   const r = (await res.text()).trim();
   if (!res.ok || r !== 'ok') throw new Error(r || `notify ${res.status}`);
 }
 
 export async function removePush(address: string, base?: string): Promise<void> {
-  if (await notifyOnOs(base)) return void (await callRpc(RPC.notifyPushRemove, {address}));
+  if (await notifyOnOsSure(base)) return void (await callRpc(RPC.notifyPushRemove, {address}));
   await mowerFetch(`${endpoint(base)}?push-remove`, {method: 'POST', body: address});
 }
 
 // a test to one phone signed up: 'sent', 'failed' or 'not signed up'
 export async function testPush(address: string): Promise<string> {
-  if (await notifyOnOs()) return osTest({address}, 'not signed up');
+  if (await notifyOnOsSure()) return osTest({address}, 'not signed up');
   const res = await mowerFetch(`${endpoint()}?push-test`, {method: 'POST', body: address});
   return (await res.text()).trim();
 }

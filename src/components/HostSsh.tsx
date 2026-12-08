@@ -1,6 +1,8 @@
 'use client';
 
 import {CopyCommand} from '@/components/Updates';
+import {loginOn} from '@/lib/auth/login';
+import {useAuth} from '@/lib/auth/ui';
 import {hostError, setSsh, sshLogin, sshPasswordProblem, useHostSsh} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {brokerHost} from '@/lib/mqttClient';
@@ -12,6 +14,7 @@ import sheet from './setup/Sheet.module.css';
 // The password goes only to the mower and is cleared from the form once sent
 export function HostSsh({styles}: {styles: Record<string, string>}) {
   useLang();
+  useAuth();
   const ssh = useHostSsh();
   // the form for a new password, also to turn it on without one
   const [form, setForm] = useState(false);
@@ -42,9 +45,12 @@ export function HostSsh({styles}: {styles: Record<string, string>}) {
     if (on && !ssh.password) return setForm(true);
     send(on);
   };
-  const risk = tr(
-    'root only gets in from private networks such as your home network. Anyone with the app in your home network can turn SSH on and set the password. The password goes to the mower unencrypted over MQTT in your home network, the app does not keep it.',
-  );
+  // with the login on the password goes in its box
+  const risk = loginOn()
+    ? tr(
+        'root only gets in from private networks such as your home network. Turning SSH on and setting the root password needs the login password. The root password goes to the mower encrypted, the app does not keep it.',
+      )
+    : `${tr('root only gets in from private networks such as your home network. Anyone with the app in your home network can turn SSH on and set the password. The password goes to the mower unencrypted over MQTT in your home network, the app does not keep it.')} ${tr('With a login it goes encrypted.')}`;
   const save = () => {
     const problem = sshPasswordProblem(password, again);
     if (problem) return setError(problem);

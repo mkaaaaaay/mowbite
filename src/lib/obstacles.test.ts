@@ -1,5 +1,19 @@
 import {describe, expect, it} from 'vitest';
-import {justSeen, mergeObstacles, modeMax, obstacleName, sameObstacles, sinceOf, withoutObstacle, wouldStop, type Obstacle} from './obstacles';
+import {
+  justSeen,
+  lostSince,
+  mergeObstacles,
+  modeMax,
+  obstacleName,
+  sameObstacles,
+  seenSince,
+  sightLost,
+  sightWarns,
+  sinceOf,
+  withoutObstacle,
+  wouldStop,
+  type Obstacle,
+} from './obstacles';
 
 const seen = (id: number, last_t: number, more: Partial<Obstacle> = {}): Obstacle => ({
   id,
@@ -19,6 +33,13 @@ const seen = (id: number, last_t: number, more: Partial<Obstacle> = {}): Obstacl
 });
 
 describe('obstacles', () => {
+  it('keeps the ones seen during the job, also when first seen before it, none while its start is unknown', () => {
+    const list = [seen(3, 500), seen(2, 400, {t: 100}), seen(1, 200)];
+    expect(seenSince(list, 300)?.map((o) => o.id)).toEqual([3, 2]);
+    expect(seenSince(list, null)).toBeUndefined();
+    expect(seenSince(undefined, 300)).toBeUndefined();
+  });
+
   it('puts the ones seen anew over the known, last seen first', () => {
     const known = [seen(2, 200), seen(1, 100)];
     const merged = mergeObstacles(known, [seen(1, 300, {count: 2}), seen(3, 250)]);
@@ -64,5 +85,27 @@ describe('obstacles', () => {
     expect(obstacleName({kind: 'OBJECT', class: 'sports ball'})).toBe('Sports ball');
     expect(obstacleName({kind: 'OBJECT', class: 'bicycle'})).toBe('bicycle');
     expect(obstacleName({kind: 'UNKNOWN', class: ''})).toBe('Something');
+  });
+
+  it('says the sight gone only after 5 s without it, and not with obstacle_mode off', () => {
+    const dark = {ok: false, reason: 'TOO_DARK'};
+    // kept from when it went, not moved on by each answer
+    expect(lostSince(dark, undefined, 1000)).toBe(1000);
+    expect(lostSince(dark, 1000, 4000)).toBe(1000);
+    expect(lostSince({ok: true, reason: null}, 1000, 4000)).toBeUndefined();
+    expect(lostSince(undefined, 1000, 4000)).toBeUndefined();
+    expect(sightLost({mode: 'stop', sight: dark}, 1000, 5999)).toBeUndefined();
+    expect(sightLost({mode: 'stop', sight: dark}, 1000, 6000)).toBe(dark);
+    expect(sightLost({mode: 'off', sight: dark}, 1000, 9000)).toBeUndefined();
+    expect(sightLost({mode: 'show', sight: {ok: true, reason: null}}, 1000, 9000)).toBeUndefined();
+    expect(sightLost(undefined, 1000, 9000)).toBeUndefined();
+  });
+
+  it('warns of no sight while the mower is out, only not for a heading it gets on the way out of the dock', () => {
+    expect(sightWarns({reason: 'NO_POSE'}, 'UNDOCKING')).toBe(false);
+    expect(sightWarns({reason: 'NO_POSE'}, 'MOWING')).toBe(true);
+    expect(sightWarns({reason: 'NO_POSE'}, 'DOCKING')).toBe(true);
+    expect(sightWarns({reason: 'TOO_DARK'}, 'UNDOCKING')).toBe(true);
+    expect(sightWarns({reason: null}, 'UNDOCKING')).toBe(true);
   });
 });

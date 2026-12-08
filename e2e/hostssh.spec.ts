@@ -22,6 +22,7 @@ test.describe("root's login over ssh", () => {
     const password = card.getByLabel('New password', {exact: true});
     const again = card.getByLabel('New password again');
     await expect(card).toHaveAttribute('data-ssh', 'off');
+    await expect(card).toContainText('unencrypted over MQTT in your home network, the app does not keep it. With a login it goes encrypted.');
     await expect(card.getByRole('button', {name: 'Change password'})).toHaveCount(0);
     // root has none yet: turning it on asks for one
     await toggle.click();

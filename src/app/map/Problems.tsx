@@ -62,7 +62,12 @@ export default function Problems({problems, map, onSelect}: {problems: Shown[]; 
           <ul className={styles.problems}>{warn.map(line)}</ul>
         </div>
       )}
-      {hints.length > 0 && <ul className={[styles.problems, styles.dim].join(' ')}>{hints.map(line)}</ul>}
+      {hints.length > 0 && (
+        <section className={styles.areasCard}>
+          <h2>{tr('Notes on the map')}</h2>
+          <ul className={[styles.problems, styles.dim].join(' ')}>{hints.map(line)}</ul>
+        </section>
+      )}
     </>
   );
 }

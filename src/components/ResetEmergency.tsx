@@ -1,0 +1,34 @@
+'use client';
+
+import {WarningIcon} from '@/components/icons';
+import type {BladeStop} from '@/hooks/useBladeStop';
+import {useSure} from '@/hooks/useSure';
+import {tr} from '@/lib/i18n';
+
+// The reset of an emergency stop. One that came with recording mode's blade turning (hooks/useBladeStop) is for after
+// switching the mower off only: plain instead of red, and the first tap only asks
+export default function ResetEmergency({
+  bladeStop,
+  red,
+  plain,
+  disabled,
+  onReset,
+  icon,
+}: {
+  bladeStop: BladeStop | null;
+  red?: string;
+  plain: string;
+  disabled: boolean;
+  onReset: () => void;
+  icon: number;
+}) {
+  const {sure, confirm} = useSure();
+  const offFirst = bladeStop === 'recording';
+  const asking = offFirst && sure === 'reset';
+  return (
+    <button className={offFirst && !asking ? plain : red} disabled={disabled} onClick={() => (offFirst ? confirm('reset', onReset) : onReset())}>
+      <WarningIcon size={icon} />
+      {tr(!offFirst ? 'Reset emergency' : asking ? 'Was the mower switched off? Tap again' : 'Reset only after switching off')}
+    </button>
+  );
+}

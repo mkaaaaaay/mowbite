@@ -1,7 +1,7 @@
 import {dec, tr} from './i18n';
-import type {BladeHeight} from './mowerOs';
+import {isMowbiteOs, knownSystemInfo, type BladeHeight} from './mowerOs';
 import {mowerFetch, apiBase} from './mowers';
-import {HEIGHT_AT_ONCE_API, PARAM, RPC} from './openmower';
+import {HEIGHT_AT_ONCE_API, OWN_LOGIC, OWN_NAMES_API, PARAM, RPC} from './openmower';
 import {FIRST_PASS} from './plannerFields';
 import {callRpc} from './rpc';
 import {containerFetch} from './updates';
@@ -48,6 +48,8 @@ export interface ParamField {
   confirmChoice?: {text: string; when: (from: number, to: number) => boolean}[];
   // only where system.info has blade_height, in its range (ParamRow)
   bladeHeight?: boolean;
+  // a switch it belongs to: drawn under that one, locked with its value kept while that one is off
+  under?: string;
 }
 
 // the question a choice asks before it changes from one value to another, null when it changes right away
@@ -137,6 +139,17 @@ export const PARAM_FIELDS: ParamField[] = [
     def: true,
     reported: true,
   },
+  // off: no picture kept in which the sensor saw a person (api 85)
+  {
+    key: 'obstacle_photos_people',
+    group: 'obstacles',
+    label: 'Keep photos of people',
+    help: "Off: photos on which the camera made out a person aren't kept, nor those a second before and after. The entry stays, without a photo. People it didn't make out can still be on photos. Photos kept before stay.",
+    type: 'bool',
+    def: false,
+    reported: true,
+    under: 'obstacle_photos',
+  },
 ];
 
 export const paramField = (key: string) => PARAM_FIELDS.find((f) => f.key === key);
@@ -203,9 +216,11 @@ export function showParam(f: ParamField, value: number): string {
 }
 
 // the mower answers with what its node took, a value out of range comes back clamped. os: MowBite OS takes only numbers,
-// a switch as 0|1
+// a switch as 0|1, and its own names from that api on
 export async function setParams(values: Record<string, number | boolean>, os = false): Promise<Record<string, number | boolean>> {
-  const params = Object.fromEntries(Object.entries(values).map(([key, v]) => [paramName(key), os ? Number(v) : v]));
+  const i = os ? knownSystemInfo() : null;
+  const own = isMowbiteOs(i) && (i!.api ?? 0) >= OWN_NAMES_API;
+  const params = Object.fromEntries(Object.entries(values).map(([key, v]) => [own ? OWN_LOGIC + key : paramName(key), os ? Number(v) : v]));
   const applied = await callRpc<Record<string, number | boolean>>(RPC.setParams, {params}, 15000);
   return Object.fromEntries(Object.entries(applied ?? {}).map(([name, v]) => [name.slice(name.lastIndexOf('/') + 1), v]));
 }
@@ -240,9 +255,9 @@ export const serializeKept = (k: KeptParams) =>
 const endpoint = () => apiBase() + '/cgi-bin/params';
 
 // null: not served, an older container or MowBite not running as one, nothing is kept then
-export async function loadKept(): Promise<KeptParams | null> {
+export async function loadKept(signal?: AbortSignal): Promise<KeptParams | null> {
   try {
-    const res = await containerFetch(endpoint(), {cache: 'no-store'});
+    const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
     if (!res?.ok || !res.headers.get('content-type')?.includes('text/plain')) return null;
     return parseKept(await res.text());
   } catch {

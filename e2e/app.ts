@@ -39,7 +39,7 @@ export const demoFlagNow = (page: Page, name: string, value: unknown) => page.ev
 
 // the demo mower as the app reaches it (lib/demo/client): what it has on a topic now, and a call to it like another phone
 // would make one
-type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'emergency' | 'refuseReset' | 'cameras' | 'set'>;
+type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'stick' | 'emergency' | 'refuseReset' | 'cameras' | 'set'> & {drop: () => void};
 export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
   await page.waitForFunction(() => 'mowbiteDemo' in window);
   return page.evaluate((t) => JSON.parse((window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.retained(t)[0][1]), topic);
@@ -49,10 +49,10 @@ export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
 export const demoState = async (page: Page) => (await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state;
 // it's out mowing when the demo opens: sent home, and the way there driven at once
 // the blade by hand in recording mode: on takes two taps, the second counts after a moment
-export async function bladeOn(page: Page) {
-  const on = page.locator('button:visible', {hasText: 'Blade on'});
+export async function bladeOn(page: Page, say: (text: string) => string = (text) => text) {
+  const on = page.locator('button:visible', {hasText: say('Blade on')});
   await on.click();
-  await expect(on).toHaveText('Sure? Blade on');
+  await expect(on).toHaveText(say('Sure? Blade on'));
   await page.waitForTimeout(700);
   await on.click();
 }
@@ -75,9 +75,13 @@ export const demoEmergency = (page: Page, reasons?: string[]) =>
 // a reset turned down the way MowBite OS does it (EMERGENCY_RESET_REFUSED with these fields), null lets it go again
 export const demoRefuseReset = (page: Page, why: Record<string, unknown> | null) =>
   page.evaluate((w) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.refuseReset(w), why);
+// the connection to the demo mower lost, for good
+export const demoDrop = (page: Page) => page.evaluate(() => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.drop());
 // what goes on around the demo mower (World.set), e.g. the receiver's accuracy
 export const demoAround = (page: Page, change: Parameters<World['set']>[0]) =>
   page.evaluate((c) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.set(c), change);
+// the stick's last command the demo mower took (m/s, rad/s)
+export const demoStick = (page: Page) => page.evaluate(() => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.stick());
 // seconds driven at once
 export const demoAhead = (page: Page, seconds: number) => page.evaluate((s) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.ahead(s), seconds);
 // the cameras' process of MowBite OS coming up or going while the app is open
@@ -227,3 +231,97 @@ export async function recordStation(page: Page, said: string) {
   await expect.poll(() => demoState(page)).toBe('IDLE');
   await expect(page.getByText(said)).toBeVisible();
 }
+
+// a page driven by hand (recording, mowing by hand) as it stands: where its buttons are (on the page, scrolled or not), what lies under the blade's note
+// and which button isn't on top at its own middle
+export const layoutNow = (page: Page) =>
+  page.evaluate(() => {
+    const shown = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+    const box = (e: Element) => {
+      const {x, y, width, height} = e.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    const hit = (a: number[], b: number[]) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    const note = document.querySelector('[data-blade-note]');
+    const n = note && shown(note) ? box(note) : null;
+    // across the remote covers the page: its own buttons, each on top. upright the page's, none under the note
+    const remote = document.querySelector('[class*="bottomBar"]')?.parentElement;
+    const at: Record<string, number[]> = {};
+    const under: string[] = [];
+    const covered: string[] = [];
+    for (const b of (remote ?? document).querySelectorAll('button')) {
+      if (!shown(b) || note?.contains(b)) continue;
+      const name = (b.textContent?.trim() || b.getAttribute('aria-label') || '').slice(0, 40);
+      const q = box(b);
+      at[name] = [q[0] + scrollX, q[1] + scrollY, q[2], q[3]];
+      if (n && hit(q, n)) under.push(name);
+      const [cx, cy] = [q[0] + q[2] / 2, q[1] + q[3] / 2];
+      if (cx < 0 || cy < 0 || cx >= innerWidth || cy >= innerHeight) continue;
+      const top = document.elementFromPoint(cx, cy);
+      if (remote ? !top || !b.contains(top) : !!top && !!note?.contains(top)) covered.push(name);
+    }
+    // the pads and the stick, the emergency stop's box where the stick was and the step at the top
+    for (const e of document.querySelectorAll('[class*="padLeft"], [class*="padRight"], [class*="stick"], [class*="say"], [class*="remoteWarn"]'))
+      // (a pad that can't drive counts as nothing one taps)
+      if (n && shown(e) && !note!.contains(e) && !e.contains(note) && !e.querySelector('[class*="off"]') && hit(box(e), n))
+        under.push(e.className.split('_')[0] || e.className);
+    const within = (q: number[]) => q[0] >= 0 && q[1] >= 0 && q[0] + q[2] <= innerWidth && q[1] + q[3] <= innerHeight;
+    const inside = !!n && within(n);
+    // across: each button whole on the screen, the stack from the bottom at least 8 px under the bar at the top
+    const cut = remote ? [...remote.querySelectorAll('button')].filter((b) => shown(b) && !within(box(b))).map((b) => b.textContent?.trim() ?? '') : [];
+    const topBar = remote?.querySelector('[class*="topBar"]');
+    const stack = [...(remote?.querySelectorAll('[class*="remoteWarn"], [data-blade-note]') ?? [])].filter(shown).map((e) => box(e)[1]);
+    const belowTop = topBar && stack.length ? Math.min(...stack) - (box(topBar)[1] + box(topBar)[3]) : null;
+    // the step's pill next to the blade's off: on no pad, not on what to do now or an emergency stop's box, on no other
+    // part of the bar; the bar's parts all on the screen
+    const step = remote?.querySelector('[class*="stepPill"]');
+    const onStep =
+      step && shown(step)
+        ? [...remote!.querySelectorAll('[class*="padLeft"], [class*="padRight"], [data-hint-box], [class*="remoteWarn"], [class*="topBar"] > *')]
+            .filter((e) => e !== step && shown(e) && hit(box(e), box(step)))
+            .map((e) => e.className.toString().split('_')[0] || e.tagName)
+        : [];
+    for (const e of topBar?.children ?? []) if (shown(e) && (box(e)[0] < 0 || box(e)[0] + box(e)[2] > innerWidth)) onStep.push('off the screen');
+    // upright: room between what's at the top (with the note) and what's under it on the map, the stick, the box where it
+    // was or the hint over it
+    // (what has gone from it keeps its room unseen: only what shows counts)
+    const head = remote ? null : document.querySelector('[class*="_head"]');
+    const seen = head && shown(head) ? [...head.children].filter(shown).map(box) : [];
+    const h = seen.length
+      ? (() => {
+          const [x, y] = [Math.min(...seen.map((q) => q[0])), Math.min(...seen.map((q) => q[1]))];
+          return [x, y, Math.max(...seen.map((q) => q[0] + q[2])) - x, Math.max(...seen.map((q) => q[1] + q[3])) - y];
+        })()
+      : null;
+    const parts = remote ? [] : [...document.querySelectorAll('[class*="sidewaysHint"], [class*="stick"]')].filter(shown).map((e) => box(e)[1]);
+    const clear = h && parts.length ? Math.min(...parts) - (h[1] + h[3]) : null;
+    // the (i)'s tap, with the room it reaches out, at least this far from each other button
+    const i = note?.querySelector('button');
+    let iGap: number | null = null;
+    if (i && shown(i)) {
+      const r = i.getBoundingClientRect();
+      const a = getComputedStyle(i, '::after');
+      const [l, t, rr, bb] = [r.left + parseFloat(a.left), r.top + parseFloat(a.top), r.right - parseFloat(a.right), r.bottom - parseFloat(a.bottom)];
+      for (const b of (remote ?? document).querySelectorAll('button')) {
+        if (b === i || !shown(b)) continue;
+        const q = b.getBoundingClientRect();
+        const gap = Math.max(q.left - rr, l - q.right, q.top - bb, t - q.bottom);
+        iGap = iGap === null ? gap : Math.min(iGap, gap);
+      }
+    }
+    // upright the mower's mark not under what's at the top, the hint over the sideways layout clear of the grid's line
+    const mark = remote ? null : document.querySelector('section svg g[class$="_mower"]');
+    let mowerFree: boolean | null = null;
+    if (mark && h) {
+      const m = box(mark);
+      const [cx, cy] = [m[0] + m[2] / 2, m[1] + m[3] / 2];
+      mowerFree = !(cx >= h[0] && cx <= h[0] + h[2] && cy >= h[1] && cy <= h[1] + h[3]);
+    }
+    const hint = remote ? null : document.querySelector('[class*="sidewaysHint"]');
+    const grid = remote ? null : document.querySelector('[class*="gridLabel"]');
+    const overGrid = hint && grid && shown(hint) && shown(grid) ? box(grid)[1] - (box(hint)[1] + box(hint)[3]) : null;
+    return {at, note: n, under, covered, inside, cut, belowTop, onStep, clear, mowerFree, overGrid, iGap};
+  });
+// the buttons that are there both times and not where they were
+export const moved = (a: Record<string, number[]>, b: Record<string, number[]>) =>
+  Object.fromEntries(Object.keys(a).filter((k) => k in b && String(a[k]) !== String(b[k])).map((k) => [k, [a[k], b[k]]]));

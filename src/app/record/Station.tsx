@@ -57,7 +57,7 @@ export default function StationGuide({
   drive: Driving;
   // the heading running away while it stands, a line from the page
   drift?: React.ReactNode;
-  remoteRef?: React.Ref<HTMLDivElement>;
+  remoteRef?: (el: HTMLDivElement | null) => void;
   onSaved: (s: {station: Station; before: DockingStation | null}) => void;
   // end recording mode, close the guide in it
   onExit: () => void;
@@ -269,20 +269,28 @@ export default function StationGuide({
         <b>{tr('Not quite straight.')}</b> {tr('Better back in and out once more, or save it like this.')}
       </>
     );
+  // waiting for an rtk fix holds; the gps jumping goes with what to do now, a way out that wasn't straight stays until the
+  // next try or move
+  const waiting = (step === 'dock' || step === 'end') && !inUse;
   const jumps = seen.point && (step === 'dock' || step === 'end') && seen.point.used / seen.point.of < STEADY;
-  const missed = (
+  const bent = step === 'ready' && !!check?.bent && !saving;
+  const tips = (jumps || bent) && (
     <>
-      {error && <em className={ds.missed}>{error}</em>}
       {jumps && <em className={ds.missed}>{tr('The GPS jumps here, it leaves the jumps out.')}</em>}
-      {slow && <em className={ds.missed}>{tr('No answer from the mower yet. If nothing happens, tap save once more.')}</em>}
-      {step === 'ready' && check?.bent && (
+      {bent && (
         <em className={ds.missed}>
           {tr("It didn't stay quite on its line, about {cm} cm beside it at the end: the direction may be about {n}° off.", {
             cm: fmt(Math.abs(seen.side) * 100, 0),
-            n: fmt(deg(check.err), 0),
+            n: fmt(deg(check!.err), 0),
           })}
         </em>
       )}
+    </>
+  );
+  const missed = (error || slow || drift) && (
+    <>
+      {error && <em className={ds.missed}>{error}</em>}
+      {slow && <em className={ds.missed}>{tr('No answer from the mower yet. If nothing happens, tap save once more.')}</em>}
       {drift}
     </>
   );
@@ -392,9 +400,13 @@ export default function StationGuide({
     <DriveView
       drive={drive}
       say={say}
+      step={[step, waiting && 'waiting', saving && 'saving', jumps && 'jumps', bent && 'bent', step === 'out' && out >= OUT_MIN && 'far', step === 'home' && charging && 'on'].filter(Boolean).join('-')}
+      keep={waiting}
+      tips={tips}
+      redo={bent}
       missed={missed}
       bar={saving ? null : bar}
-      ok={step === 'ready' || (step === 'home' && charging)}
+      ok={(step === 'ready' && !bent) || (step === 'home' && charging)}
       status={step === 'home' ? tr('Docking station saved') : tr('Docking station · {n} of 3', {n: step === 'in' || step === 'dock' ? 1 : step === 'ready' ? 3 : 2})}
       span={span}
       draw={draw}

@@ -6,6 +6,7 @@ import {usePlatform} from '@/lib/mowerOs';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import LogoMark from './Logo';
+import RemoteStop from './RemoteStop';
 import styles from './Credits.module.css';
 
 // seven taps on the version in the settings and the credits roll, like at the end of a film: over a strip of lawn the
@@ -186,6 +187,7 @@ function Credits({onClose}: {onClose: () => void}) {
       >
         ×
       </button>
+      <RemoteStop />
     </div>,
     document.body,
   );

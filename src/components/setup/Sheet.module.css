@@ -22,6 +22,13 @@
   box-shadow: 0 -8px 30px rgb(0 0 0 / 18%);
 }
 
+/* where the sheet reaches under its STOP (a narrow phone, a wide screen) its content ends above it */
+@media (max-width: 640px), (min-width: 900px) {
+  .backdrop:has(> [data-remote-stop]) .sheet {
+    padding-bottom: var(--stop-clear);
+  }
+}
+
 .grip {
   align-self: center;
   width: 40px;
@@ -82,6 +89,11 @@
 
 .move svg {
   flex: none;
+}
+
+.limit a {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .limit {

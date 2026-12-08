@@ -1,6 +1,7 @@
 'use client';
 
 import {TitleMark} from '@/components/Logo';
+import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {CheckIcon, CloseIcon, GuideIcon, PlayIcon} from '@/components/icons';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
@@ -187,6 +188,7 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
           )}
         </div>
       </section>
+      <RemoteStop />
     </div>,
     document.body,
   );

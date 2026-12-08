@@ -183,11 +183,13 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
     else void set(v);
   };
   const isKept = !!k?.enabled && f.key in k.values;
+  const above = f.under && paramField(f.under);
+  const locked = !!above && !paramValue(params, above);
   const label = tr(f.label);
   const help = f.help;
 
   return (
-    <div className={local.row}>
+    <div className={[local.row, above ? local.under : '', locked ? local.locked : ''].join(' ')}>
       <div className={local.line}>
         <span className={local.label}>
           {label}
@@ -198,7 +200,7 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
             type="checkbox"
             className={local.check}
             checked={(value as boolean) && !asking}
-            disabled={busy}
+            disabled={busy || locked}
             onChange={(e) => (!e.target.checked && f.confirmOff ? setAsking(true) : void set(e.target.checked))}
             aria-label={label}
           />

@@ -1,6 +1,6 @@
 'use client';
 
-import {GardenDownload} from '@/components/Diagnosis';
+import {GardenDownload, SupportButton} from '@/components/SupportPackage';
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import {flushSettings, forgetOwnSettings, saveSettings, settingsStore, sharedSettings, type OtherMower, type Settings} from '@/lib/settings';
@@ -15,7 +15,7 @@ import {leaveFirst} from '@/lib/leaving';
 import {setSwipeEnabled, useSwipeEnabled} from '@/lib/swipe';
 import {OpenMowerNote, ParamGroupRows, summary, useCanSetParams} from '@/components/MowerParamSettings';
 import {AutoUpdate, DockgeUpdateGuide} from '@/components/AutoUpdate';
-import {OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {HostSsh} from '@/components/HostSsh';
 import {HostWifi} from '@/components/HostWifi';
 import {useHostOffers, useHostSsh, useHostWifiSsid} from '@/lib/hostOs';
@@ -33,6 +33,7 @@ import {offersSetup} from '@/lib/setup';
 import {CALIB_SHOWN, calibrationWay} from '@/lib/calibration';
 import {NotifySettings} from '@/components/NotifySettings';
 import {LightSettings} from '@/components/LightSettings';
+import {QuietHint} from '@/components/QuietTime';
 import {SoundSettings} from '@/components/SoundSettings';
 import {OpenMowerSounds} from '@/components/OpenMowerSounds';
 import {NtripSettings} from '@/components/NtripSettings';
@@ -45,11 +46,14 @@ import {useMowbiteOs} from '@/lib/mowerOs';
 import {soundHint} from '@/lib/openMowerSounds';
 import {osUpdatesOffered} from '@/lib/osUpdate';
 import {DashboardItems} from '@/components/DashboardItems';
+import {DockingTestStart} from '@/components/DockingTest';
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {posixTz} from '@/lib/schedule';
 import {groupFields, PARAM_GROUPS} from '@/lib/mowerParams';
 import {APP_VERSION} from '@/lib/updates';
 import {answerError} from '@/lib/rpcText';
+import {loginShown, useAuth} from '@/lib/auth/ui';
+import {ConfirmBar, LoginLine, LoginSettings} from '@/components/LoginSettings';
 
 const noop = () => () => {};
 
@@ -99,7 +103,7 @@ function Group({
 }: {
   id: string;
   title: string;
-  hint?: string;
+  hint?: React.ReactNode;
   anchors?: string[];
   children: React.ReactNode;
 }) {
@@ -340,6 +344,7 @@ export default function SettingsPage() {
   const ntrip = !!methods?.has(RPC.ntripGet);
   const obstacles = !!methods?.has(RPC.obstaclesList);
   const setup = offersSetup(methods);
+  const dockTest = !!methods?.has(RPC.dockingTest);
   // MowBite OS keeps the sizes itself, with its planner or without
   const geometry = !!methods?.has(RPC.geometry);
   // the calibration isn't there on MowBite OS, nor is the way to its guide
@@ -354,6 +359,9 @@ export default function SettingsPage() {
   const wifiSsid = useHostWifiSsid();
   // root's login over ssh, where the host manages it
   const ssh = useHostSsh();
+  // MowBite OS's login, on one that has it
+  const loginOn = useSyncExternalStore(noop, loginShown, () => false);
+  const login = useAuth().view !== 'none' && loginOn;
   // a planner that sends the mower out for the leftovers itself, else the container's own switch
   const plannerLeftovers = planner?.settings.leftovers_auto;
   const leftoversAuto = plannerLeftovers ? leftoversOn(plannerLeftovers, settings) : !!settings.leftovers?.auto;
@@ -393,10 +401,12 @@ export default function SettingsPage() {
           ))}
         </div>
 
+        <ConfirmBar />
+
         {/* both there, the one not shown hidden: a link finds its part in either, nothing loads again on a switch */}
         <div className={styles.tabPanel} role="tabpanel" id="panel-mower" aria-labelledby="tab-mower" hidden={tab !== 'mower'}>
             {!demo && <p className={styles.dim}>{tr('Saved on the mower, it counts for everyone who uses it.')}</p>}
-            {(sizes || lights || mowerSounds || wifi || ssh || ntrip || obstacles || setup) && (
+            {(sizes || lights || mowerSounds || wifi || ssh || ntrip || obstacles || setup || dockTest || login) && (
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>{tr('The mower itself')}</h2>
                 {setup && (
@@ -404,6 +414,11 @@ export default function SettingsPage() {
                     <Link href="/setup" className={styles.pillButton}>
                       {tr('To the setup')}
                     </Link>
+                  </Group>
+                )}
+                {login && (
+                  <Group id="login" title={tr('Login')} hint={<LoginLine />}>
+                    <LoginSettings styles={styles} />
                   </Group>
                 )}
                 {sizes && (
@@ -421,13 +436,24 @@ export default function SettingsPage() {
                     <CalibrationLink styles={styles} />
                   </Group>
                 )}
+                {dockTest && (
+                  <Group id="docktest" title={tr('Test docking by camera')} hint={tr('Without map or GPS')}>
+                    <DockingTestStart styles={styles} />
+                  </Group>
+                )}
                 {lights && (
-                  <Group id="lights" title={tr('Lights')} hint={tr('Color and effect by state')}>
+                  <Group id="lights" title={tr('Lights')} hint={<QuietHint kind="light" plain={tr('Color and effect by state')} />}>
                     <LightSettings styles={styles} />
                   </Group>
                 )}
                 {mowerSounds && (
-                  <Group id="sounds" title={tr('Sounds')} hint={mowerSounds.kind === 'os' ? tr('Volume, listen to each sound') : soundHint(mowerSounds.running)}>
+                  <Group
+                    id="sounds"
+                    title={tr('Sounds')}
+                    hint={
+                      mowerSounds.kind === 'os' ? <QuietHint kind="sound" plain={tr('Volume, listen to each sound')} /> : soundHint(mowerSounds.running)
+                    }
+                  >
                     {mowerSounds.kind === 'os' ? <SoundSettings styles={styles} /> : <OpenMowerSounds styles={styles} running={mowerSounds.running} />}
                   </Group>
                 )}
@@ -547,6 +573,7 @@ export default function SettingsPage() {
                 <section className={styles.card}>
                   <h2>{tr('On the mower')}</h2>
                   <TrialConfirm />
+                  <HardwareOff />
                   <OsRestart />
                   <UsbMode />
                   {osUpdates ? (
@@ -566,13 +593,18 @@ export default function SettingsPage() {
                   </section>
                 </Group>
               )}
+              <Group id="support" title={tr('Support package')} hint={tr('One file to look into a problem')}>
+                <section className={styles.card}>
+                  <SupportButton className={styles.pillButton} label={tr('Make a support package')} />
+                </section>
+              </Group>
               {/* everything to plan and drive this garden again elsewhere, for sharing: one file */}
               {sizes && (
                 <Group id="garden" title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
                   <section className={styles.card}>
                     <p className={styles.dim}>
                       {tr(
-                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the diagnosis file of that run under Activity, it has this in it too.",
+                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the support package of that run under Activity, it has this in it too.",
                       )}
                     </p>
                     <GardenDownload className={styles.pillButton} />

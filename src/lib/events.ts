@@ -184,6 +184,10 @@ export function noteworthy(e: MowerEvent, state?: string, os = false): boolean {
   return why !== null && why !== 'paused';
 }
 
+// in the activity's lists also what happened to the login: a sign-in or a press taken back is no problem, but it says
+// who was at the mower
+export const listed = (e: MowerEvent, state?: string, os = false) => noteworthy(e, state, os) || e.type.startsWith('AUTH_');
+
 // the reasons in an EMERGENCY event, mower_logic sends them as the number of bits (32 on MowBite OS). a bit without a
 // name comes as BIT_<n>, none is left out
 export function emergencyFlags(code: unknown): string[] {
@@ -419,6 +423,7 @@ export const EMERGENCY_HELP: Record<string, string> = {
     'The mower is watching its inputs to assign them. No sensor stops anything meanwhile, so it does not drive or mow. Finish or stop the assignment in the setup, MowBite OS restarts after it.',
   BOARD_NOT_HEARD:
     'No board of the chosen mower reports at its port, so MowBite OS sends nothing there. Check that the right mower is chosen and the board has power, else choose another mower in the setup. It ends by itself once the board answers.',
+  REMOTE_STOP: 'A stop sent over the network set off the emergency stop while the mower drove, mowed or worked. Look at the mower and around it before carrying on.',
   UNEXPECTED_RESTART:
     "MowBite OS wasn't shut down properly while the mower was working, or the kernel crashed. It waits for a reset, also after switching it off and on. Look at the mower and around it, then reset it, the activity says what happened.",
 };
@@ -524,6 +529,8 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
           : e.reason === 'OBSTACLE'
             ? tr('It goes on by itself once the camera has seen the place free for a while.')
             : tr('It goes on by itself once that is over.');
+      if (e.reason === 'NO_WAY_AROUND')
+        return tr('It waits where it is. Take the obstacle away, then continue: it drives its plan as before and no longer keeps clear of the spot.');
       if (e.reason === 'SCHEDULE')
         return tr("The schedule ended mowing, but it can't go home by itself from here, so it waits where it is. Continue it or take it home, the next plan carries on with the job.");
       // a reason to go home, but it has no way there (no docking station, no contacts at the back)
@@ -564,6 +571,22 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       );
     case 'DOCKING_WITHOUT_MARKER':
       return dockCameraText(e);
+    // MowBite OS's catalog has these words
+    case 'DOCK_OUTSIDE_AREAS':
+      return e.reason === 'STATION_OUTSIDE'
+        ? tr('Record a navigation area around the docking station that touches the mowing area.')
+        : tr('Record the mowing area or a navigation area up to and around the docking station.');
+    case 'DRIVE':
+      if (e.reason !== 'TRANSIT_FAILED') return undefined;
+      if (e.cause === 'START_OUTSIDE') return tr('Drive the mower back into an area by remote control, then try again.');
+      if (e.cause === 'NOT_READY') return tr('Try again in a moment.');
+      if (!e.cause || e.cause === 'NO_WAY' || e.cause === 'GOAL_OUTSIDE')
+        return tr('Record the mowing area or a navigation area up to the goal, and keep obstacle areas off the way.');
+      return undefined;
+    case 'OBSTACLE_BUMPED':
+      return tr('It keeps clear of the spot until it is back on the docking station. If no way leads past it, it pauses.');
+    case 'REMOTE_STOP':
+      return tr('A stop that needs no login stopped the mower. It drives again only once the emergency stop is reset in the app or STOP is held at the mower.');
     case 'NAVIGATION_ERROR':
       return tr(
         "It couldn't follow the mowing path and the recovery didn't help, so it paused. Often something is in the way, or the path runs too close to an obstacle or the edge.",

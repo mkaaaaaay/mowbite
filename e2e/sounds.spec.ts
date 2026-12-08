@@ -14,11 +14,56 @@ test.describe('sounds', () => {
     await expect(page.locator('#sounds [data-sound]')).toHaveCount(0);
   });
 
+  test('a quiet time of its own, quieter or silent, the warnings as loud as usual or not, the hours of the lights taken over', async ({page}) => {
+    await demoWith(page, 'Sounds', 'Lights');
+    await page.goto('/settings/');
+    const group = page.locator('#sounds');
+    const title = group.locator('summary').first();
+    await expect(title).toContainText('Volume, listen to each sound');
+    await title.click();
+    const quiet = group.locator('#sounds-quiet');
+    await expect(quiet).toContainText('It plays around the clock at the volume above.');
+    // the lights have none yet
+    const same = quiet.getByRole('button', {name: 'Same times as the lights'});
+    await expect(same).toHaveCount(0);
+
+    const lights = page.locator('#lights');
+    await lights.locator('summary').first().click();
+    const lightQuiet = lights.locator('#lights-quiet');
+    await lightQuiet.getByRole('group', {name: 'When'}).getByRole('button', {name: 'At night'}).click();
+    await lightQuiet.getByRole('button', {name: 'Save', exact: true}).click();
+    await expect(lightQuiet).toContainText('Saved on the mower.');
+
+    // taken over into the draft, not saved yet
+    await same.click();
+    const when = quiet.getByRole('group', {name: 'When'});
+    await expect(when.getByRole('button', {name: 'At night'})).toHaveAttribute('aria-pressed', 'true');
+    await expect(same).toHaveCount(0);
+    await expect(quiet.getByRole('button', {name: 'Save', exact: true})).toBeEnabled();
+
+    await expect(quiet.getByLabel('30 % of the usual volume')).toHaveCount(1);
+    await quiet.getByRole('group', {name: 'Sound then'}).getByRole('button', {name: 'Silent'}).click();
+    await expect(quiet.getByLabel(/of the usual volume/)).toHaveCount(0);
+    await expect(quiet).toContainText('stay as loud as usual');
+    const warnings = quiet.getByRole('group', {name: 'Warnings'});
+    await warnings.getByRole('button', {name: 'Like the other sounds'}).click();
+    await expect(quiet).toContainText("Then you won't hear the emergency stop alarm and the start announcement either.");
+    await quiet.getByRole('group', {name: 'Sound then'}).getByRole('button', {name: 'Quieter'}).click();
+    await expect(quiet).toContainText('Then the emergency stop alarm and the start announcement are quieter too.');
+    await quiet.getByRole('group', {name: 'Applies'}).getByRole('button', {name: 'Always'}).click();
+    await expect(quiet).toContainText('You hear it coming less well then.');
+    await quiet.getByRole('button', {name: 'Save', exact: true}).click();
+    await expect(quiet).toContainText('Saved on the mower.');
+    await expect(warnings.getByRole('button', {name: 'Like the other sounds'})).toHaveAttribute('aria-pressed', 'true');
+    await expect(quiet.getByText(/^(Now · until|From) .*\d\d:\d\d$/)).toBeVisible();
+    await expect(title).toContainText(/Quiet time (now, until|from) /);
+  });
+
   test('each situation to listen to, one without a sound, the volume', async ({page}) => {
     await demoWith(page, 'Sounds');
     await page.goto('/settings/');
     const group = page.locator('#sounds');
-    await group.locator('summary').click();
+    await group.locator('summary').first().click();
     await expect(group.locator('[data-sound]')).toHaveCount(4);
     await expect(page.locator('[data-om-sounds]')).toHaveCount(0);
 
@@ -43,7 +88,7 @@ test.describe('sounds', () => {
     await demoWith(page, 'Sounds');
     await page.goto('/settings/');
     const group = page.locator('#sounds');
-    await group.locator('summary').click();
+    await group.locator('summary').first().click();
     const start = group.locator('[data-sound="MOWING_START"]');
     const choose = async (file: string | {name: string; mimeType: string; buffer: Buffer}) => {
       const picked = page.waitForEvent('filechooser');

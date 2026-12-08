@@ -18,6 +18,7 @@ vi.mock('@/hooks/useMowerActions', () => ({heldBack: () => hold.note}));
 
 const {
   backSettings,
+  fixedKeys,
   notTaken,
   offers,
   offersApply,
@@ -28,6 +29,7 @@ const {
   preselected,
   readCheck,
   readOsResult,
+  saveFixed,
   setBack,
   setSizes,
   stale,
@@ -35,6 +37,7 @@ const {
   stationAgain,
   stripCorners,
   takeSettings,
+  withFixed,
 } = await import('./osCalibration');
 
 // the mower's sizes as the demo's robot.geometry has them, and a change of them
@@ -136,6 +139,36 @@ describe("MowBite OS's calibration drive", () => {
     expect(takeSettings(far, new Set(['ticks_per_m', 'imu_roll']))).toEqual({});
     // a drive that wasn't evaluated, or didn't run to its end, has nothing to take
     for (const status of ['not_evaluated', 'failed']) expect(Object.values(by(offers(drive(VALUES, {status}), get()))).filter((o) => o === 'take')).toEqual([]);
+  });
+
+  it('offers nothing of a value the drive left out, whatever else it says', () => {
+    const skipped = value('antenna_offset_y', 'antenna_y', null, 0, {ok: false, quality: 'poor', sigma: null, warning: 'fixed on this mower: not changed by the calibration', skipped: true});
+    // (an ok on a skipped value is not taken either)
+    const offered = offers(drive([skipped, value('antenna_offset_x', 'antenna_x', 0.01, 0, {skipped: true})]), sizes().get());
+    expect(offered.map((o) => o.offer)).toEqual(['skipped', 'skipped']);
+    expect(offered.filter(preselected)).toEqual([]);
+    expect(takeSettings(offered, new Set(['antenna_offset_y', 'antenna_offset_x']))).toEqual({});
+  });
+
+  it('reads the keys the drive leaves as they are from api 75 on, and sends a new list in the order of the keys', async () => {
+    const g = {...sizes().get(), calibration_fixed: {value: ['antenna_y'], default: ['antenna_y'], stored: false}};
+    expect(fixedKeys(g, 75)).toEqual(['antenna_y']);
+    expect(fixedKeys(g, 74)).toBeNull();
+    // an answer without the list
+    expect(fixedKeys({...g, calibration_fixed: undefined}, 79)).toBeNull();
+    expect(fixedKeys(null, 79)).toBeNull();
+    expect(withFixed(['antenna_y'], 'ticks_per_m', true)).toEqual(['ticks_per_m', 'antenna_y']);
+    expect(withFixed(['ticks_per_m', 'antenna_y'], 'antenna_y', false)).toEqual(['ticks_per_m']);
+    answer = () => Promise.resolve(g);
+    await saveFixed(4, ['antenna_y']);
+    expect(sent).toEqual([{method: RPC.geometrySet, params: {version: 4, calibration_fixed: ['antenna_y']}}]);
+  });
+
+  it('offers from a drive with only some values usable what it offers from a whole one', () => {
+    const {get} = sizes();
+    const r = drive(VALUES, {status: 'partial'});
+    expect(r.status).toBe('partial');
+    expect(by(offers(r, get()))).toEqual(by(offers(drive(VALUES), get())));
   });
 
   it('ticks at first only what changed by more than the measuring accuracy and not by much', () => {

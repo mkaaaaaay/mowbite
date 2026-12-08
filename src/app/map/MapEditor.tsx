@@ -8,9 +8,9 @@ import {useMowerActions} from '@/hooks/useMowerActions';
 import {saveMap, useMowerMap, whenMowerHas, type MowerMap, type Point} from '@/hooks/useMowerMap';
 import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {isLive, useIdle, useMowerStateValue} from '@/hooks/useMowerState';
-import {useEggForced, useUmbrella} from '@/lib/eggs';
+import {useUmbrella} from '@/lib/eggs';
 import {lastRun as newestRun, useRecentRuns} from '@/hooks/useRecentRuns';
-import {clearTrack, trackPoints, useLastRun, useLastRunJob, useMowerTrack} from '@/hooks/useMowerTrack';
+import {clearTrack, trackPoints, useLastRun, useLastRunJob, useMowerTrack, useTrailJobStart} from '@/hooks/useMowerTrack';
 import {useMarginPlaces} from '@/lib/marginCheck';
 import {useTrackBefore} from '@/hooks/useLeftoversBefore';
 import {usePlanProgress} from '@/hooks/usePlanProgress';
@@ -34,6 +34,7 @@ import EditorToolbar from './EditorToolbar';
 import MowSettings, {AngleOnMap, AreaDirection, AreaPlanInfo, OpenMowerArea} from './MowSettings';
 import OrderBox, {NewArea} from './OrderBox';
 import {DrawPanel, MergePanel, RestorePanel, SimplifyPanel, SnapPanel, SplitPanel, SubtractPanel} from './Panels';
+import {seenSince} from '@/lib/obstacles';
 import {ACTION, PARAM} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {rpcErrorText} from '@/lib/rpcText';
@@ -141,10 +142,8 @@ function MapEditor() {
   const before = useTrackBefore(!!planProgress?.leftovers).track;
   // the mower's icon dressed like the eater on the dashboard
   const umbrella = useUmbrella(newestRun());
-  const towel = useEggForced('towel');
-  const towelNow = towel || (!!progress && !progress.leftovers && Math.round(progress.fraction * 100) === 42);
   // the same object while nothing changes, the map is drawn again only when it does
-  const costume = useMemo(() => ({towel: towelNow, umbrella}), [towelNow, umbrella]);
+  const costume = useMemo(() => ({umbrella}), [umbrella]);
   const {map, edited, base, setMap, history, undoable, future, remember, undoStep, redoStep, originalOf, keepOriginal, dirty, external, dropEdits, rebase, took, mergeNote, mergeExternal} =
     useMapEdits(liveMap);
   const [showStripes, setShowStripes] = useState(true);
@@ -341,8 +340,11 @@ function MapEditor() {
   const simResult = simOnMap?.result;
   const simClock = useMemo(() => (simResult ? createSimClock(simResult.frames) : null), [simResult]);
   const simShown = useMemo(() => (simResult && simClock ? {frames: simResult.frames, clock: simClock} : undefined), [simResult, simClock]);
-  // what the obstacle sensors saw, on the map while nothing is being edited; the one tapped with its photo over it
-  const seen = useObstacles().obstacles;
+  // what the obstacle sensors saw during the job of the trail, on the map while nothing is being edited; the one tapped
+  // with its photo over it
+  const seenAll = useObstacles().obstacles;
+  const jobStart = useTrailJobStart();
+  const seen = useMemo(() => seenSince(seenAll, jobStart), [seenAll, jobStart]);
   const [seenPicked, setSeenPicked] = useState<number | null>(null);
   const seenShown = mode === 'idle' && !simShown ? seen : undefined;
   const seenCard = selectedArea ? undefined : seenShown?.find((o) => o.id === seenPicked);

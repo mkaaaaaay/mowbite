@@ -1,7 +1,7 @@
 import type {MowerLink} from '@/hooks/useMowerState';
 import {clock} from './dates';
 import {tr} from './i18n';
-import {CALIBRATING} from './openmower';
+import {ALIGNING, CALIBRATING} from './openmower';
 
 export type StatusColor = 'success' | 'warning' | 'error' | 'accent';
 
@@ -37,14 +37,14 @@ export function isDocked(state: {current_state: string; is_charging: number} | n
   return state?.current_state === 'IDLE' && onCharger(state, vCharge);
 }
 
-// the charger's state as the firmware names it (om_charge_state; the simulator: CC, CV; MowBite OS: Fast Charge), in
-// words. dock: what it means in the dock, left out for the ones that charge
+// the charger's state as the firmware names it (om_charge_state; the simulator: CC, CV; MowBite OS: Fast Charge, which
+// names no stage, also while pre-charging an empty battery), in words. dock: what it means in the dock, left out for the ones that charge
 const CHARGE_STATES: Record<string, {text: string; dock?: Charge}> = {
   'Not Charging': {text: 'Not Charging', dock: 'off'},
   'Trickle Charge': {text: 'Trickle Charge'},
   'Pre Charge': {text: 'Pre Charge'},
   'Fast Charge (CC)': {text: 'Fast Charge (CC)'},
-  'Fast Charge': {text: 'Fast Charge'},
+  'Fast Charge': {text: 'Charging the battery'},
   'Taper Charge (CV)': {text: 'Taper Charge (CV)'},
   'Top Off': {text: 'Top Off'},
   Done: {text: 'Fully charged', dock: 'done'},
@@ -101,6 +101,7 @@ export function statusText(
   if (docked) return dockText(charge, confirmed).text;
   if (inSetupStep(state)) return tr('Setup step running');
   if (inCalibration(state)) return tr('Calibration drive running');
+  if (state.current_state === 'IDLE' && state.current_sub_state === ALIGNING) return tr('Finding its heading');
   if (choosingPlatform(state)) return tr('Choose the mower');
   const names: Record<string, string> = {
     // not in the dock (that's above), as the dashboard says it
@@ -109,6 +110,7 @@ export function statusText(
     DOCKING: 'Heading home',
     UNDOCKING: 'Leaving the dock',
     AREA_RECORDING: 'Recording an area',
+    MANUAL_MOWING: 'Mowing by hand',
     PAUSED: 'Paused',
   };
   const name = names[state.current_state];
@@ -138,8 +140,9 @@ export function staleText(link: MowerLink, os = false): string {
 // usable, worse the mower ignores it. 999 and more is no fix at all (xbot_positioning)
 export type GpsQuality = 'none' | 'fix' | 'float' | 'poor';
 export function gpsQuality(accuracy: number | undefined, limit = 0.2): GpsQuality {
-  if (accuracy === undefined || accuracy >= 999) return 'none';
-  if (accuracy > limit) return 'poor';
+  // (no number or below zero: a placeholder, not a position to trust)
+  if (typeof accuracy !== 'number' || !(accuracy >= 0) || accuracy >= 999) return 'none';
+  if (accuracy > (Number.isFinite(limit) ? limit : 0.2)) return 'poor';
   return accuracy <= 0.05 ? 'fix' : 'float';
 }
 

@@ -4,9 +4,10 @@ import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {sensorId} from '@/hooks/useMowerSensors';
 import de from './i18n/de';
+import {MANUAL} from './manualMowing';
 import {onOs, PARAM_FIELDS, paramField} from './mowerParams';
 import {defaultNotify, NOTIFY_EVENTS, toOs} from './notify';
-import {COMMAND, DOCK_TEST_RUNS, RPC} from './openmower';
+import {COMMAND, DOCK_TEST_RUNS, RPC, TOPIC} from './openmower';
 import {DOCK_CAUSES, DOCK_DETAILS, DOCK_TEST_CAUSES, EMERGENCY_BITS, GUIDED, EMERGENCY_HIDE, EMERGENCY_TEXT, EVENTS, NOT_DRIVEN, REASONS, pick} from './reasonTexts';
 import {READY_TEXT, scheduleLogText} from './schedule';
 import {ORIGIN_TEXT} from './osUpdate';
@@ -23,8 +24,8 @@ import {ACTIVITIES} from './stops';
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-os',
   path: 'src/mowbite_api/api.schema.json',
-  commit: '27cadf6003446088540490440cdd151619ed9155',
-  sha256: '71e53eeafbad1c0e81eb69022a73e8691e862692f0dcab039e504c4d85931eb2',
+  commit: '4323d3986bfb4559475102fd52585aa0c4d607e2',
+  sha256: 'f44bb2417c1c057b181697d7edc2b19762a6eb24f0b3f194b2323e17abc7a27c',
 };
 const raw = readFileSync(join(__dirname, 'os-api.schema.json'));
 // a reason's rating, when: another one for these values of the event's fields
@@ -38,6 +39,7 @@ const api = JSON.parse(raw.toString()) as {
   'x-sensors': Record<string, {name: string; key: string}>;
   'x-settings': Record<string, {default: number; min: number; max: number; unit: string}>;
   'x-schedule-log': Record<string, unknown>;
+  'x-topics': string[];
   'x-setup': {limits: Record<string, number>; open: string[]; shape_kinds: string[]; roles: Record<string, {texts: Record<string, {name: string}>}>};
   $defs: Record<string, unknown>;
 };
@@ -50,13 +52,18 @@ const NOT_OFFERED: Record<string, string> = {
   'system.api': "the app has its copy of the contract here and reads the api's number from system.info",
   'system.hold': "the updater's, it holds restarts while it works",
   'schedule.leftovers': 'to come: MowBite OS turns leftovers down until its planner prepares them',
+  'host.hardware': "the setup program's step hardware asks the host to switch the drivers on; off isn't offered",
+  'vision.obstacles.label': 'to come: saying what an entry really is, for checking the model by hand',
 };
 // what the app calls on a mower; planner.* is the MowBite Planner's, not the OS's
-const appMethods = new Set([...Object.values(RPC), ...Object.values(COMMAND).map((c) => c.method)].filter((m) => !m.startsWith('planner.')));
+const appMethods = new Set(
+  [...Object.values(RPC), ...Object.values(MANUAL), ...Object.values(COMMAND).map((c) => c.method)].filter((m) => !m.startsWith('planner.')),
+);
 const osMethods = Object.keys(api['x-methods']);
 
 // decided for a later api and in the app already, not in the pinned copy yet: TOO_SHORT (a sound under 0.2 s, the
-// phone says it), update.set_channel (api 27). one the copy has is red until it's taken out here
+// phone says it), the quiet times of the lights and the sounds (api 82, shown only where the lists have them). one the
+// copy has is red until it's taken out here
 const AHEAD: Record<'reasons' | 'events' | 'methods' | 'variants', string[]> = {
   reasons: ['TOO_SHORT'],
   events: [],
@@ -143,6 +150,16 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     const bits = api['x-emergency-bits'];
     expect(new Map(EMERGENCY_BITS.flatMap((name, bit) => (name ? [[bit, name]] : [])))).toEqual(new Map(bits.map((b) => [b.bit, b.name])));
     for (const {name} of bits) if (!EMERGENCY_HIDE.includes(name)) expect(EMERGENCY_TEXT[name], name).toBeDefined();
+  });
+
+  it('reads only topics a device that is logged in may read', () => {
+    // answers come under the client's own id and the login's state goes to everyone
+    const own: string[] = [TOPIC.rpcResponse, TOPIC.authStatus, TOPIC.authResponse, TOPIC.stopResponse];
+    const written: string[] = [TOPIC.action, TOPIC.teleop, TOPIC.rpcRequest, TOPIC.stop, TOPIC.authRequest, TOPIC.authSession];
+    // the planner's recording for a calibration under OpenMower
+    const notOs: string[] = [TOPIC.plannerCalib];
+    const readable = (t: string) => api['x-topics'].some((f) => f === t || (f.endsWith('/#') && t.startsWith(f.slice(0, -1))));
+    expect(Object.values(TOPIC).filter((t) => ![...own, ...written, ...notOs].includes(t) && !readable(t))).toEqual([]);
   });
 
   it('has its own words where the OS rates field values apart', () => {

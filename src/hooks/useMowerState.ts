@@ -18,6 +18,8 @@ export interface MowerState {
   emergency: number;
   is_charging: number;
   rain_detected: number;
+  // MowBite OS: 1 while the blade may turn, 0 once it is off (lib/manualMowing reads it while mowing by hand)
+  blade_running?: number;
   pose: {
     x: number;
     y: number;
@@ -162,6 +164,11 @@ export const isLive = (l: MowerLink) => l.connected && !l.stale;
 export function liveNow(): boolean {
   start();
   return link.connected && !!link.state && Date.now() - link.lastAt <= STALE_MS;
+}
+// the last state as it is now, outside a page and without following it
+export function stateNow(): MowerState | null {
+  start();
+  return link.state;
 }
 // the states in which the mower is out: paused counts too, it's standing somewhere on the lawn then. recording drives
 // with gps as well

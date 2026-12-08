@@ -28,6 +28,14 @@ export const TOPIC = {
   scheduleReady: 'mowbite/schedule/ready',
   // MowBite OS's setup program (retained where the platform has a step list, see lib/setup)
   setup: 'setup/json',
+  // MowBite OS's stop without a login and its answer under /<client id> (lib/remoteStop)
+  stop: 'mowbite/stop',
+  stopResponse: 'mowbite/stop/response',
+  // MowBite OS's login (FP56, lib/auth/login): its state (retained), calls before and after logging in, answers under /<client id>
+  authStatus: 'mowbite/auth/status',
+  authRequest: 'mowbite/auth/request',
+  authSession: 'mowbite/auth/session',
+  authResponse: 'mowbite/auth/response',
 } as const;
 
 // the caster's port when the access names none (ntrip.set)
@@ -64,12 +72,14 @@ export const RPC = {
   lightSet: 'light.set_profile',
   lightPreview: 'light.preview',
   lightReset: 'light.reset',
+  lightQuiet: 'light.set_quiet',
   // the mower's sounds by situation, MowBite OS with a speaker only (lib/sound)
   soundList: 'sound.list',
   soundPlay: 'sound.play',
   soundStop: 'sound.stop',
   soundVolume: 'sound.volume',
   soundUpload: 'sound.upload',
+  soundQuiet: 'sound.set_quiet',
   soundDelete: 'sound.delete',
   // the access to the caster for corrections, MowBite OS only; set and delete where it takes them over rpc (lib/ntrip)
   ntripGet: 'ntrip.get',
@@ -99,6 +109,10 @@ export const RPC = {
   // the mowers the image runs as and the choice of one, MowBite OS starts again as it (api 57)
   setupPlatforms: 'setup.platforms',
   setupPlatformSet: 'setup.platform.set',
+  // the serial ports and who holds each, and what comes at a free one, listened to only on the owner's tap (api 71)
+  setupPorts: 'setup.ports',
+  setupPortsListen: 'setup.ports.listen',
+  setupFirmwareExport: 'setup.firmware.export',
   // points off the end of the line being recorded, MowBite OS only (masterplan 3.2)
   recordingUndo: 'recording.undo',
   // MowBite OS's own updates, answered by its host (lib/osUpdate)
@@ -215,6 +229,8 @@ export const DOCK_TEST_RUNS = 10;
 export const DOCK_TEST_RUNS_API = 37;
 // camera.stream switches the boxes of what the mower recognises on and off per stream
 export const CAMERA_DETECTIONS_API = 49;
+// camera.stream frees the place of the stream the app leaves (replaces: its url) before it gives out the next (api 82)
+export const CAMERA_REPLACES_API = 82;
 // map.replace takes the SHA-256 of the map/json text the app last read and turns the map down (-32001) when another one
 // was stored meanwhile
 export const MAP_CHECK_API = 53;
@@ -222,6 +238,8 @@ export const MAP_CHECK_API = 53;
 export const HEIGHT_AT_ONCE_API = 60;
 // host.wifi_set takes hidden for a WLAN that doesn't send its name
 export const WIFI_HIDDEN_API = 63;
+// incidents.download takes full for the whole runs instead of the window around the incident
+export const INCIDENT_FULL_API = 79;
 // camera.list's reason for a camera locked after a crash while it ran, camera.unlock lets it stream again (api 64)
 export const CAMERA_LOCKED = 'LOCKED_AFTER_CRASH';
 // a Tron opens its setup WLAN after the trial by a gesture at its buttons (setup_wifi in the host's status)
@@ -233,6 +251,10 @@ export const SETUP_WIFI_MINUTES = 30;
 // root's password that host.ssh takes, in characters, without control characters
 export const SSH_PASSWORD = {min: 8, max: 128};
 
+// how long setup.ports.listen listens to a port (s), and how much longer the app waits for its answer
+export const PORT_LISTEN_S = 10;
+export const PORT_LISTEN_MARGIN_S = 5;
+
 // a Tron as system.info names its platform (its driver's name): the one whose loader has a USB mode and whose buttons
 // open its setup WLAN. how long the host may take to answer the restart into the USB mode
 export const TRON_PLATFORM = 'airseekers_tron';
@@ -240,7 +262,24 @@ export const USB_MODE_MS = 30000;
 
 // MowBite OS calibrates as IDLE with this sub state, the phases its CALIBRATION events name in their order
 export const CALIBRATING = 'CALIBRATING';
+// MowBite OS drives straight ahead as IDLE with this sub state until the heading is known, then runs the command (api 79)
+export const ALIGNING = 'ALIGNING';
 export const CALIBRATION_PHASES = ['start', 'align', 'stand', 'line', 'spin_left', 'spin_right', 'evaluate', 'end'] as const;
+// The keys of robot.geometry the drive measures, each with the name of its value in a result (as mowbite_calibration
+// maps them)
+export const CALIBRATED: [key: string, name: string][] = [
+  ['ticks_per_m', 'ticks_per_m'],
+  ['track', 'wheel_distance_m'],
+  ['antenna_x', 'antenna_offset_x'],
+  ['antenna_y', 'antenna_offset_y'],
+  ['imu_roll', 'imu_roll'],
+  ['imu_pitch', 'imu_pitch'],
+];
+export const CALIBRATED_KEYS = CALIBRATED.map(([key]) => key);
+// from this api on the user fixes some of them (calibration_fixed): the drive leaves those as they are
+export const CALIBRATION_FIXED_API = 75;
+// from this api on (its planner) a drawn obstacle's line can be the mower's middle as well (drawn_edge), as one recorded
+export const OBSTACLE_EDGE_API = 75;
 
 // obstacle_mode by its names in vision.obstacles.list
 export const OBSTACLE_MODES = ['off', 'show', 'stop', 'avoid'];
@@ -252,8 +291,9 @@ export const DOCKED_VOLTAGE = 5;
 export const UNDO_METERS = 1;
 
 // MowBite OS takes each action also as a call that answers, accepted or why not (masterplan, App ↔ OS). the app calls
-// it where rpc.methods names it, otherwise it sends the action. params besides client, the same for every one
-export const COMMAND: Record<string, {method: string; params?: Record<string, unknown>}> = {
+// it where rpc.methods names it, otherwise it sends the action. params besides client, the same for every one. Its
+// own id of the action (api 70 on) is the method, with the variant where one method has two actions
+export const COMMAND: Record<string, {method: string; params?: Record<string, unknown>; variant?: string}> = {
   [ACTION.resetEmergency]: {method: 'emergency.reset'},
   [ACTION.startMowing]: {method: 'mowing.start'},
   [ACTION.resetJob]: {method: 'mowing.reset_job'},
@@ -268,15 +308,27 @@ export const COMMAND: Record<string, {method: string; params?: Record<string, un
   [ACTION.recording('exit_recording_mode')]: {method: 'recording.exit'},
   [ACTION.recording('start_recording')]: {method: 'recording.ring_start'},
   [ACTION.recording('stop_recording')]: {method: 'recording.ring_stop'},
-  [ACTION.recording('finish_mowing_area')]: {method: 'recording.save', params: {type: 'mow'}},
-  [ACTION.recording('finish_navigation_area')]: {method: 'recording.save', params: {type: 'nav'}},
+  [ACTION.recording('finish_mowing_area')]: {method: 'recording.save', params: {type: 'mow'}, variant: 'mow'},
+  [ACTION.recording('finish_navigation_area')]: {method: 'recording.save', params: {type: 'nav'}, variant: 'nav'},
   [ACTION.recording('finish_discard')]: {method: 'recording.discard'},
   [ACTION.recording('record_dock')]: {method: 'recording.dock'},
-  [ACTION.recording('auto_point_collecting_enable')]: {method: 'recording.auto_points', params: {enabled: true}},
-  [ACTION.recording('auto_point_collecting_disable')]: {method: 'recording.auto_points', params: {enabled: false}},
+  [ACTION.recording('auto_point_collecting_enable')]: {method: 'recording.auto_points', params: {enabled: true}, variant: 'on'},
+  [ACTION.recording('auto_point_collecting_disable')]: {method: 'recording.auto_points', params: {enabled: false}, variant: 'off'},
   [ACTION.recording('collect_point')]: {method: 'recording.point'},
   [ACTION.recording('undo_points')]: {method: RPC.recordingUndo, params: {meters: UNDO_METERS}},
 };
+
+// MowBite OS names its actions and mower_logic's settings its own way from this api on (/logic/<name>); its bridge
+// still speaks OpenMower's names unless turned off (openmower_names). The app keeps OpenMower's inside
+export const OWN_NAMES_API = 70;
+export const OWN_LOGIC = '/logic/';
+const ownIds = Object.entries(COMMAND).map(([id, c]): [string, string] => [id, c.variant ? `${c.method}:${c.variant}` : c.method]);
+const OWN_ID = new Map(ownIds);
+const OM_ID = new Map(ownIds.map(([id, own]) => [own, id]));
+// an action by MowBite OS's own id, one it has none for as it is
+export const ownActionId = (id: string) => OWN_ID.get(id) ?? id;
+// an action of actions/json by OpenMower's id, whichever names the bridge speaks
+export const omActionId = (id: string) => OM_ID.get(id) ?? id;
 
 // ros parameters, as they come in params/json
 export const PARAM = {

@@ -396,6 +396,8 @@ export default function Drive({
     <DriveView
       drive={drive}
       say={say}
+      step={placing ? 'placing' : home ? (charging ? 'home-on' : 'home') : waiting ? 'waiting' : all ? 'all' : current ? `${current.part}${runNext ? '-run' : ''}` : 'none'}
+      keep={waiting}
       missed={missedText}
       bar={bar}
       ok={all}

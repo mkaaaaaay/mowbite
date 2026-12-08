@@ -8,6 +8,7 @@ import {lifeOf, type GardenLife} from './gardenLife';
 import {LookSwatch} from './gardenLook';
 import {useEffect, useSyncExternalStore} from 'react';
 import {createPortal} from 'react-dom';
+import RemoteStop from './RemoteStop';
 import styles from './MapLookSettings.module.css';
 
 // How the maps look, opened with the gear on the map: the mower's and the docking station's icon, the colors and an
@@ -297,6 +298,7 @@ export function MapLookPanel({onClose, onDecorate}: {onClose: () => void; onDeco
         </div>
         <MapLookSettings onDecorate={onDecorate} />
       </div>
+      <RemoteStop />
     </div>,
     document.body,
   );

@@ -303,7 +303,11 @@
 }
 
 .areas button:disabled {
-  opacity: 0.5;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 

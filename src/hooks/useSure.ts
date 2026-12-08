@@ -1,9 +1,14 @@
 import {useRef, useState} from 'react';
 
 // a delete or a step back takes two taps: the first asks, for a few seconds. a double tap by mistake doesn't answer
-// the question it brings up at the same spot
-export function useSure() {
+// the question it brings up at the same spot. on false (its button locked) drops the question, the next tap asks again
+export function useSure(on = true) {
   const [sure, setSure] = useState<string | null>(null);
+  const [was, setWas] = useState(on);
+  if (was !== on) {
+    setWas(on);
+    if (!on) setSure(null);
+  }
   const asked = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const confirm = (key: string, go: () => void) => {

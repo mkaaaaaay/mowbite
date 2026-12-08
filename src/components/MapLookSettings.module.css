@@ -24,6 +24,11 @@
   font-family: var(--font-geist-sans);
 }
 
+/* from the bottom and from the right the panel reaches under its STOP: its content ends above it */
+.backdrop:has(> [data-remote-stop]) .panel {
+  padding-bottom: var(--stop-clear);
+}
+
 @media (max-width: 899px) {
   .backdrop {
     align-items: flex-end;

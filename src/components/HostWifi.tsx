@@ -105,7 +105,7 @@ export function HostWifi({styles}: {styles: Record<string, string>}) {
           {open ? (
             <>
               <p className={sheet.warn} data-open-wifi>
-                {tr('An open WLAN has no password: anyone in reach can set up or stop the mower, MowBite OS has no login.')}
+                {tr('An open WLAN has no password: anyone in reach can listen in and control the mower, even with a login.')}
               </p>
               <label className={styles.check}>
                 <input type="checkbox" checked={openOk} onChange={(e) => setOpenOk(e.target.checked)} />

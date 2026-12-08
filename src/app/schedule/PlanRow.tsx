@@ -151,7 +151,7 @@ export default function PlanRow({
             {tr('Home at sunset')}
             <small>
               {sun ? tr('goes home when the sun sets, today at {set}', {set: sun.set}) : tr('goes home at 6 pm (no position for the sun times)')}
-              {sunsetAlways && <> {tr('Always, unless it may mow in the dark.')}</>}
+              {sunsetAlways && <>. {tr('Always, unless it may mow in the dark.')}</>}
             </small>
           </span>
         </label>

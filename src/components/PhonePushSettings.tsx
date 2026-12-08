@@ -1,5 +1,6 @@
 'use client';
 
+import {NEWER_LOGIN, reason} from '@/lib/auth/login';
 import {tr, useLang} from '@/lib/i18n';
 import {apiBase} from '@/lib/mowers';
 import {useMowbiteOs} from '@/lib/mowerOs';
@@ -23,24 +24,29 @@ const CHANNELS: {key: PushChannel; label: string}[] = [
   {key: 'info', label: 'Info'},
 ];
 
+// the login's own word: the sheet for the password closed, or a login newer than this app
+const loginSaid = (e: unknown) => (reason(e) === 'AUTH_CONFIRM_NEEDED' || reason(e) === NEWER_LOGIN ? (e as Error).message : null);
 // why signing up didn't work, as the connector says it
-const failure = (reason: string) =>
-  reason === 'timeout'
+const failure = (why: string) =>
+  why === 'timeout'
     ? tr("The delivering app didn't answer. Open it once, then try again.")
-    : reason === 'NETWORK'
+    : why === 'NETWORK'
       ? tr("The delivering app couldn't reach its server. Is the phone online?")
-      : reason === 'ACTION_REQUIRED'
+      : why === 'ACTION_REQUIRED'
         ? tr('The delivering app wants something done first, open it.')
-        : tr('Signing up with the delivering app failed ({why}).', {why: reason});
+        : tr('Signing up with the delivering app failed ({why}).', {why});
 
 export function PhonePushSettings({
   saved,
   reload,
+  unlock,
   styles,
 }: {
   saved: NotifyConfig;
   // the mower's settings asked for again, with the phones signed up
   reload: () => Promise<unknown>;
+  // with the login set: the password, then the phones it held back
+  unlock: () => Promise<unknown>;
   styles: Styles;
 }) {
   useLang();
@@ -63,10 +69,12 @@ export function PhonePushSettings({
     return () => document.removeEventListener('visibilitychange', back);
   }, [refresh]);
 
+  const count = saved.hidden?.pushes ?? saved.pushes.length;
   const head = (
     <>
       <h3 className={local.sub}>{tr('On this phone, as MowBite messages')}</h3>
       <p className={styles.dim}>{tr("With MowBite's icon, sorted into problems, reminders and info, a tap opens MowBite. Away from home too.")}</p>
+      {count > 0 && <p className={styles.dim}>{count === 1 ? tr('1 phone signed up') : tr('{n} phones signed up', {n: count})}</p>}
     </>
   );
   if (!os) {
@@ -113,7 +121,7 @@ export function PhonePushSettings({
     } catch (e) {
       refresh();
       const why = e instanceof Error ? e.message : String(e);
-      setState({error: /^(timeout|NETWORK|ACTION_REQUIRED|INTERNAL_ERROR|VAPID_REQUIRED)$/.test(why) ? failure(why) : tr('The mower did not answer.')});
+      setState({error: loginSaid(e) ?? (/^(timeout|NETWORK|ACTION_REQUIRED|INTERNAL_ERROR|VAPID_REQUIRED)$/.test(why) ? failure(why) : tr('The mower did not answer.'))});
     }
   };
 
@@ -125,8 +133,8 @@ export function PhonePushSettings({
       rememberEndpoint(api, null);
       await reload();
       setState({done: tr("Signed off. This mower doesn't send to this phone any more.")});
-    } catch {
-      setState({error: tr('The mower did not answer.')});
+    } catch (e) {
+      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
     }
   };
 
@@ -142,8 +150,8 @@ export function PhonePushSettings({
             ? {error: tr("The mower couldn't reach the delivering server. Does the mower get on the internet?")}
             : {error: tr('This phone is no longer signed up with the mower. Switch the messages off and on again here.')},
       );
-    } catch {
-      setState({error: tr('The mower did not answer.')});
+    } catch (e) {
+      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
     }
   };
 
@@ -161,6 +169,18 @@ export function PhonePushSettings({
           <div className={local.actions}>
             <button className={styles.pillButton} onClick={() => void withPush((p) => p.openStore({id: NTFY}))}>
               {tr('Get ntfy')}
+            </button>
+          </div>
+        </>
+      ) : saved.hidden?.pushes ? (
+        // the login holds back which phones: whether this one is among them only after the password
+        <>
+          <p>
+            <b>{tr('Not known yet')}</b> · {tr('You only see whether this phone is signed up after the password.')}
+          </p>
+          <div className={local.actions}>
+            <button className={styles.pillButton} onClick={() => void unlock()}>
+              {tr('Check and change')}
             </button>
           </div>
         </>
