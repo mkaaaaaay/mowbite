@@ -42,7 +42,9 @@ export PATH="/tmp/bin:$PATH"
 for b in $BROKEN; do mkdir -p "$b"; done
 [ -z "$LAST_RUN" ] || echo "$LAST_RUN" > /tmp/run.last
 [ -z "$RUN_STATE" ] || echo "$RUN_STATE" > /data/run.state
-[ -z "$RUN_DUE" ] || : > "/data/run.due.${RUN_STATE%% *}"
+# (not again when the test restarts the container: what the scheduler kept of it counts then)
+[ -z "$RUN_DUE" ] || [ -f /data/seeded ] || : > "/data/run.due.${RUN_STATE%% *}"
+: > /data/seeded
 [ -z "$WAITING" ] || echo "$WAITING" > /data/run.wait
 [ -z "$ANGLE_NORMAL" ] || echo "$ANGLE_NORMAL" > /data/angle.normal
 [ -z "$KEEP" ] || printf '%s\n' "$KEEP" > /data/params.txt

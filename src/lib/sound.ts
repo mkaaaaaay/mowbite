@@ -1,5 +1,6 @@
 import {toBase64} from './base64';
 import {RPC} from './openmower';
+import {percent, type QuietStatus, type QuietTime} from './quiet';
 import {callRpc, RpcError} from './rpc';
 import {sha256Hex} from './sha256';
 import {MAX_SOUND_BYTES, MAX_SOUND_SECONDS, MIN_SOUND_SECONDS, PART_BYTES} from './soundLimits';
@@ -36,10 +37,19 @@ export interface Situation {
   event: string;
   file: SoundFile | null;
 }
-export interface Sounds {
+export interface Sounds extends QuietStatus<SoundQuiet> {
   situations: Situation[];
   volume: number; // 0..100, 0 is silent for everything
 }
+
+// the sounds muted or quieter in the quiet time; the warnings (an emergency stop, a scheduled start) at full volume or
+// like the rest
+export interface SoundQuiet extends QuietTime {
+  effect: 'mute' | 'quieter';
+  volume: number; // 1..100 % of the volume
+  warnings: 'keep' | 'quiet';
+}
+export const saveSoundQuiet = (q: SoundQuiet) => callRpc<{quiet: SoundQuiet}>(RPC.soundQuiet, {quiet: {...q, volume: percent(q.volume)}});
 
 export const loadSounds = () => callRpc<Sounds>(RPC.soundList);
 export const playSound = (situation: string) => callRpc<{situation: string; seconds: number}>(RPC.soundPlay, {situation});

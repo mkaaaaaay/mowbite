@@ -1,8 +1,9 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
-// them on. three entries, the hedgehog and the ball with a photo, the person without
+// them on. four entries, the hedgehog and the ball with a photo, the person without, all of the job under way; the cat of
+// yesterday only in the list
 test.describe('obstacles', () => {
   test.skip(SIM, 'the demo mower only');
 
@@ -44,7 +45,7 @@ test.describe('obstacles', () => {
     await page.locator('[data-obstacle="2"]:visible circle').nth(2).click();
     const ball = page.locator('[data-obstacle-card="2"]');
     await expect(ball).toContainText('Drove around it');
-    await expect(ball).toContainText('the circle round it stays unmowed');
+    await expect(ball).toContainText('the circle around it stays unmowed');
     await expect(ball).not.toContainText(/6[.,]7/);
   });
 
@@ -59,12 +60,13 @@ test.describe('obstacles', () => {
     await expect(mode.locator('option')).toHaveText(['Off', 'Show on the map', 'Stop for them', 'Drive around them']);
     await expect(group.getByRole('checkbox', {name: 'Keep a photo of each'})).toBeChecked();
     await expect(group).toContainText('at most 200 entries and 20 MB, each for 14 days');
-    await expect(group).toContainText('3 entries on the mower · it would have stopped for 1');
+    // the cat of yesterday's job is in the list, not on the map
+    await expect(group).toContainText('4 entries on the mower · it would have stopped for 1');
     await mode.selectOption('2');
     await expect(page.locator('#obstacles summary')).toContainText('stops for them, with photos');
     await group.getByRole('button', {name: 'Delete all'}).click();
     await page.waitForTimeout(700);
-    await group.getByRole('button', {name: 'Sure? Delete all 3'}).click();
+    await group.getByRole('button', {name: 'Sure? Delete all 4'}).click();
     await expect(group).not.toContainText('entries on the mower');
     // taking the stop away asks first
     const ask = group.getByText('The mower then no longer stops for what the camera sees');
@@ -81,6 +83,93 @@ test.describe('obstacles', () => {
     await expect(page.locator('[data-obstacle]')).toHaveCount(0);
   });
 
+  test("without sight: a banner while it's out, a few seconds late, a note before the start, which still goes", async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await demoFlag(page, 'mowbiteDemoSight', 'TOO_DARK');
+    await page.goto('/');
+    await expect(page.locator('[data-obstacle]:visible')).toHaveCount(3);
+    const banner = page.locator('[data-sight-lost]');
+    // not at once: at a job's start the sight may be gone for a moment
+    await expect(banner).toHaveCount(0);
+    await expect(banner).toContainText("Obstacle detection can't see: too dark to see", {timeout: 10000});
+    await expect(banner).toContainText('Keep an eye on it.');
+    await demoDocked(page);
+    await expect(banner).toHaveCount(0);
+    await expect(page.locator('[data-sight-start]')).toContainText("too dark to see. Starting works, but the mower won't see what's in its way.");
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await expect.poll(() => demoState(page)).not.toBe('IDLE');
+    await expect(page.locator('[data-sight-start]')).toHaveCount(0);
+    await expect(banner).toBeVisible();
+  });
+
+  test('without a heading yet: a note before the start, no banner on the way out of the dock, one once it mows', async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await demoFlag(page, 'mowbiteDemoSight', 'NO_POSE');
+    await page.goto('/');
+    await demoDocked(page);
+    const note = page.locator('[data-sight-start]');
+    await expect(note).toContainText('Heading not known yet.', {timeout: 10000});
+    await expect(note).toHaveAttribute('data-sight-start', 'note');
+    await expect(note).not.toContainText("won't see");
+    const banner = page.locator('[data-sight-lost]');
+    await page.getByRole('button', {name: 'Start', exact: true}).click();
+    await expect.poll(() => demoState(page)).toBe('UNDOCKING');
+    await expect(banner).toHaveCount(0);
+    await expect.poll(() => demoState(page), {timeout: 60000}).toBe('MOWING');
+    await expect(banner).toContainText("Obstacle detection can't see: the mower doesn't know its position or heading yet");
+  });
+
+  test('photos of people: a switch under the photos, off at first, locked with its value while no photo is kept', async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await page.goto('/');
+    await tab(page, '/settings').click();
+    await page.locator('#obstacles summary').click();
+    const group = page.locator('#obstacles');
+    const photos = group.getByRole('checkbox', {name: 'Keep a photo of each'});
+    const people = group.getByRole('checkbox', {name: 'Keep photos of people'});
+    const kept = async () => (await demoHas<Record<string, unknown>>(page, 'params/json'))['/mower_logic/obstacle_photos_people'];
+    await expect(people).not.toBeChecked();
+    expect(await kept()).toBeFalsy();
+    await people.check();
+    await expect.poll(kept).toBeTruthy();
+    await photos.uncheck();
+    await expect(people).toBeDisabled();
+    await expect(people).toBeChecked();
+    await photos.check();
+    await expect(people).toBeEnabled();
+  });
+
+  test('in the activity: the day\'s sightings, newest first, a tap opens the card', async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await page.goto('/activity/');
+    const filter = page.getByRole('button', {name: /^Obstacles/});
+    // the three of today, the cat was yesterday
+    await expect(filter.locator('span')).toHaveText('3');
+    await filter.click();
+    const rows = page.locator('[data-obstacle-row]');
+    await expect(page.getByText('3 sightings')).toBeVisible();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText('Hedgehog');
+    await expect(rows.nth(0)).toContainText(/2 times, last \d\d:\d\d · Would have stopped/);
+    await expect(rows.nth(1)).toContainText(/^Sports ball\d\d:\d\d · Drove around it/);
+    await expect(rows.nth(1)).not.toContainText('Today');
+    // the thumbnail is the part round the box, the person has no photo and shows its sign
+    await expect(rows.nth(0).locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+    await expect(rows.nth(2).locator('img')).toHaveCount(0);
+    await expect(rows.nth(2).locator('svg circle').first()).toBeVisible();
+    await expect(page.getByText('The mower keeps each sighting for 14 days after it was last seen, at most 200.')).toBeVisible();
+
+    const card = rows.nth(0);
+    await card.getByRole('button', {expanded: false}).click();
+    await expect(card.getByRole('img', {name: 'Hedgehog'})).toBeVisible();
+    await expect(card).toContainText('82 % sure');
+    await card.getByRole('button', {name: 'Delete'}).click();
+    await page.waitForTimeout(700);
+    await card.getByRole('button', {name: 'Sure? Delete'}).click();
+    await expect(rows).toHaveCount(2);
+    await expect(filter.locator('span')).toHaveText('2');
+  });
+
   test('without an obstacle sensor nothing of it shows', async ({page}) => {
     await demoWith(page, 'Os');
     await page.goto('/');
@@ -88,5 +177,8 @@ test.describe('obstacles', () => {
     await expect(page.locator('[data-obstacle]')).toHaveCount(0);
     await tab(page, '/settings').click();
     await expect(page.locator('#obstacles')).toHaveCount(0);
+    await tab(page, '/activity').click();
+    await expect(page.getByRole('button', {name: 'Timeline'})).toBeVisible();
+    await expect(page.getByRole('button', {name: /^Obstacles/})).toHaveCount(0);
   });
 });

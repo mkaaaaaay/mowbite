@@ -1,0 +1,149 @@
+/* over the tab bar on a phone, at the foot of the page's column on a wide screen: dark in every design, dense enough
+   that its words read over a light page */
+.bar {
+  position: fixed;
+  z-index: 40;
+  left: calc(var(--nav-side) + 16px);
+  right: 16px;
+  bottom: calc(var(--tab-bar) + var(--manual-bar-gap));
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  box-sizing: border-box;
+  max-width: 560px;
+  min-height: var(--manual-bar);
+  margin: 0 auto;
+  padding: 6px 6px 6px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 10, 10, 0.9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: #e6ebef;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.bar > svg {
+  flex: none;
+  align-self: center;
+}
+
+/* the words break rather than being cut, a reason under them lets the bar grow upwards */
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  align-self: center;
+}
+
+.text [role='alert'] {
+  font-weight: 400;
+}
+
+.on {
+  border-color: rgba(255, 107, 122, 0.55);
+  color: #ff8a96;
+}
+
+/* the way to the page: small, beside the words */
+.open {
+  flex: none;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+/* blade off: a finger's height, at the bar's lower right whatever stands beside it */
+.bar button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  --side: 14px;
+  padding: 0 var(--side);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 107, 122, 0.55);
+  background: rgba(255, 107, 122, 0.16);
+  color: #ff8a96;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* waiting for the answer to blade off: after a moment a turning sign in the icon's place, the button stays as it is */
+.waits {
+  position: relative;
+}
+
+.waits svg {
+  animation: sign-away 0s 0.3s forwards;
+}
+
+.waits::before {
+  content: '';
+  position: absolute;
+  left: var(--side);
+  top: calc(50% - 8px);
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid currentColor;
+  border-bottom-color: transparent;
+  border-radius: 50%;
+  opacity: 0;
+  animation:
+    sign-in 0s 0.3s forwards,
+    sign-turn 0.8s linear infinite;
+}
+
+@keyframes sign-away {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sign-in {
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sign-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sign-dim {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waits svg {
+    animation-name: sign-dim;
+  }
+
+  .waits::before {
+    content: none;
+  }
+}
+
+/* in a picture over the whole screen: at its lower edge, over what the picture has there */
+.whole {
+  z-index: 950;
+  left: max(16px, env(safe-area-inset-left));
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(var(--manual-bar-gap), env(safe-area-inset-bottom));
+}

@@ -5,9 +5,10 @@ import {demoFlags} from './flags';
 // The cameras of a mower with MowBite OS for the click tests (camera.*), like MowBite OS answers them: none shows a
 // picture while the blade runs. The demo is an OpenMower and has none, a test switches them on before the page loads
 // (window.mowbiteDemoCameras). Each picture is a drawing with a leaf moving across, sent as an mjpeg stream from an
-// address only the demo answers (demoStream). A test sets window.mowbiteDemoCameraRefuse to a reason to have the next
-// stream turned down with it, window.mowbiteDemoCameraStatus to the HTTP status its address answers once,
-// window.mowbiteDemoCameraLocked to a camera's id to have it locked after a crash (camera.unlock only at rest)
+// address only the demo answers (demoStream). A test sets window.mowbiteDemoCameraRefuse to a reason (or a list, one per
+// try) to have the next stream turned down with it, window.mowbiteDemoCameraAsked counts the streams asked for, window.mowbiteDemoCameraStatus to the HTTP status its address answers once,
+// window.mowbiteDemoCameraLocked to a camera's id to have it locked after a crash (camera.unlock only at rest),
+// window.mowbiteDemoCameraStill to have the streams send no new picture for a while
 
 const CAMERAS: Camera[] = [
   {id: 'stereo', name: 'Stereo camera', kind: 'stereo', position: 'front', width: 640, height: 480, protocols: ['mjpeg'], available: true, detections: true},
@@ -66,6 +67,8 @@ export function demoStream(url: string, init: RequestInit): Response {
         } catch {}
       };
       const send = () => {
+        // (window.mowbiteDemoCameraStill: the stream stays open without a new picture)
+        if (demoFlags().mowbiteDemoCameraStill) return;
         const svg = text.encode(picture(camera, Date.now() / 1000, boxes));
         out.enqueue(text.encode(`--frame\r\nContent-Type: image/svg+xml\r\nContent-Length: ${svg.length}\r\n\r\n`));
         out.enqueue(svg);
@@ -111,18 +114,21 @@ export function demoCameras(deliver: (topic: string, text: string) => void) {
       // (mowbiteDemoCameraWebrtc: webrtc offered too and turned down, like MowBite OS while its media server isn't ready)
       [RPC.cameraList]: () => (demoFlags().mowbiteDemoCameraWebrtc ? cameras.map((c) => ({...c, protocols: ['webrtc', ...c.protocols]})) : cameras),
       [RPC.cameraStream]: (params: unknown) => {
-        const {id, protocol, detections} = (params ?? {}) as {id?: string; protocol?: string; detections?: boolean};
+        const {id, protocol, detections, replaces} = (params ?? {}) as {id?: string; protocol?: string; detections?: boolean; replaces?: string};
+        const flags = demoFlags();
+        // (how often a stream was asked for, for the click tests)
+        flags.mowbiteDemoCameraAsked = ((flags.mowbiteDemoCameraAsked as number | undefined) ?? 0) + 1;
+        // the place of the stream it replaces freed, an unknown one passed over
+        if (replaces) places.delete(/[?&]t=([^&]+)/.exec(replaces)?.[1] ?? '');
         const c = cameras.find((x) => x.id === id);
         if (!c) throw new Error(`no camera ${id}`);
         if (protocol === 'webrtc' && demoFlags().mowbiteDemoCameraWebrtc) throw new Refused('NOT_SET_UP');
         if (protocol && !c.protocols.includes(protocol)) throw new Error(`${id} has no ${protocol}`);
         if (detections && !c.detections) throw new Error(`${id} has no detections`);
-        const flags = demoFlags();
-        const refuse = flags.mowbiteDemoCameraRefuse as string | undefined;
-        if (refuse) {
-          delete flags.mowbiteDemoCameraRefuse;
-          throw new Refused(refuse);
-        }
+        const refuse = flags.mowbiteDemoCameraRefuse as string | string[] | undefined;
+        const reason = Array.isArray(refuse) ? refuse.shift() : refuse;
+        if (!Array.isArray(refuse) || !refuse.length) delete flags.mowbiteDemoCameraRefuse;
+        if (reason) throw new Refused(reason);
         if (!c.available) throw new Refused(c.reason ?? 'NO_SIGNAL');
         const token = `demo${++n}`;
         const boxes = detections ?? !!c.detections;

@@ -24,7 +24,7 @@ export function SkipSheet({step, lang, busy, onSkip, onClose}: {step: SetupStep;
       </fieldset>
       {reason === 'other' && (
         <label className={styles.field}>
-          {tr('What is it? (up to {n} characters)', {n: SKIP_TEXT})}
+          {tr("What's wrong? (up to {n} characters)", {n: SKIP_TEXT})}
           <textarea maxLength={SKIP_TEXT} value={note} onChange={(e) => setNote(e.target.value)} aria-label={tr('Why')} />
         </label>
       )}

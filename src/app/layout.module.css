@@ -1,4 +1,10 @@
 .shell {
+  /* the tab bar at the bottom of a phone and the sidebar of a wide screen, for what is placed clear of them */
+  --tab-bar: calc(64px + env(safe-area-inset-bottom));
+  --nav-side: 0px;
+  /* the bar while the mower mows by hand (ManualMowingBar): its height and how far it stays off the tab bar */
+  --manual-bar: 58px;
+  --manual-bar-gap: 8px;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -23,17 +29,23 @@
   min-width: 0;
   /* room for the tab bar at the bottom, and for the phone's status bar in the android app */
   padding-top: env(safe-area-inset-top);
-  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: var(--tab-bar);
+}
+
+/* the bar lies on the page: its end stays clear of it */
+.shell:has([data-manual-bar]) .content {
+  padding-bottom: calc(var(--tab-bar) + var(--manual-bar) + 2 * var(--manual-bar-gap));
 }
 
 @media (min-width: 900px) {
   .shell {
+    --tab-bar: 0px;
+    --nav-side: 220px;
     flex-direction: row;
   }
 
   .content {
-    padding-bottom: 0;
     /* room for the fixed sidebar */
-    margin-left: 220px;
+    margin-left: var(--nav-side);
   }
 }

@@ -19,7 +19,7 @@ export default function Sparkline({
   minSpan?: number;
   joined?: boolean;
 }) {
-  if (!samples || samples.length < 2) return <div className={styles.empty}>{tr('collecting history…')}</div>;
+  if (!samples || samples.length < 2) return <div className={styles.empty}>{tr('Collecting history…')}</div>;
 
   const w = 200;
   const h = 32;

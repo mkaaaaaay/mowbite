@@ -30,10 +30,10 @@ test.describe('MowBite OS off and started again', () => {
     await demoFlag(page, 'mowbiteDemoHostOs', 'halted');
     await page.goto('/settings/#update');
     const box = page.locator('#update [data-os]');
-    await expect(box).toContainText("MowBite OS isn't running: another MowBite OS holds the mower's data.");
+    await expect(box).toContainText("MowBite OS isn't running: another MowBite OS is using the mower's data right now.");
     await box.getByRole('button', {name: 'Restart MowBite OS'}).click();
     await expect(box).toHaveAttribute('data-os', 'running');
-    await expect(box).toContainText('MowBite OS is starting again.');
+    await expect(box).toContainText('MowBite OS is restarting.');
   });
 
   test('while it runs: only idle without an emergency stop, after asking', async ({page}) => {
@@ -54,7 +54,7 @@ test.describe('MowBite OS off and started again', () => {
     await button.click();
     await page.waitForTimeout(700);
     await group.getByRole('button', {name: 'Sure? Restart MowBite OS'}).click();
-    await expect(group).toContainText('MowBite OS is starting again.');
+    await expect(group).toContainText('MowBite OS is restarting.');
     await expect(group.locator('[data-os]')).toHaveAttribute('data-os', 'running');
   });
 });

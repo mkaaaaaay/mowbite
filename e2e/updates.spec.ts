@@ -55,12 +55,12 @@ test('another channel looks for updates', async ({page}) => {
 test('back to the version before, asked first', async ({page}) => {
   await page.goto('/settings/#update');
   const mowbite = page.locator('#update [data-part="mowbite"]');
-  await mowbite.getByRole('button', {name: 'Details and the version before'}).click();
-  await mowbite.getByRole('button', {name: 'Back to the version before'}).click();
-  await expect(mowbite.getByRole('heading')).toHaveText('Take MowBite back to the version before?');
+  await mowbite.getByRole('button', {name: 'Details and the previous version'}).click();
+  await mowbite.getByRole('button', {name: 'Back to the previous version'}).click();
+  await expect(mowbite.getByRole('heading')).toHaveText('Take MowBite back to the previous version?');
   await mowbite.getByRole('button', {name: 'Go back'}).click();
   const run = page.locator('#update [data-update="mowbite"]');
-  await expect(run).toContainText('MowBite goes back');
+  await expect(run).toContainText('MowBite is going back');
   await expect(run.locator('[data-step="back"]')).toBeVisible();
 });
 
@@ -101,7 +101,7 @@ test('looking for room again shows where it was tapped', async ({page}) => {
     .last();
   await room.getByRole('button', {name: 'Look again'}).click();
   await expect(room.getByRole('button', {name: 'Look again'})).toBeDisabled();
-  await expect(room.getByText('Looking what can go…')).toBeVisible();
+  await expect(room.getByText('Checking what can go…')).toBeVisible();
   await expect(room.getByRole('button', {name: 'Look again'})).toBeEnabled({timeout: 10_000});
 });
 
@@ -236,7 +236,7 @@ test.describe("the updater's page", () => {
     await madeUp(page, baseURL!, '', status, {parts: OPENMOWER, posts});
     const card = page.locator('#update [data-part="openmower"]');
     await expect(card).toContainText("OpenMower isn't on the mower right now, the mower can't mow.");
-    await expect(card).toContainText('No more tries by itself: tap Try again.');
+    await expect(card).toContainText('No more automatic tries: tap Try again.');
     await expect(card.locator('pre').first()).toHaveText('docker pull ghcr.io/x/om:edge && cd /opt/stacks/openmower && docker compose up -d');
     await card.getByRole('button', {name: 'Try again'}).dblclick();
     await expect(page.locator('#update [data-update="openmower"]')).toBeVisible();
@@ -264,7 +264,7 @@ test.describe("the updater's page", () => {
   test("MowBite OS not offered, and why", async ({page, baseURL}) => {
     await madeUp(page, baseURL!, '', {alive: String(now()), os_switch: 'no room 2300 1400'}, {parts: OPENMOWER});
     const card = page.locator('#update [data-part="os"]');
-    await expect(card).toContainText("MowBite OS can't take OpenMower's place right now: there isn't room even without OpenMower's version");
+    await expect(card).toContainText("MowBite OS can't take OpenMower's place right now: there isn't enough room even without OpenMower's version");
     await expect(card.getByRole('button')).toHaveCount(0);
   });
 
@@ -370,7 +370,7 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await expect(run.locator('[data-step]')).toHaveCount(0);
     // (afterwards: the way to its setup)
     await expect(card.getByRole('link', {name: 'To the setup'})).toHaveAttribute('href', /\/setup\/?$/, {timeout: 30_000});
-    await expect(card).toContainText("It took OpenMower's map and mower_params.yaml.");
+    await expect(card).toContainText("It took over OpenMower's map and mower_params.yaml.");
 
     await card.getByRole('button', {name: 'Back to OpenMower'}).click();
     await expect(card.getByRole('heading')).toHaveText('Back to OpenMower?');
@@ -390,8 +390,8 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await chooseModel(card, 'nx60i');
     await card.getByRole('button', {name: 'Switch to MowBite OS'}).click();
     await card.getByRole('button', {name: 'Switch', exact: true}).click();
-    await expect(page.locator('#update [data-update="os"]')).toContainText("MowBite OS didn't run as it should, back to OpenMower…", {timeout: 30_000});
-    await expect(card).toContainText("MowBite OS didn't run as it should (its health check didn't pass), OpenMower runs again as before.", {timeout: 15_000});
+    await expect(page.locator('#update [data-update="os"]')).toContainText("MowBite OS didn't run as it should, going back to OpenMower…", {timeout: 30_000});
+    await expect(card).toContainText("MowBite OS didn't run as it should (its health check failed), OpenMower is running again as before.", {timeout: 15_000});
     await expect(card.getByRole('button', {name: 'Switch to MowBite OS'})).toBeVisible();
   });
 
@@ -476,7 +476,7 @@ test.describe('MowBite on another mower or without a container', () => {
     await page.addInitScript(() => localStorage.setItem('mowbiteOs', 'false'));
     await page.goto('http://mowbite.test:8082/settings/#update');
     const updates = page.locator('#update');
-    await expect(updates.getByText('Only when MowBite runs as its container on the mower.')).toBeVisible();
+    await expect(updates.getByText('Only when MowBite runs as a container on the mower.')).toBeVisible();
     await expect(updates.getByText('Update MowBite in Dockge')).toHaveCount(0);
     await expect(updates.getByText('not set up yet', {exact: false})).toHaveCount(0);
     // a 404 from the server the page came from is no container for good: what asks every few seconds stops

@@ -11,21 +11,23 @@ import Guide, {type GuideItem, type GuideStep} from './Guide';
 const STEPS: (GuideStep & {osText?: string; undoText?: string})[] = [
   {
     title: 'Map your garden',
-    text: 'The mower mows by a map: the areas it mows, the obstacles it drives around and its docking station. You record them once by driving it around them with the joystick, the app draws along. To start, tap Record under the map on the Map tab.',
+    text: 'The mower mows by a map: the areas it mows, the obstacles it drives around and its dock. You record them once by driving it around them with the joystick, the app draws along. To start, tap Record under the map on the Map tab.',
   },
   {
     title: 'Driving',
-    text: "Tap Start recording mode, if it's out mowing tap Send it home first: the job it was on ends once you record an area, the next start plans on the new map. Upright you drive with the joystick. Held sideways the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Sideways. After an emergency stop or when the connection was gone, let go and press again to drive on.",
+    text: "Tap Start recording mode, if it's out mowing tap Send it home first: its mow ends once you record an area, the next start plans on the new map. In portrait you drive with the joystick. Held in landscape the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Landscape. After an emergency stop or when the connection was gone, let go and press again to drive on. This doesn't apply when you mow by hand with the blade: then don't reset the emergency stop, turn the mower off completely first, otherwise the blade can start again.",
+    osText:
+      "Tap Start recording mode, if it's out mowing tap Send it home first: its mow ends once you record an area, the next start plans on the new map. In portrait you drive with the joystick. Held in landscape the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Landscape. After an emergency stop or when the connection was gone, let go and press again to drive on.",
   },
   {
     title: 'Docking station',
-    text: 'Tap Record docking station, it guides you. The mower stands in the station until it charges, then you back it out straight 1 to 1½ m, steering only where the ground pushes it aside, and it stands there a moment. Tap Save docking station: the way between becomes its docking direction. Then drive it back in.',
+    text: 'Tap Record dock, it guides you. The mower stands in the dock until it charges, then you back it out straight 1 to 1½ m, steering only where the ground pushes it aside, and it stands there a moment. Tap Save dock: the way between becomes its docking direction. Then drive it back in.',
     osText:
-      'Stop about a meter in front of the docking station, at least half a meter, facing it, and tap Record docking station. Then drive it straight in until it sits on the contacts and tap Save docking position: the way between becomes its docking direction.',
+      'Stop about a meter in front of the dock, at least half a meter, facing it, and tap Record dock. Then drive it straight in until it sits on the contacts and tap Save docking position: the way between becomes its docking direction.',
   },
   {
     title: 'Mowing area',
-    text: 'Drive to the edge of the lawn, tap Record outline and drive once around it, close to the edge: the line is the middle of the mower. Back at the start, the outline closes by itself. Without obstacles, tap Save as mowing area then.',
+    text: 'Drive to the edge of the lawn, tap Record outline and drive once around it, close to the edge: the line is the middle of the mower. Back at the start, the outline closes by itself. If there are no obstacles, tap Save as mowing area.',
   },
   {
     title: 'Obstacles',
@@ -37,11 +39,11 @@ const STEPS: (GuideStep & {osText?: string; undoText?: string})[] = [
   },
   {
     title: 'Tips',
-    text: 'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, corners a little inside and blunt, not with a sharp turn. Auto points off and Set point here only at the corners gives straight lines. For the recorded outline pass leave Auto points on. When you are done, tap Leave recording mode, held sideways the ✕. Leaving the page asks first and ends it as well.',
+    text: 'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, and take corners a little inside and wide, not with a sharp turn. With Auto points off and Set point here only at the corners, you get straight lines. For Recorded outline pass, leave Auto points on. When you are done, tap Leave recording mode, in landscape the ✕. Leaving the page asks first and ends it as well.',
     osText:
-      'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, corners a little inside and blunt, not with a sharp turn. Auto points off and Set point here only at the corners gives straight lines, but no exact edge. When you are done, tap Leave recording mode, held sideways the ✕. Leaving the page asks first and ends it as well.',
+      'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, and take corners a little inside and wide, not with a sharp turn. With Auto points off and Set point here only at the corners, you get straight lines, but no exact edge. When you are done, tap Leave recording mode, in landscape the ✕. Leaving the page asks first and ends it as well.',
     undoText:
-      'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, corners a little inside and blunt, not with a sharp turn. Auto points off and Set point here only at the corners gives straight lines, but no exact edge. Gone wrong? The back button takes the end of the line away piece by piece. The mower stays where it is and Auto points go off: drive back to the end of the line and switch them on again. When you are done, tap Leave recording mode, held sideways the ✕. Leaving the page asks first and ends it as well.',
+      'Only record with an RTK fix, otherwise the edge ends up off. Drive slowly along edges, and take corners a little inside and wide, not with a sharp turn. With Auto points off and Set point here only at the corners, you get straight lines, but no exact edge. Took a wrong turn? The back button takes the end of the line away piece by piece. The mower stays where it is and Auto points go off: drive back to the end of the line and turn them on again. When you are done, tap Leave recording mode, in landscape the ✕. Leaving the page asks first and ends it as well.',
   },
   {
     title: 'What a map is made of',
@@ -52,7 +54,7 @@ const STEPS: (GuideStep & {osText?: string; undoText?: string})[] = [
 const ITEMS: GuideItem[] = (
   [
     {kind: 'mow', title: 'Mowing area', text: 'Where it mows. Each one has its own mowing angle and settings.'},
-    {kind: 'nav', title: 'Navigation area', text: "A way between areas that don't touch, the mower only drives through it with the blade off."},
+    {kind: 'nav', title: 'Navigation area', text: "A path between areas that don't touch. The mower only drives through it, the blade stays off."},
     {kind: 'obstacle', title: 'Obstacle', text: 'A bed, a tree or the pond inside a mowing area. It drives around it.'},
     {kind: 'dock', title: 'Docking station', text: 'Where it sets off from and comes back to charge.'},
   ] as const

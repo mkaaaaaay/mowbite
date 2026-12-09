@@ -82,7 +82,13 @@ export interface PlannerSettings {
   finished_mows?: number;
   // the planner holds a mow's plans (until it's done or reset): an area whose plan a change alters starts again
   job_open?: boolean;
+  // what the planner takes a drawn line without drawn_edge for on an active mowing or navigation area (missing: hard)
+  drawn_edge_default?: string;
 }
+
+// the planner's settings by name, only their values
+export const settingValues = (p: PlannerSettings | null | undefined): Record<string, unknown> | null =>
+  p ? Object.fromEntries(Object.entries(p.settings ?? {}).map(([k, s]) => [k, s?.value])) : null;
 
 // the settings the app shows as the mower's sizes, in this order
 export const BODY_SETTINGS = [
@@ -270,7 +276,7 @@ function untilLost<T>(method: string, call: Promise<T>): Promise<T> {
   const lost = new Promise<never>((_, reject) => {
     drop = () => {
       c.once('connect', () => void loadPlannerSettings(true).catch(() => {}));
-      reject(new RpcError(method, 'lost', tr("Not confirmed: the connection dropped before the planner answered. It's read again once the connection is back.")));
+      reject(new RpcError(method, 'lost', tr("Not confirmed: the connection dropped before the planner answered. It will be read again once the connection is back.")));
     };
     c.once('close', drop);
   });
@@ -283,6 +289,8 @@ export interface Geometry {
   settings: Record<string, PlannerSetting>;
   version: number;
   platform: string;
+  // the calibrated keys the calibration drive leaves as they are (api 75 on)
+  calibration_fixed?: {value: string[]; default: string[]; stored: boolean};
 }
 
 export const loadGeometry = () => callRpc<Geometry>(RPC.geometry, {});

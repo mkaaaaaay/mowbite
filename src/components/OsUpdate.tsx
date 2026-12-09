@@ -5,7 +5,7 @@ import {useSetup} from '@/hooks/useSetup';
 import {safetyFailed} from '@/lib/setup';
 import {clock, dayClock, nearClock, numericDay, numericDayClock} from '@/lib/dates';
 import {reasonSentence} from '@/lib/events';
-import {useHostOnline} from '@/lib/hostOs';
+import {trialWay, useHost, useHostOnline, useHostTrial} from '@/lib/hostOs';
 import {tr} from '@/lib/i18n';
 import {pageFromMower} from '@/lib/mowers';
 import {isApp} from '@/lib/native';
@@ -54,17 +54,17 @@ import {Ask, Bar, HOUR, Head, Note, OffCard, PART_TEXT, RIGHT_AWAY, ReloadNote, 
 
 // what each part's update asks of the mower. A part a newer MowBite OS adds has none
 const HINTS: Record<string, string> = {
-  os: 'The mower has to stand ready in the dock for this. MowBite OS restarts, that takes a few minutes.',
-  planner: 'The mower has to stand ready in the dock for this, MowBite OS restarts. A mowing job that was started is mowed to the end first.',
+  os: 'The mower has to be ready in the dock for this. MowBite OS restarts, that takes a few minutes.',
+  planner: 'The mower has to be ready in the dock for this, MowBite OS restarts. A mow that has started is finished first.',
   app: RIGHT_AWAY,
-  host: "Works right away, the mower doesn't have to stand in the dock. For a few seconds the updater doesn't answer then.",
+  host: "Works right away, the mower doesn't have to be in the dock. The updater doesn't answer for a few seconds then.",
 };
 
 // a step of an update: still to come or going on, and once it's done
 const STEPS: Record<Step, {label: string; title: string; done?: string}> = {
-  verifying: {label: 'Checking the update', title: 'Checked', done: 'Where it comes from and its signature are right.'},
+  verifying: {label: 'Checking the update', title: 'Checked', done: 'Source and signature are correct.'},
   unpacking: {label: 'Unpacking', title: 'Unpacked'},
-  waiting_gate: {label: 'Waiting for the mower', title: 'Mower stands ready in the dock'},
+  waiting_gate: {label: 'Waiting for the mower', title: 'Mower is ready in the dock'},
   switching: {label: 'Switching', title: 'Switched'},
   checking: {label: 'Check', title: 'Check'},
 };
@@ -94,7 +94,7 @@ function Result({last, name}: {last: Last; name: string}) {
     </Note>
   );
   if (last.result === 'rolled_back')
-    return box(shared.error, tr('{name}: update taken back', {name}), tr("You don't have to do anything, it runs as before."));
+    return box(shared.error, tr('{name}: update rolled back', {name}), tr("You don't have to do anything, it runs as before."));
   if (last.result === 'failed') return box(shared.error, tr('{name}: update failed', {name}));
   if (last.result === 'refused') return box(shared.warn, tr('{name}: update not installed', {name}), tr('Everything stays as it is.'));
   return null;
@@ -105,31 +105,32 @@ function GateNote({reason, at}: {reason: string; at?: number | null}) {
   if (reason === 'SCHEDULED_START')
     return (
       <Note look={shared.warn} title={why(reason, 'UPDATE', {at})}>
-        {tr('Until then no update begins.')}
+        {tr('No update starts until then.')}
       </Note>
     );
   if (reason === 'JOB_OPEN')
     return (
-      <Note look={shared.warn} title={tr('A mowing job is still open.')}>
+      <Note look={shared.warn} title={tr('A mow is still open.')}>
         {tr(
-          "The update goes on as soon as it's mowed to the end. You can also install it right away, then the area that was started begins anew at the next mowing.",
+          "The update continues once the mow is finished. You can also install it right away, then the started area begins again at the next mow.",
         )}
       </Note>
     );
   return (
     <Note look={shared.warn} title={why(reason)}>
       {reason === 'BUSY'
-        ? tr("The update goes on as soon as it's done and stands ready in the dock. You can also send it home.")
-        : tr('The update goes on as soon as the mower stands ready in the dock.')}
+        ? tr("The update continues once the mower is done and ready in the dock. You can also send it home.")
+        : tr('The update continues once the mower is ready in the dock.')}
     </Note>
   );
 }
 
 // the mark of a part: held back and how, something new, just updated or up to date
-function tagOf(a: Available | null, fresh: boolean): {text: string; look: string} {
+function tagOf(a: Available | null, fresh: boolean, installed: boolean): {text: string; look: string} {
   const b = a?.blocked;
-  if (b) return {text: b.result === 'rolled_back' ? tr('Taken back') : b.result === 'failed' ? tr('Failed') : tr('Held back'), look: shared.badgeBad};
+  if (b) return {text: b.result === 'rolled_back' ? tr('Rolled back') : b.result === 'failed' ? tr('Failed') : tr('Held back'), look: shared.badgeBad};
   if (a) return {text: tr('Update available'), look: shared.badgeNew};
+  if (!installed) return {text: tr('Not installed'), look: ''};
   return fresh ? {text: tr('Just updated'), look: shared.badgeNew} : {text: tr('Up to date'), look: ''};
 }
 
@@ -161,8 +162,8 @@ function Running({
           <GateNote reason={s.reason!} at={s.at} />
           <small>
             {runsByItself(s)
-              ? tr('It waits for 30 minutes at most, not beyond the time window. After that it gives up, everything stays as it is and it tries again the next night.')
-              : tr('It waits for 30 minutes at most. After that it gives up and everything stays as it is, start it again later.')}
+              ? tr('The update waits 30 minutes at most and never past the time window. After that it stops, everything stays as it is and it tries again the next night.')
+              : tr('The update waits 30 minutes at most. After that it stops and everything stays as it is. Start it again later.')}
           </small>
         </>
       );
@@ -170,12 +171,12 @@ function Running({
       const mb = typeof s.bytes === 'number' ? ` · ${tr(step === 'verifying' ? '{mb} MB copied' : '{mb} MB unpacked', {mb: Math.round(s.bytes / 1e6)})}` : '';
       return <Bar label={tr(STEPS[step].label)} pct={s.percent} detail={`${s.percent} %${mb}`} />;
     }
-    if (step === 'switching' && gated) return <small>{tr("MowBite OS restarts. The mower stays in the dock, the app's displays stand still that long.")}</small>;
+    if (step === 'switching' && gated) return <small>{tr("MowBite OS restarts. The mower stays in the dock, the app's displays freeze until then.")}</small>;
     if (step === 'checking')
       return (
         <small>
           {c.id === 'host'
-            ? tr('The new version has to run for a minute, then it stays. Else the host goes back to the one before by itself.')
+            ? tr('The new version has to run for a minute, then it stays. Otherwise the host goes back to the previous one by itself.')
             : tr('The mower checks whether the new version runs properly.')}
         </small>
       );
@@ -196,18 +197,18 @@ function Running({
         held={held}
       />
       {switched && gated && (
-        <Note look={styles.info} title={tr("Don't do anything now, don't switch the mower off.")}>
-          {tr("Cancelling isn't possible from here on. If the new version doesn't run properly, the mower goes back to the one before by itself.")}
+        <Note look={styles.info} title={tr("Don't do anything now, don't turn the mower off.")}>
+          {tr("Canceling isn't possible from here on. If the new version doesn't run properly, the mower goes back to the previous one by itself.")}
         </Note>
       )}
       {switched && c.id === 'host' && (
         <Note look={styles.info} title={tr('The host is restarting.')}>
-          {tr("For a few seconds nothing arrives here. That's no error, the mower drives and mows on as usual.")}
+          {tr("For a few seconds nothing arrives here. That's not an error, the mower drives and mows on as usual.")}
         </Note>
       )}
       {held && s.reason === 'JOB_OPEN' && (
         <button className={shared.control} disabled={busy} onClick={onSkipJob}>
-          {tr("Don't wait for the job")}
+          {tr("Don't wait for the mow")}
         </button>
       )}
       {!switched && (
@@ -220,7 +221,7 @@ function Running({
               {tr('To the overview')}
             </Link>
           </div>
-          <span className={shared.dim}>{tr('Cancelling works until the switch.')}</span>
+          <span className={shared.dim}>{tr('You can cancel until the switch.')}</span>
         </>
       )}
     </div>
@@ -262,7 +263,7 @@ function Part({
   // the mower runs another version of the app than this page shows
   const reload = c.id === 'app' && pageFromMower() && !!running?.version && running.version !== APP_VERSION;
 
-  const tag = tagOf(a, fresh);
+  const tag = tagOf(a, fresh, !!running);
   const text = PART_TEXT[c.id];
   const hint = HINTS[c.id];
   const answer = (go?: () => void) => () => {
@@ -299,7 +300,7 @@ function Part({
       {c.own_skipped && (
         <div className={shared.warn}>
           {tr("Your own version ({rev}) isn't used.", {rev: shortRevision(c.own_skipped.revision)})} {why(c.own_skipped.reason)}{' '}
-          {tr('The one MowBite OS brought along runs.')}
+          {tr('The one that came with MowBite OS is running.')}
         </div>
       )}
       {reload && <ReloadNote v={running.version!} page={APP_VERSION} />}
@@ -307,7 +308,7 @@ function Part({
         <div className={shared.warn}>
           {blocked.reason === 'ROLLED_BACK_BY_HAND'
             ? `${why(blocked.reason)}${blocked.result ? ` ${tr('A newer one is.')}` : ''}`
-            : `${blocked.result ? tr("This version isn't installed by itself any more, a newer one is.") : tr("This version isn't installed by itself.")}${blocked.reason === told ? '' : ` ${why(blocked.reason)}`}`}
+            : `${blocked.result ? tr("This version is no longer installed automatically, a newer one is.") : tr("This version isn't installed automatically.")}${blocked.reason === told ? '' : ` ${why(blocked.reason)}`}`}
         </div>
       )}
       {a && tooOld && <div className={shared.warn}>{appFirst(a.min_app!)}</div>}
@@ -315,7 +316,7 @@ function Part({
         <div className={shared.warn}>
           {misfit === 'OS_TOO_OLD'
             ? why(misfit)
-            : tr("This app ({v}) doesn't speak the interface of this version. After the update the mower serves the app that comes with MowBite OS until this one is updated as well.", {v: APP_VERSION})}
+            : tr("This app ({v}) doesn't match the interface of this version. After the update the mower shows the app that comes with MowBite OS until you update this app too.", {v: APP_VERSION})}
         </div>
       )}
       {a && !blocked && !tooOld && hint && <span className={shared.dim}>{tr(hint)}</span>}
@@ -337,12 +338,12 @@ function Part({
           onYes={answer(() => onStart(a.revision))}
           onNo={answer()}
         >
-          <p>{tr("If it doesn't run properly, the mower goes back to the version before by itself.")}</p>
+          <p>{tr("If it doesn't run properly, the mower goes back to the previous version by itself.")}</p>
         </Ask>
       )}
 
       <button className={styles.more} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {tr('Details and the version before')}
+        {tr('Details and the previous version')}
       </button>
       {open && running && (
         <>
@@ -357,7 +358,7 @@ function Part({
             <span>{shortRevision(running.revision)}</span>
             {previous && (
               <>
-                <span>{tr('Version before')}</span>
+                <span>{tr('Previous version')}</span>
                 <span>{versionLabel(previous)}</span>
               </>
             )}
@@ -368,7 +369,7 @@ function Part({
             <>
               <span className={shared.dim}>{tr('Something is wrong since the last update? Then go back to {v}.', {v: versionInText(previous)})}</span>
               <button className={shared.control} disabled={locked} onClick={() => setAsk('back')}>
-                {tr('Back to the version before')}
+                {tr('Back to the previous version')}
               </button>
             </>
           )}
@@ -386,20 +387,20 @@ function Part({
               )}
               {UPDATE_GATED.includes(c.id) && (
                 <p>
-                  {tr('The mower has to stand ready in the dock for this.')}
-                  {c.id === 'planner' && ` ${tr('A mowing job that was started is mowed to the end first.')}`}
+                  {tr('The mower has to be ready in the dock for this.')}
+                  {c.id === 'planner' && ` ${tr('A mow that has started is finished first.')}`}
                 </p>
               )}
               {c.id === 'planner' && (
                 <label className={shared.check}>
                   <input type="checkbox" checked={resetJobs} onChange={(e) => setResetJobs(e.target.checked)} />
-                  <span>{tr("Don't wait for the mowing job. The area that was started begins anew afterwards.")}</span>
+                  <span>{tr("Don't wait for the mow. The started area begins again afterwards.")}</span>
                 </label>
               )}
               <p>
                 {running.version || !running.date
-                  ? tr("{v} isn't installed by itself afterwards. You can put it back here at any time.", {v: versionName(running)})
-                  : tr("The version of {day} isn't installed by itself afterwards. You can put it back here at any time.", {day: numericDay(running.date)})}
+                  ? tr("{v} won't be installed automatically afterwards. You can reinstall it here at any time.", {v: versionName(running)})
+                  : tr("The version of {day} won't be installed automatically afterwards. You can reinstall it here at any time.", {day: numericDay(running.date)})}
               </p>
             </Ask>
           )}
@@ -432,7 +433,7 @@ function Net({origin, canPick, locked, onPick}: {origin: Origin; canPick: boolea
         {look.at !== undefined && <small>{` ${nearClock(look.at)}`}</small>}
       </span>
       <span className={shared.dim}>
-        {tr('The mower looks now and then and when you check, and only downloads. Installing is up to you or the automatic update.')}
+        {tr('The mower checks now and then and whenever you check, and only downloads updates. You install them yourself, or the automatic update does it.')}
       </span>
     </div>
   );
@@ -443,6 +444,8 @@ function Net({origin, canPick, locked, onPick}: {origin: Origin; canPick: boolea
 export function OsUpdate() {
   const seen = useUpdateStatus();
   const online = useHostOnline() !== false;
+  const host = useHost();
+  const trial = useHostTrial();
   const methods = useRpcMethods();
   const setup = useSetup();
   const [busy, setBusy] = useState(false);
@@ -496,11 +499,18 @@ export function OsUpdate() {
           onSkipJob={() => run(() => withoutJobWait(s))}
         />
       ) : (
-        <Summary count={count} held={held} checked={checked === null ? null : clock(checked)} locked={locked} onCheck={() => run(() => checkUpdates().then(() => setChecked(Date.now() / 1000)))} />
+        <Summary
+          count={count}
+          held={held}
+          doing={!count && !held && s.components.some((c) => c.id === 'os' && !c.running) ? tr("MowBite OS isn't installed on this mower.") : null}
+          checked={checked === null ? null : clock(checked)}
+          locked={locked}
+          onCheck={() => run(() => checkUpdates().then(() => setChecked(Date.now() / 1000)))}
+        />
       )}
-      {!online && <span className={shared.dim}>{tr("The mower's updater doesn't answer right now, shown is what it said at {t}.", {t: clock(at)})}</span>}
+      {!online && <span className={shared.dim}>{tr("The mower's updater doesn't answer right now, this shows what it said at {t}.", {t: clock(at)})}</span>}
       {error && <span className={shared.warn}>{error}</span>}
-      {!now && last && <Result last={last} name={lastName!} />}
+      {!now && last && !(trial && trialWay(host, last) === 'failed') && <Result last={last} name={lastName!} />}
 
       <div className={styles.parts}>
         {s.components
@@ -561,13 +571,13 @@ export function OsUpdate() {
           )}
           <span className={shared.dim}>
             {tr(
-              "Only when the mower stands ready in the dock. Each update is tried at most once a night. If a new version doesn't run properly, the mower goes back to the one before by itself.",
+              "Only when the mower is ready in the dock. Each update is tried at most once a night. If a new version doesn't run properly, the mower goes back to the previous one by itself.",
             )}
           </span>
           {auto.enabled && (next || s.components.some((c) => c.available?.blocked?.result)) && (
             <span className={shared.dim}>
               <b>{tr('Next in line:')}</b>{' '}
-              {next ? `${next.name}.` : tr("nothing. The automatic update doesn't install a version again that was taken back or failed, a newer one it does.")}
+              {next ? `${next.name}.` : tr("nothing. The automatic update doesn't install a version again that was rolled back or failed, but it does install a newer one.")}
             </span>
           )}
         </div>
@@ -579,9 +589,9 @@ export function OsUpdate() {
             when: dayClock(last.t),
             what:
               last.result === 'aborted'
-                ? tr('update of {name} cancelled.', {name: lastName!})
+                ? tr('update of {name} canceled.', {name: lastName!})
                 : wentBackByHand(s)
-                  ? tr('{name} went back to the version before.', {name: lastName!})
+                  ? tr('{name} went back to the previous version.', {name: lastName!})
                   : tr('{name} updated.', {name: lastName!}),
           })}
         </span>

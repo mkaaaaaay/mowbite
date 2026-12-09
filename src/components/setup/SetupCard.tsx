@@ -25,7 +25,7 @@ export function SetupCard() {
       </div>
       {next && <p>{tr('next: {step}', {step: nameOf(next, lang)})}</p>}
       <Link href={next ? stepHref(next.id) : '/setup'} className={styles.pillButton}>
-        {tr('Go on with the setup')}
+        {tr('Continue the setup')}
         <ChevronIcon size={18} />
       </Link>
     </section>

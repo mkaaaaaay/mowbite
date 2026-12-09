@@ -1,11 +1,13 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {fromBase64} from './base64';
 import {demoIncidents} from './demo/incidents';
-import {downloadIncident, incidentOf, readIncident} from './incidents';
+import {downloadIncident, incidentOf, loadIncidents, loadJournal, readIncident} from './incidents';
+import {RPC} from './openmower';
 import type {MowerEvent} from './events';
 
 let methods: Record<string, (params: unknown) => unknown> = {};
-vi.mock('./rpc', () => ({callRpc: async (m: string, p: unknown) => methods[m](p)}));
+// with the empty list callRpc sends without params
+vi.mock('./rpc', () => ({callRpc: async (m: string, p: unknown = []) => methods[m](p)}));
 
 describe('an incident of MowBite OS', () => {
   const now = 1_800_000_000;
@@ -15,6 +17,13 @@ describe('an incident of MowBite OS', () => {
     emitted = [];
     demo = demoIncidents(() => now, (e) => emitted.push(e));
     methods = demo.methods;
+  });
+
+  it('asks the journal and the list with params as an object, a list is turned down as mowbite_stats does', async () => {
+    await expect(loadJournal()).resolves.toMatchObject({enabled: true});
+    await expect(loadIncidents()).resolves.toEqual(expect.any(Array));
+    expect(() => methods[RPC.journalStatus]([])).toThrow('params: an object');
+    expect(() => methods[RPC.incidentsList]([])).toThrow('params: an object');
   });
 
   it('puts the monotonic times of the window, the triggers and the timeline on the wall clock', () => {
@@ -82,7 +91,7 @@ describe('an incident of MowBite OS', () => {
     const got: number[] = [];
     const pieces: Uint8Array[] = [];
     vi.useFakeTimers();
-    const download = downloadIncident(crash.id, false, (done) => got.push(done), async (b) => void pieces.push(fromBase64(b)));
+    const download = downloadIncident(crash.id, {location: false}, (done) => got.push(done), async (b) => void pieces.push(fromBase64(b)));
     await vi.runAllTimersAsync();
     await download;
     vi.useRealTimers();
@@ -96,6 +105,29 @@ describe('an incident of MowBite OS', () => {
     const real = methods['incidents.download'];
     methods = {...methods, 'incidents.download': (p) => ({...(real(p) as object), sha256: '0'.repeat(64)})};
     real({id: crash.id, size: 1});
-    await expect(downloadIncident(crash.id, false, () => {}, async () => {})).rejects.toThrow('checksum');
+    await expect(downloadIncident(crash.id, {location: false}, () => {}, async () => {})).rejects.toThrow('checksum');
+  });
+
+  it('asks for the whole runs only when wanted, without full the window alone as older ones know it', async () => {
+    const [crash] = methods['incidents.list'](undefined) as {id: string}[];
+    const real = methods['incidents.download'];
+    const asked: Record<string, unknown>[] = [];
+    methods = {...methods, 'incidents.download': (p) => (asked.push(p as Record<string, unknown>), real(p))};
+    const load = async (what: {location: boolean; full?: boolean}) => {
+      asked.length = 0;
+      let bytes = 0;
+      vi.useFakeTimers();
+      const download = downloadIncident(crash.id, what, () => {}, async (b) => void (bytes += fromBase64(b).length));
+      await vi.runAllTimersAsync();
+      await download;
+      vi.useRealTimers();
+      return bytes;
+    };
+    expect(await load({location: true})).toBe(300000);
+    expect(asked.every((p) => !('full' in p) && p.location === true)).toBe(true);
+    expect(await load({location: false, full: false})).toBe(300000);
+    expect(asked.every((p) => !('full' in p))).toBe(true);
+    expect(await load({location: false, full: true})).toBe(600000);
+    expect(asked.every((p) => p.full === true && p.location === false && p.size === 262144)).toBe(true);
   });
 });

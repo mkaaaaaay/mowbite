@@ -4,7 +4,7 @@ import {type MarkState, SIGNS, stateWord} from '@/components/setup/StateMark';
 import {StepSymbol} from '@/components/setup/StepSymbol';
 import {line, LockIcon} from '@/components/icons';
 import {tr} from '@/lib/i18n';
-import {SETUP_WIFI_MINUTES, SETUP_WIFI_PRESSES} from '@/lib/openmower';
+import {PORT_LISTEN_S, SETUP_WIFI_MINUTES, SETUP_WIFI_PRESSES} from '@/lib/openmower';
 import {useId} from 'react';
 import {anim, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
@@ -155,7 +155,7 @@ function OverviewArt() {
           )}
         </g>
       ))}
-      <Button x={34} y={56} w={252} h={28} label={tr('Go on: {step}', {step: tr('Wheel motor left')})} main at={0.8} />
+      <Button x={34} y={56} w={252} h={28} label={tr('Continue: {step}', {step: tr('Wheel motor left')})} main at={0.8} />
       {stage(108, tr('Device'), [{from: 0, state: 'ok'}])}
       {stage(140, tr('Inputs'), [
         {from: 0, state: 'open', word: tr('{done} of {of} done', {done: 2, of: 3})},
@@ -445,6 +445,8 @@ function PartsArt({label, parts}: {label: string; parts: string[]}) {
 const GroundArt = () => <PartsArt label={tr('Driving on the ground')} parts={[tr('Straight on'), tr('Turn'), tr('Press STOP'), tr('Bumper')]} />;
 // the blade: switched off and off without control by itself, then STOP and lifting while it turns
 const BladeArt = () => <PartsArt label={tr('The blade')} parts={[tr('On and off'), tr('Off without control'), tr('Press STOP'), tr('Lift')]} />;
+// the measurement of firmware: the link, the inputs held, wheels and stops, then the release
+const FirmwareArt = () => <PartsArt label={tr('Measure firmware')} parts={[tr('Link to the board'), tr('Holding of the inputs'), tr('Wheels and stops'), tr('Release the firmware')]} />;
 
 // the lock on top of the setup, closed or open
 function LockBar({open}: {open: boolean}) {
@@ -553,7 +555,7 @@ function ReleaseArt() {
         <Shown from={0.46} to={0.74}>
           <Mark x={92} y={184} state="waiting" r={7} />
           <text x={104} y={188} fontSize={11} fontWeight={600} style={dim}>
-            {tr('MowBite OS is starting again')}
+            {tr('MowBite OS is restarting')}
           </text>
         </Shown>
         <Shown from={0.74}>
@@ -567,9 +569,59 @@ function ReleaseArt() {
   );
 }
 
+function PortsArt() {
+  // Listen on the free port, the note on DTR confirmed, then what came; the port the driver uses has no Listen
+  return (
+    <Scene label={tr('Serial ports')}>
+      <rect x={20} y={8} width={280} height={186} rx={14} style={card} />
+      <text x={34} y={30} fontSize={13} fontWeight={600} style={text}>
+        {tr('Serial ports')}
+      </text>
+      <rect x={30} y={40} width={260} height={96} rx={10} style={tile} />
+      <text x={42} y={60} fontSize={12} fontWeight={600} style={text}>
+        /dev/ttyUSB0
+      </text>
+      <text x={278} y={60} fontSize={11} textAnchor="end" style={{fill: 'var(--soft-good)'}}>
+        {tr('free')}
+      </text>
+      <text x={42} y={76} fontSize={10} style={dim}>
+        USB Serial
+      </text>
+      <Shown to={0.2}>
+        <Button x={42} y={88} w={80} h={26} label={tr('Listen in')} at={0.12} />
+      </Shown>
+      <Shown from={0.2} to={0.4}>
+        <rect x={42} y={84} width={236} height={20} rx={6} fill="var(--tint-warn)" />
+        <text x={50} y={98} fontSize={10} style={{fill: 'var(--soft-warn)'}}>
+          {tr('Can restart a device on the port')}
+        </text>
+        <Button x={42} y={108} w={80} h={22} size={11} label={tr('Cancel')} />
+        <Button x={130} y={108} w={80} h={22} size={11} label={tr('Listen in')} main at={0.34} />
+      </Shown>
+      <Shown from={0.4} to={0.62}>
+        <text x={42} y={104} fontSize={11} style={dim}>
+          {tr('Listening, up to {s} s…', {s: PORT_LISTEN_S})}
+        </text>
+      </Shown>
+      <Shown from={0.62}>
+        <text x={42} y={104} fontSize={11} fontWeight={600} style={text}>
+          {[tr('GPS (NMEA)'), tr('{baud} baud', {baud: 115200}), tr('RTK fix')].join(', ')}
+        </text>
+      </Shown>
+      <rect x={30} y={144} width={260} height={40} rx={10} style={tile} />
+      <text x={42} y={168} fontSize={12} fontWeight={600} style={text}>
+        /dev/ttyS3
+      </text>
+      <text x={278} y={168} fontSize={11} textAnchor="end" style={dim}>
+        {tr('used by {holder}', {holder: 'gnss'})}
+      </text>
+    </Scene>
+  );
+}
+
 function SwitchArt() {
   // from OpenMower: the updater's steps one after the other, then MowBite OS drives only while you watch
-  const rows = [tr('Ready'), tr('Downloaded'), tr('OpenMower stopped'), tr('MowBite OS started')];
+  const rows = [tr('Prepared'), tr('Downloaded'), tr('OpenMower stopped'), tr('MowBite OS started')];
   return (
     <Scene label={tr('From OpenMower')}>
       <rect x={20} y={8} width={280} height={164} rx={14} style={card} />
@@ -599,53 +651,63 @@ function SwitchArt() {
 const STEPS: GuideStep[] = [
   {
     title: 'The setup',
-    text: "Settings › Mower › Setup checks the mower step by step: its parts, its sensors and how it drives. The steps come in stages, a stage opens once the steps it needs are done. Go on takes you to the next step to do, the bar on top shows how far it got. The first step names the mower. A mower that doesn't know yet which one it is shows only this step: choose it from the list, then it starts again as that mower. Start the setup over, under the stages, takes every result back and closes the lock of the safety again. On a newly installed mower confirm its start first, on the dashboard: else it goes back to the installer's USB mode. Settings › Mower › WLAN changes the network it is in. Settings › Mower › SSH access lets root log in from a computer in your home network, with a new password entered twice, the app doesn't keep it; the setup asks once, Skip leaves it off. After the trial a Tron opens its setup WLAN for {minutes} minutes when On/OK is pressed {presses} times quickly at the mower, the dashboard says until when. When the app can't reach the mower, the dashboard shows how.",
+    text: "Settings › Mower › Setup checks the mower step by step: its parts, its sensors and how it drives. The steps come in stages, a stage opens once the steps it needs are done. Go on takes you to the next step to do, the bar on top shows how far it got. The first step names the mower. A mower that doesn't know yet which one it is shows only this step: choose it from the list, then it starts again as that mower. After an installation the mower doesn't talk to its board yet: the next step turns the hardware on and restarts, nothing moves. Start the setup over, under the stages, takes every result back and closes the safety lock again. On a newly installed mower confirm its start first, on the dashboard: otherwise it goes back to the installer's USB mode. Settings › Mower › Wi-Fi changes the network it is in. Settings › Mower › SSH access lets root sign in from a computer in your home network, with a new password entered twice, the app doesn't keep it; the setup asks once, Skip leaves it off. After the trial a Tron opens its setup Wi-Fi for {minutes} minutes when On/OK is pressed {presses} times quickly on the mower, the dashboard says until when. When the app can't reach the mower, the dashboard shows what to do.",
     vars: {presses: SETUP_WIFI_PRESSES, minutes: SETUP_WIFI_MINUTES},
     Art: OverviewArt,
   },
   {
     title: 'A step',
-    text: 'A step says what to do and shows it in a drawing. Tap Start: the mower checks the parts and values listed, each gets a tick or a cross. Not passed says why and how to fix it, then tap Repeat. A question a step asks while it runs comes up on top with the time left: one tap answers. Once a step passes, the next one opens by itself; a passed step can be repeated at any time.',
+    text: "A step says what to do and shows it in a drawing. Tap Start: the mower checks the parts and values listed, each gets a check mark or a cross. If it's not passed, it says why and how to fix it, then tap Repeat. If a step asks a question while it runs, it comes up on top with the time left: one tap answers it. Once a step passes, the next one opens by itself; a passed step can be repeated at any time.",
     Art: StepArt,
   },
   {
     title: 'Sensors on their lines',
-    text: 'For the sensors, such as the STOP button or lifting, the step shows the lines of the board live. Trigger the sensor it waits for and let go: the step names the line it saw and asks whether to take it. After the last one MowBite OS starts again, the step waits for it. How long a sensor has to stay triggered is under Advanced once the step passed.',
+    text: 'For the sensors, such as the STOP button or lifting, the step shows the lines of the board live. Trigger the sensor it waits for and let go: the step names the line it saw and asks whether to take it. After the last one MowBite OS starts again, the step waits for it. How long a sensor has to stay triggered is under Advanced once the step has passed.',
     Art: LinesArt,
   },
   {
     title: 'Before it moves',
-    text: 'A step that turns the wheels or the blade asks first: tick what it lists, then start. Stay by the mower, Cancel stops the step, and so does the STOP button on the mower. While the emergency stop is on, the step waits. Keep the page open: if it closes or the phone locks, the mower stops the step.',
+    text: 'A step that turns the wheels or the blade asks first: check off what it lists, then start. Stay by the mower, Cancel stops the step, and so does the STOP button on the mower. While the emergency stop is on, the step waits. Keep the page open: if it closes or the phone locks, the mower stops the step.',
     Art: MoveArt,
   },
   {
     title: 'Wheels in the air',
-    text: 'Put the mower on a stand under its body, the front not higher than the back, and keep a hand at the STOP button. The wheels turn forwards, backwards, both ways round and then only one: tap which one turns. It takes about 15 seconds. Further steps check that the wheels stop at the STOP button and the bumpers and stay still without a command. The STOP button, lifting and bumper have to pass before any wheel turns.',
+    text: 'Put the mower on a stand under its body, the front not higher than the back, and keep a hand on the STOP button. The wheels turn forward, backward, both ways around and then only one: tap which one turns. It takes about 15 seconds. Further steps check that the wheels stop at the STOP button and the bumpers and stay still without a command. The STOP button, lifting and bumper have to pass before any wheel turns.',
     Art: WheelsArt,
   },
   {
     title: 'Driving on the ground',
-    text: "Once the steps with the mower jacked up passed, it drives on the lawn: with an exact position, on a lawn without obstacles, 3 m clear in front and behind, and you next to it at the STOP button. It drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP and at last slowly against a soft obstacle you hold, such as a cushion. It drives slowly and without the borders of the map, like the remote control. If it doesn't stop in time, don't let it mow.",
+    text: "Once the steps with the mower jacked up have passed, it drives on the lawn: with an exact position, on a lawn without obstacles, 3 m clear in front and behind, and you next to it at the STOP button. It drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP and finally slowly against a soft obstacle you hold, such as a cushion. It drives slowly and without the borders of the map, like the remote control. If it doesn't stop in time, don't let it mow.",
     Art: GroundArt,
   },
   {
     title: 'The blade',
-    text: 'Take the blade disc off and keep a hand at the STOP button, the wheels stay still. At the first start MowBite OS releases the blade and restarts, then tap Start again. The motor starts and is stopped in six ways: switched off, without renewal and without control by itself, then with the STOP button, lifting and the bumper while it turns. Each time it has to stand in time and must not start again.',
+    text: 'Take the blade disc off and keep a hand on the STOP button, the wheels stay still. At the first start MowBite OS releases the blade and restarts, then tap Start again. The motor starts and is stopped in six ways: turned off, without renewal and without control by itself, then with the STOP button, lifting and the bumper while it turns. Each time it has to stand still in time and must not start again.',
     Art: BladeArt,
   },
   {
     title: 'Skipping and the safety measurement',
-    text: "A step you can't do now can be skipped with a reason and done later. Until the safety is released, the mower drives only while you watch: the lock on top of the setup says so, and why. If a safety step fails, for instance a wheel turns the wrong way, the lock closes again until that step passes; repeating a passed safety step says so first.",
+    text: "A step you can't do now can be skipped with a reason and done later. Until the safety is released, the mower drives only while you watch: the lock on top of the setup says so, and why. If a safety step fails, for instance a wheel turns the wrong way, the lock closes again until that step passes; if you repeat a passed safety step, the app says so first.",
     Art: SafetyArt,
   },
   {
     title: 'Releasing the safety',
-    text: "The last safety step releases the mower. It needs every safety check passed, a skipped one doesn't count: the step names the ones missing, tap one to go there; Start stays off until then. Before the release it shows what the mower records, the date and how long it stops without control. Tick that you saw every check yourself and tap Release the mower: MowBite OS restarts once, then the lock opens. If a safety step fails later, release again once it passed.",
+    text: "The last safety step releases the mower. It needs every safety check passed, a skipped one doesn't count: the step names the ones missing, tap one to go there; Start stays off until then. Before the release it shows what the mower records, the date and how quickly it stops without control. Confirm that you saw every check yourself and tap Release the mower: MowBite OS restarts once, then the lock opens. If a safety step fails later, release again once it has passed.",
     Art: ReleaseArt,
   },
   {
+    title: 'Measuring new firmware',
+    text: "A Tron doesn't drive if MowBite OS doesn't know the firmware of its boards yet. The stage Measure firmware checks it on your mower: jacked up, wheels free, blade disc off and a hand on STOP. A run is every step of the stage in order: the link to the board, STOP, lifting and bumper, how the board holds them, the wheels, the stops and the blade. The first start releases the blade and restarts MowBite OS, then tap Start again. A handling mistake doesn't count against the firmware; if a run fails for real, two have to pass in a row. The last step releases exactly this firmware on exactly this mower and restarts MowBite OS, it drives by itself only after the safety measurement. Then the stage goes away and the overview of the setup shows the firmware as released. For firmware MowBite OS knows already the last step is called Finish the check: it checks the run and releases nothing. Firmware older than every known one is not measured: update it through the manufacturer first. Share the result (at the last step, after the release in the overview) saves the measurement as a file to send to the project, for example on Discord or GitHub; the app uploads nothing. Starting the setup over or choosing another mower takes the release back.",
+    Art: FirmwareArt,
+  },
+  {
+    title: 'Serial ports',
+    text: 'Serial ports, under the stages, lists the ports of the mower: what is plugged in, and which driver or program uses a port. Listen in on a free port tells what comes there, for example a GPS with its rate and fix, an IMU or corrections. It only reads and never sends, but opening a port can switch its DTR line and restart a device on it, so the app asks first. It works while the mower stands idle and no step runs.',
+    Art: PortsArt,
+  },
+  {
     title: 'From OpenMower',
-    text: "Where the MowBite Updater offers it, a mower with OpenMower switches to MowBite OS: Settings › Software and data › Updates, the card MowBite OS. Make a full image of the eMMC by hand before the first switch. First choose the model of the mower under Choose the mower on the card, only the ones that fit it are listed; one with a warning only once it's ticked. With the mower idle in the dock tap Switch to MowBite OS and confirm: the updater keeps OpenMower's map and mower_params.yaml, downloads MowBite OS, stops OpenMower and starts MowBite OS, which takes the map. If it doesn't run as it should, OpenMower comes back by itself. Then the mower drives only by remote control until this setup is done. Back to OpenMower on the same card takes the map along, what OpenMower can't take is lost and the result says so.",
+    text: "Where the MowBite Updater offers it, a mower with OpenMower switches to MowBite OS: Settings › Software and data › Updates, the card MowBite OS. Make a full image of the eMMC by hand before the first switch. First choose the model of the mower under Choose the mower on the card, only the ones that fit it are listed; one with a warning only once its box is checked. With the mower idle in the dock tap Switch to MowBite OS and confirm: the updater backs up OpenMower's map and mower_params.yaml, downloads MowBite OS, stops OpenMower and starts MowBite OS, which takes the map. If it doesn't run as it should, OpenMower comes back by itself. Then the mower drives only by remote control until this setup is done. Back to OpenMower on the same card takes the map along, what OpenMower can't take is lost and the result says so.",
     Art: SwitchArt,
   },
 ];

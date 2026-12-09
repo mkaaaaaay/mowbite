@@ -177,7 +177,7 @@ export default function SchedulePage() {
 
         {schedule === null && (
           <p className={styles.dim}>
-            {os ? tr("MowBite OS doesn't have the schedule yet.") : om ? tr('The schedule needs MowBite running as its container on the mower.') : null}
+            {os ? tr("MowBite OS doesn't have the schedule yet.") : om ? tr('The schedule only works when MowBite runs as a container on the mower.') : null}
           </p>
         )}
         {schedule === undefined && unreachable && <p className={styles.dim}>{tr("The mower can't be reached right now.")}</p>}
@@ -194,7 +194,7 @@ export default function SchedulePage() {
                   ? tr('Next start: {when}', {when: `${dayLabel(next)}, ${clock(next.getTime() / 1000)}`})
                   : s.enabled
                     ? tr('No start planned yet.')
-                    : tr('Switched off, the mower only mows when you start it.')}
+                    : tr("When it's off, the mower only mows when you start it.")}
               </p>
               {s.enabled && ready && <p className={ready.ok ? styles.dim : styles.error}>{readyText(ready)}</p>}
               {s.os && !s.os.available && !heldByRollback && (
@@ -213,7 +213,7 @@ export default function SchedulePage() {
               )}
               {nightMowing && (
                 <p className={styles.dim}>
-                  <strong>{tr('Going home at sunset is switched off: a mow goes on into the night.')}</strong>{' '}
+                  <strong>{tr('Going home at sunset is turned off: a mow goes on into the night.')}</strong>{' '}
                   <Link href="/settings#auto">{tr('Change')}</Link>
                 </p>
               )}
@@ -225,8 +225,8 @@ export default function SchedulePage() {
               <section className={styles.card}>
                 <p className={unreadZone ? styles.error : styles.dim}>
                   {unreadZone
-                    ? tr("The schedule's time zone ({tz}) can't be read here. The mower starts by the times in that zone, the next start shown here counts in this phone's.", {tz: s.tz!})
-                    : tr("This phone is in another time zone than the schedule. The times are the schedule's, the mower starts by those.")}
+                    ? tr("This phone can't read the schedule's time zone ({tz}). The mower starts by the times in that zone, the next start shown here uses this phone's time zone.", {tz: s.tz!})
+                    : tr("This phone is in another time zone than the schedule. The times are in the schedule's time zone, and the mower starts by them.")}
                 </p>
                 <button className={styles.add} onClick={() => update({...s, tz: posixTz()})}>
                   {tr("Use this phone's time zone")}
@@ -287,8 +287,8 @@ export default function SchedulePage() {
                 </label>
                 <p className={styles.dim}>
                   {s.handStop
-                    ? tr('Started by hand, it goes home at that time, also without the schedule. Started after that time, it mows until done.')
-                    : tr("Started by hand, it mows until done. Started during a run of the schedule, that run's end time no longer counts.")}
+                    ? tr('Started by hand, it goes home at that time, even without the schedule. Started after that time, it mows until done.')
+                    : tr("Started by hand, it mows until done. Started during a run of the schedule, that run's end time no longer applies.")}
                 </p>
                 <p className={styles.dimLine}>{tr('By hand means: from the app, Home Assistant or OpenMower, not with the button on the mower.')}</p>
               </section>
@@ -312,7 +312,7 @@ export default function SchedulePage() {
               </label>
               <p className={styles.dim}>
                 {tr("If the battery isn't that full at the start time, it waits up to two hours, then skips this start.")}
-                {hasLevel && ` ${tr('Charged in the dock, it counts as full, even if it has dropped a little since.')}`}
+                {hasLevel && ` ${tr('If the battery was fully charged in the dock, it counts as full, even if it has dropped a little since.')}`}
               </p>
               <label className={styles.check}>
                 <input type="checkbox" checked={s.skipRain} onChange={(e) => update({...s, skipRain: e.target.checked})} />
@@ -362,22 +362,22 @@ export default function SchedulePage() {
               <p className={styles.dim}>
                 {hasCold ? (
                   <>
-                    {tr('Cold grass takes mowing badly, below about 5 °C it hardly grows anyway.')}{' '}
+                    {tr("Cold grass doesn't take mowing well, and below about 5 °C it hardly grows anyway.")}{' '}
                     {tr('The forecast and the temperature come from Open-Meteo, the mower asks for them with the position rounded to about a kilometer.')}
                   </>
                 ) : (
                   tr('The forecast comes from Open-Meteo, the mower asks for it with the position rounded to about a kilometer.')
                 )}
-                {!os && ` ${tr("Without an answer from there it starts anyway, the log says so.")}`}
+                {!os && ` ${tr("If there's no answer from there, the mower starts anyway and notes it in the log.")}`}
               </p>
               {!os && (
                 <p className={styles.dim}>
-                  {tr("A start only goes out with the mower in the dock and its clock set by time sync, also when it's tried again after a failed undocking.")}
+                  {tr("A start only goes out when the mower is in the dock and its clock is set by time sync, also when it's tried again after a failed undocking.")}
                 </p>
               )}
               {canSetParams && (
                 <p className={styles.dim}>
-                  {tr('Rain while it mows is up to the mower: {mode}.', {
+                  {tr("If it rains while mowing, the mower's setting applies: {mode}.", {
                     mode: tr(paramField('rain_mode')!.choices![Number(params['/mower_logic/rain_mode'] ?? 0)] ?? ''),
                   })}{' '}
                   <Link href="/settings#auto">{tr('Change')}</Link>
@@ -386,7 +386,7 @@ export default function SchedulePage() {
             </section>
 
             <section className={styles.card}>
-              <h2>{tr('What happened')}</h2>
+              <h2>{tr('Log')}</h2>
               {log.length === 0 && <p className={styles.dim}>{tr('Nothing yet.')}</p>}
               <ul className={styles.log}>
                 {log.slice(0, 20).map((l, i) => (

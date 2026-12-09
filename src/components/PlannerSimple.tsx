@@ -53,13 +53,13 @@ const PATTERN_LABELS: Record<string, string> = {lanes: 'Lanes', concentric: 'Rin
 const PATTERN_NOTES: Record<string, string> = {
   lanes: 'Straight lanes there and back: the quickest, even stripes.',
   concentric: 'Rounds from the outside in: few turns, tight ones in the corners.',
-  crosshatch: 'Lanes and the same across them: twice as long, very thorough.',
+  crosshatch: 'Lanes, then the same across them: twice as long, very thorough.',
 };
 const STRATEGIES = ['longest_edge', 'min_width', 'optimal'];
 const STRATEGY_NOTES: Record<string, string> = {
   longest_edge: 'Along the longest edge of the area.',
-  min_width: 'Across the narrowest width: the fewest lanes, the longest ones.',
-  optimal: 'Directions are tried and the one with the fewest lanes and turns taken.',
+  min_width: 'Across the narrowest width: the fewest and longest lanes.',
+  optimal: 'Directions are tried out, the one with the fewest lanes and turns wins.',
 };
 
 function Choice({
@@ -214,7 +214,7 @@ export function PlannerSimple({
     if (area) return area.setMany ? area.setMany(values) : Object.entries(values).forEach(([k, v]) => area.set(k, v));
     await store(Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v === undefined ? null : v])));
   };
-  const like = (text: string) => (area ? tr('as all ({value})', {value: text}) : undefined);
+  const like = (text: string) => (area ? tr('like all ({value})', {value: text}) : undefined);
   const parse = (text: string) => {
     const v = Number(text.trim().replace(',', '.'));
     return text.trim() && Number.isFinite(v) ? v : null;
@@ -244,7 +244,7 @@ export function PlannerSimple({
   );
   // a number of rounds for a setting, within what the planner takes
   const roundsField = (field: string, key: string, shownText: string, placeholder: string) =>
-    numberField(field, shownText, placeholder, tr('rounds'), (text) => {
+    numberField(field, shownText, placeholder, tr('passes'), (text) => {
       const r = roundsOf(text, all[key]);
       if (r.error) return r.error;
       void save(key, r.n);
@@ -341,7 +341,7 @@ export function PlannerSimple({
   const omLine = (key: string, prop: 'outline_count' | 'outline_overlap_count') =>
     area && area.own[key] === undefined && omCount(prop) !== undefined ? (
       <p className={local.source}>
-        {tr('From OpenMower, saved in the map: {n}. It counts here in place of the value for all areas.', {n: omCount(prop)!})}{' '}
+        {tr('From OpenMower, saved in the map: {n}. It applies here instead of the value for all areas.', {n: omCount(prop)!})}{' '}
         {area.dropOpenMower && (
           <button className={local.link} onClick={() => area.dropOpenMower!(prop)}>
             {tr('remove')}
@@ -443,7 +443,7 @@ export function PlannerSimple({
           ? global('body_fit')
             ? sized || !has('robot_front')
               ? tr('collision check on')
-              : tr('collision check without effect, no mower sizes')
+              : tr('collision check has no effect, no mower dimensions')
             : tr('collision check off')
           : null,
         ].filter(Boolean);
@@ -456,7 +456,7 @@ export function PlannerSimple({
       {!slic3r && <NoSizesWarning />}
       {bladeDefault && !area && (
         <p className={local.note}>
-          {tr("The blade is not set in the planner, it plans with {a} cm. Lanes are spaced by it: set your mower's blade in the settings under Mower sizes.", {
+          {tr("The blade is not set in the planner, it plans with {a} cm. Lanes are spaced by it: set your mower's blade in the settings under Mower dimensions.", {
             a: cmText(blade),
           })}
         </p>
@@ -466,7 +466,7 @@ export function PlannerSimple({
           <p className={local.line}>{tr('Only for this area. Saved with the map ("Save map"), the preview shows it right away.')}</p>
           {slic3r && (
             <p className={local.line}>
-              {tr("OpenMower's slic3r planner plans (Planner for all areas): OpenMower's own values of the area count, its MowBite settings only with the MowBite Planner.")}
+              {tr("Here OpenMower's slic3r planner plans (Planner for all areas): the area's OpenMower values apply. Its MowBite settings only take effect with the MowBite Planner.")}
             </p>
           )}
           {own.length ? (
@@ -483,19 +483,19 @@ export function PlannerSimple({
               </p>
               {area.clear && (
                 <div className={local.inline}>
-                  <button onClick={area.clear}>{tr('All like all areas')}</button>
+                  <button onClick={area.clear}>{tr('Same as all areas')}</button>
                 </div>
               )}
             </>
           ) : (
-            <p className={local.line}>{tr('Everything like all areas.')}</p>
+            <p className={local.line}>{tr('Same as all areas.')}</p>
           )}
         </div>
       ) : (
         <div className={local.summary}>
           {summary && summary.length > 0 && <p className={local.line}>{summary.join(' · ')}</p>}
           <p className={local.line}>
-            {tr('For all areas, each change is saved on the mower right away. An area can set its own values, that one counts there.')}
+            {tr("Applies to all areas, every change is saved on the mower right away. An area's own values take priority there.")}
             {state.saved && <strong className={local.saved}> ✓ {tr('saved')}</strong>}
           </p>
         </div>
@@ -541,8 +541,8 @@ export function PlannerSimple({
           <Section title={tr('Style')}>
             <Row
               label={tr('How it mows')}
-              help={tr('How the mower turns and covers the area, a few settings at once. Each of them can still be set on its own under More settings.')}
-              note={styleNow ? tr(STYLE_NOTES[styleNow]) : tr('A mix of your own, the single settings are under More settings.')}
+              help={tr('How the mower turns and covers the area, several settings at once. Each one can also be set on its own under More settings.')}
+              note={styleNow ? tr(STYLE_NOTES[styleNow]) : tr('Your own mix. The individual settings are under More settings.')}
             >
               <Choice
                 options={styleKeys.map((k): [string, string] => [k, tr(STYLE_LABELS[k])])}
@@ -584,7 +584,7 @@ export function PlannerSimple({
             <Row
               label={tr('Lane spacing')}
               help={tr(
-                'How far apart the lanes are. The blade mows a little wider, so neighbouring lanes overlap. Automatic: the widest spacing that still leaves nothing standing, fewer lanes and turns.',
+                'How far apart the lanes are. The blade mows a little wider, so neighboring lanes overlap. Automatic: the widest spacing that still leaves nothing standing, fewer lanes and turns.',
               )}
               note={
                 auto
@@ -658,7 +658,7 @@ export function PlannerSimple({
                 <Row
                   label={tr('Turn further')}
                   help={tr(
-                    "So the wheels don't wear tracks into the lawn: after finished mowing runs the lanes run a little turned each time. Within an area's angle range they swing back and forth between its ends, without one they go round all 180°.",
+                    "So the wheels don't wear tracks into the lawn: after finished mows the lanes are turned a little each time. Within an area's angle range they swing back and forth between its ends, without a range they go around all 180°.",
                   )}
                   note={
                     !step
@@ -677,7 +677,7 @@ export function PlannerSimple({
                     {has('angle_increment_every') && (
                       <>
                         <span className={local.word}>{tr('each time after')}</span>
-                        {numberField('every', String(every), '1', every === 1 ? tr('mowing run') : tr('mowing runs'), (text) => {
+                        {numberField('every', String(every), '1', every === 1 ? tr('finished mow') : tr('finished mows'), (text) => {
                           const n = parse(text);
                           void save('angle_increment_every', n === null ? undefined : Math.max(1, Math.round(n)));
                         })}
@@ -691,9 +691,9 @@ export function PlannerSimple({
                   </div>
                   {!!omIncrement && om && (
                     <span className={local.error}>
-                      {tr('OpenMower turns the angle further as well ({deg}° after every whole mow), the two add up.', {deg: omIncrement})}{' '}
+                      {tr('OpenMower also keeps turning the angle ({deg}° after every complete mow), the two add up.', {deg: omIncrement})}{' '}
                       <button disabled={state.busy} onClick={() => void zeroOmIncrement()}>
-                        {tr("Set OpenMower's to 0")}
+                        {tr("Set to 0 in OpenMower")}
                       </button>
                     </span>
                   )}
@@ -702,7 +702,7 @@ export function PlannerSimple({
               {angleForAll.length > 0 && (
                 <div className={local.row}>
                   <p className={local.error}>
-                    {tr('Still stored for all areas: {what}. It changes the direction of every area, this menu no longer offers it (each area has its own angle and range).', {
+                    {tr('Still saved for all areas: {what}. It changes the direction of every area. This menu no longer offers it (each area has its own angle and direction range).', {
                       what: angleForAll.map((k) => `${tr(FIELDS[k]?.label ?? k)} ${shown(k, all[k].value, all[k])}`).join(', '),
                     })}
                   </p>
@@ -728,8 +728,8 @@ export function PlannerSimple({
               note={
                 effective('edges') === 'hard'
                   ? strip !== undefined && strip > 0.005
-                    ? tr('Nothing of the mower goes past them, about {cm} cm stay standing along them.', {cm: Math.round(strip * 100)})
-                    : tr('Nothing of the mower goes past them.')
+                    ? tr('No part of the mower goes past them, about {cm} cm stay uncut along them.', {cm: Math.round(strip * 100)})
+                    : tr('No part of the mower goes past them.')
                   : tr('The middle of the mower drove them, the blade mows up to them.')
               }
               source={others('edges')}
@@ -749,7 +749,7 @@ export function PlannerSimple({
           {has('perimeter_passes') && (
             <Row
               label={tr('Outline passes')}
-              help={tr('How many rounds the mower drives along the edge first, before it mows the inside. They leave it room to turn at the ends of the lanes. Automatic: as many as the turns need.')}
+              help={tr('How many outline passes the mower drives along the edge first, before it mows the inside. They leave it room to turn at the ends of the lanes. Automatic: as many as the turns need.')}
               note={
                 passesAuto
                   ? area?.planned !== undefined
@@ -788,12 +788,12 @@ export function PlannerSimple({
           {has('obstacle_passes') && (
             <Row
               label={tr('Passes around obstacles')}
-              help={tr('How many rounds the mower drives round each obstacle, independent of the outline passes. Automatic: as many as along the outline. 0: none, the lanes go round the obstacle.')}
+              help={tr('How many passes the mower drives around each obstacle, independent of the outline passes. Automatic: as many as along the outline. 0: none, the lanes go around the obstacle.')}
               note={
                 obstacleAuto
                   ? tr('As many as along the outline.')
                   : num('obstacle_passes') === 0
-                    ? tr('None, the lanes go round the obstacles.')
+                    ? tr('None, the lanes go around the obstacles.')
                     : tr('Always this many.')
               }
               source={others('obstacle_passes') || ownLine('obstacle_passes')}
@@ -819,18 +819,18 @@ export function PlannerSimple({
           )}
           {has('perimeter_direction') && (
             <Row
-              label={tr('Way round')}
+              label={tr('Direction of the passes')}
               help={tr(FIELDS.perimeter_direction.help)}
               note={
                 effective('perimeter_direction') === 'auto'
-                  ? tr(recordedFirst ? 'The outermost pass the way the edge was recorded, the others the way the mower already faces.' : 'The way the mower already faces.')
+                  ? tr(recordedFirst ? 'The outermost pass the way the edge was recorded, the others the way the mower is facing now.' : 'The way the mower is facing now.')
                   : effective('perimeter_direction') === 'random'
                     ? tr(
                         recordedFirst
                           ? 'The outermost pass the way the edge was recorded, the others either way, chosen again after every finished mow.'
                           : 'Either way, chosen again after every finished mow.',
                       )
-                    : tr('Always this way round.')
+                    : tr('Always this way around.')
               }
               source={others('perimeter_direction') || ownLine('perimeter_direction')}
             >
@@ -862,7 +862,7 @@ export function PlannerSimple({
               <Row
                 label={tr('Turn radius')}
                 help={tr(
-                  "Radius of the turns at the ends of the lanes, and no curve anywhere is tighter: turns, loops and drives. Where none this wide fits, it turns on the spot. The tighter a curve, the slower the inner wheel turns, at the tightest it stands still or turns backwards and tears the lawn. At half the distance between the drive wheels the inner wheel just stands still: take a little more.",
+                  "Radius of the turns at the ends of the lanes. No other curve is tighter either, not in turns, loops or drives. Where a curve this wide doesn't fit, the mower turns on the spot. The tighter a curve, the slower the inner wheel turns. At the tightest it stands still or turns backward and tears up the lawn. At half the track width of the drive wheels the inner wheel just stands still, so take a little more.",
                 )}
                 note={tr('Larger is gentler on the lawn, needs more room at the edge.')}
                 source={others('turn_radius') || ownLine('turn_radius')}
@@ -874,14 +874,14 @@ export function PlannerSimple({
               <Row
                 label={tr('Collision check')}
                 help={tr(
-                  'Every plan is checked against the mower’s body. Where it would stick out past a real edge or into an obstacle (a turn, a loop in a tight spot), the mower drives there another way and leaves a little out where nothing fits. The places show on the map with the plan. Off: the plan as it comes, the distances still count.',
+                  'Every plan is checked against the mower’s body. Where it would stick out past a real edge or into an obstacle (a turn, a loop in a tight spot), the mower drives there another way and leaves a little out where nothing fits. The places show on the map with the plan. Off: the plan stays as it is, the distances still apply.',
                 )}
                 note={
                   effective('body_fit') === false
-                    ? tr('Off: the plan stays as it comes.')
+                    ? tr('Off: the plan stays as it is.')
                     : sized || !has('robot_front')
                       ? tr('Where the body would stick out, it drives another way.')
-                      : tr('No effect yet: the planner has no mower sizes.')
+                      : tr('No effect yet: the planner has no mower dimensions.')
                 }
                 source={others('body_fit')}
               >
@@ -911,13 +911,13 @@ export function PlannerSimple({
                 )}
                 note={
                   !sameMargins
-                    ? tr('Edge {a} cm, obstacles {b} cm. A value here sets both, each on its own is under More settings.', {
+                    ? tr('Edge {a} cm, obstacles {b} cm. A value here sets both, each one on its own under More settings.', {
                         a: cmText(num('edge_margin')),
                         b: cmText(num('obstacle_margin')),
                       })
                     : sized || !has('robot_front')
-                      ? tr('The body keeps this far off edges and obstacles.')
-                      : tr('For the body only once the planner has the mower sizes.')
+                      ? tr('The mower keeps its whole body this far from edges and obstacles.')
+                      : tr('For the body only once the planner has the mower dimensions.')
                 }
                 source={
                   <>
@@ -971,11 +971,11 @@ export function PlannerSimple({
                   <Row
                     label={tr('Clean stripes')}
                     help={tr(
-                      'In the field of lanes the mower only drives straight along the lanes, it turns and drives across along the outline passes. The stripes stay clean, it takes about a quarter longer.',
+                      'In the field of lanes the mower only drives straight along the lanes, it turns and crosses on the outline passes. The stripes stay clean, it takes about a quarter longer.',
                     )}
                     note={
                       effective('headland_turns')
-                        ? tr('Turns only along the edge, about a quarter longer. With few outline passes the edge is too narrow for loops and it turns on the spot there, more passes mean less of that.')
+                        ? tr('Turns only along the edge, about a quarter longer. With few outline passes the edge is too narrow for loops, so it turns on the spot there. More passes mean less of that.')
                         : tr('Turns at the end of every lane.')
                     }
                     source={others('headland_turns')}
@@ -1000,7 +1000,7 @@ export function PlannerSimple({
                     help={tr(FIELDS.narrow_parts.help)}
                     note={
                       effective('narrow_parts') === 'loops'
-                        ? tr('Where lanes have no room to turn, the outline passes go on further in until it is mowed.')
+                        ? tr('Where lanes have no room to turn, the outline passes continue further in until everything is mowed.')
                         : tr('Lanes even where they hardly have room to turn.')
                     }
                     source={others('narrow_parts')}
@@ -1016,7 +1016,7 @@ export function PlannerSimple({
                       effective('fill_pattern') !== 'lanes' || effective('headland_turns')
                         ? tr('No effect with crosshatch, rings or clean stripes.')
                         : effective('split_zones')
-                          ? tr('A part better mowed another way gets lanes its own way, where that saves lanes.')
+                          ? tr('A part that is better mowed another way gets lanes in its own direction, where that saves lanes.')
                           : tr('Off: one direction for the whole area.')
                     }
                     source={others('split_zones')}
@@ -1027,11 +1027,11 @@ export function PlannerSimple({
                 {/* only with the mower's sizes, the planner leaves it out otherwise */}
                 {has('mop_up') && sized && (
                   <Row
-                    label={tr('Fill the gaps of the plan')}
+                    label={tr('Fill gaps in the plan')}
                     help={tr(FIELDS.mop_up.help)}
                     note={
                       effective('mop_up')
-                        ? tr('At the end a short pass over the biggest pieces left unmowed, a little more driving.')
+                        ? tr('At the end, a short lane over the biggest unmowed leftovers, a little more driving.')
                         : tr('The plan ends after its lanes and outline passes.')
                     }
                     source={others('mop_up')}
@@ -1072,7 +1072,7 @@ export function PlannerSimple({
                     help={tr(FIELDS.lane_overlap_limit.help)}
                     note={
                       effective('lane_overlap_limit')
-                        ? tr('Lanes and turns go no further out than the overlapping passes, more turning on the spot.')
+                        ? tr('Lanes and turns go no further out than the overlapping passes, with more turning on the spot instead.')
                         : tr('Off: the turns take the room they need in the outline passes.')
                     }
                     source={others('lane_overlap_limit') || ownLine('lane_overlap_limit')}
@@ -1098,7 +1098,7 @@ export function PlannerSimple({
                   <Row
                     label={tr('Safety distance to the edge')}
                     help={tr('How far the mower keeps its whole body off the real edge, everywhere. More is safer along walls and beds, less mows closer.')}
-                    note={sized || !has('robot_front') ? tr('The body keeps this far off the real edge.') : tr('For the body only once the planner has the mower sizes.')}
+                    note={sized || !has('robot_front') ? tr('The body stays this far from the real edge.') : tr('For the body only once the planner has the mower dimensions.')}
                     source={others('edge_margin') || ownLine('edge_margin')}
                   >
                     {cmField('edge_margin')}
@@ -1111,7 +1111,7 @@ export function PlannerSimple({
                 {has('obstacle_margin') && (
                   <Row
                     label={tr('Safety distance to obstacles')}
-                    help={tr('How far the mower keeps its body off obstacles, areas not mowed and inactive ones. An obstacle can have its own distance, in the editor under the obstacle, that one counts there.')}
+                    help={tr('How far the mower keeps its body from obstacles, unmowed areas and inactive areas. An obstacle can have its own distance in the editor, which then applies there.')}
                     source={
                       <>
                         {others('obstacle_margin') || ownLine('obstacle_margin')}
@@ -1128,7 +1128,7 @@ export function PlannerSimple({
                     help={tr(FIELDS.bend_max_gap.help)}
                     note={
                       gap > 0
-                        ? tr('A lane goes on around an obstacle up to {m} m long, the area isn’t split there.', {m: meters(gap)})
+                        ? tr('A lane goes around obstacles up to {m} m long, the area isn’t split there.', {m: meters(gap)})
                         : tr('Off: an obstacle splits the lanes, the parts are mowed one after another.')
                     }
                     source={others('bend_max_gap') || ownLine('bend_max_gap')}
@@ -1142,8 +1142,8 @@ export function PlannerSimple({
                     help={tr(FIELDS.nested_areas.help)}
                     note={
                       global('nested_areas')
-                        ? tr('A mowing area lying in another is mowed round and planned on its own.')
-                        : tr('Off: the bigger area mows across one lying in it.')
+                        ? tr('A mowing area inside another is driven around and gets its own plan.')
+                        : tr('Off: the bigger area mows over one inside it.')
                     }
                   >
                     {toggle('nested_areas')}
@@ -1183,7 +1183,7 @@ export function PlannerSimple({
                   <Row
                     label={tr('Extra distance when turning')}
                     help={tr(
-                      'When turning on the spot and all along the turns between the lanes, the mower keeps its body this much further off the edge and obstacles: it often wanders a little there. Loops along the edge, lanes and drives keep the plain distances.',
+                      'When turning on the spot and in the turns between the lanes, the mower keeps its body this much further from the edge and obstacles, because it often strays a little there. Outline passes, lanes and drives keep the normal distances.',
                     )}
                     note={tr('On top of the distances to the edge and to obstacles.')}
                     source={others('spin_margin') || ownLine('spin_margin')}
@@ -1201,7 +1201,7 @@ export function PlannerSimple({
                     help={tr(FIELDS.route_order.help)}
                     note={
                       effective('route_order') === 'optimized'
-                        ? tr('The order with the shortest drives between the parts, takes a little longer to plan.')
+                        ? tr('The order with the shortest drives between the parts. Planning takes a little longer.')
                         : tr('The closest part not mowed yet comes next.')
                     }
                     source={others('route_order')}
@@ -1215,7 +1215,7 @@ export function PlannerSimple({
                     help={tr(FIELDS.transit_edge_distance.help)}
                     note={
                       (num('transit_edge_distance') ?? 0) > 0
-                        ? tr('Drives keep this far from walls and beds where that costs little more.')
+                        ? tr('Drives keep this far from walls and beds where it adds hardly any detour.')
                         : tr('Off: drives take the shortest way.')
                     }
                   >
@@ -1230,12 +1230,12 @@ export function PlannerSimple({
       </div>
 
       {state.error && <span className={local.error}>{state.error}</span>}
-      {asking === LOOP && <AskSheet {...recordedLoopWarning()} yes={tr('Switch on')} onYes={() => void save(LOOP, true)} onClose={() => setAsking(null)} />}
+      {asking === LOOP && <AskSheet {...recordedLoopWarning()} yes={tr('Turn on')} onYes={() => void save(LOOP, true)} onClose={() => setAsking(null)} />}
       {asking === 'body_fit' && (
         <AskSheet
-          title={tr('Switch the collision check off?')}
-          lines={[tr('Plans then go as they come: in a tight spot or a turn the body can stick out past a real edge or into an obstacle, with the blade on.')]}
-          yes={tr('Switch off')}
+          title={tr('Turn the collision check off?')}
+          lines={[tr('Plans are then no longer adjusted: in tight spots and in turns the mower can stick out past a real edge or into an obstacle with the blade running.')]}
+          yes={tr('Turn off')}
           onYes={() => void save('body_fit', false)}
           onClose={() => setAsking(null)}
         />

@@ -4,19 +4,33 @@ import {DRIVING, useMowerStateValue} from '@/hooks/useMowerState';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {parseEvent} from '@/lib/events';
 import {onTopic} from '@/lib/mqttClient';
-import {forgetPhotos, loadObstacles, mergeObstacles, sameObstacles, sinceOf, withoutObstacle, type Obstacle, type ObstacleList} from '@/lib/obstacles';
+import {
+  forgetPhotos,
+  loadObstacles,
+  lostSince,
+  mergeObstacles,
+  sameObstacles,
+  SIGHT_LOST_MS,
+  sightLost,
+  sinceOf,
+  withoutObstacle,
+  type Obstacle,
+  type ObstacleList,
+} from '@/lib/obstacles';
 import {RPC, TOPIC} from '@/lib/openmower';
 import {onMethodsChanged} from '@/lib/rpc';
-import {useEffect, useSyncExternalStore} from 'react';
+import {useEffect, useState, useSyncExternalStore} from 'react';
 
 // the obstacles the mower's sensors saw, for all who show them: the whole list once, then the ones seen since at each
 // OBSTACLE_SEEN and every 10 s while the mower drives (a missed event), cleared at OBSTACLES_CLEARED. a circle it
 // drives around ends without an event: while one is shown, at OBSTACLE_AVOIDED and when it stops driving, the whole
 // list. without vision.obstacles.* in the methods the list goes, it's read again once they're back
-type Head = Omit<ObstacleList, 'obstacles'>;
+export type ObstacleHead = Omit<ObstacleList, 'obstacles'>;
 interface State {
   obstacles?: Obstacle[];
-  head?: Head;
+  head?: ObstacleHead;
+  // since when the sensors don't see, by this app's clock
+  lostAt?: number;
 }
 
 const POLL_MS = 10000;
@@ -24,6 +38,7 @@ let now: State = {};
 const listeners = new Set<() => void>();
 const set = (next: Partial<State>) => {
   now = {...now, ...next};
+  if ('head' in next) now.lostAt = lostSince(now.head?.sight, now.lostAt, Date.now());
   listeners.forEach((l) => l());
 };
 const subscribe = (l: () => void) => {
@@ -67,7 +82,8 @@ function start() {
     if (e?.type === 'OBSTACLE_SEEN') read();
     else if (e?.type === 'OBSTACLE_AVOIDED') read(true);
     else if (e?.type === 'OBSTACLES_CLEARED') forget(e.obstacle_id ?? null);
-    else if (e?.type === 'OBSTACLE_SIGHT' && now.head) set({head: {...now.head, sight: {ok: !!e.ok, reason: e.ok ? null : (e.reason ?? null)}}});
+    else if (e?.type === 'OBSTACLE_SIGHT' && now.head)
+      set({head: {...now.head, sight: e.ok ? {ok: true, reason: null} : {ok: false, reason: e.reason ?? null, source: e.source}}});
   });
   onMethodsChanged((m) => {
     if (m && !m.has(RPC.obstaclesList)) {
@@ -105,4 +121,23 @@ export function useObstacles() {
   }, [on]);
   useEffect(() => (on && driving ? poll() : undefined), [on, driving]);
   return {on, obstacles: on ? s.obstacles : undefined, head: on ? s.head : undefined};
+}
+
+// the sensors' sight once it's been gone for a few seconds, with obstacle_mode not off; undefined while they see
+export function useSightLost() {
+  const {head} = useObstacles();
+  const lostAt = useSyncExternalStore(
+    subscribe,
+    () => now.lostAt,
+    () => now.lostAt,
+  );
+  const [, tick] = useState(0);
+  const waiting = !!head && lostAt !== undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => tick((x) => x + 1), Math.max(0, lostAt! + SIGHT_LOST_MS - Date.now()));
+    return () => clearTimeout(t);
+  }, [waiting, lostAt]);
+  // eslint-disable-next-line react-hooks/purity -- the timer above draws it again once the time is over
+  return sightLost(head, lostAt, Date.now());
 }

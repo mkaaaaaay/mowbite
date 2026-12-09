@@ -1,6 +1,7 @@
 'use client';
 
 import {isLive, useMowerStateValue} from '@/hooks/useMowerState';
+import {useSetup} from '@/hooks/useSetup';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useSure} from '@/hooks/useSure';
 import {clock} from '@/lib/dates';
@@ -13,6 +14,8 @@ import {
   restartOs,
   restartWay,
   setupWifiText,
+  trialFailText,
+  trialWay,
   usbLeftState,
   usbLeftUntil,
   usbMode,
@@ -20,6 +23,7 @@ import {
   usbModeOffered,
   useHost,
   useHostOffers,
+  useHardwareOff,
   useHostTrial,
   useSetupWifiUntil,
   useUsbLeft,
@@ -28,6 +32,7 @@ import {tr} from '@/lib/i18n';
 import {useOsPlatform} from '@/lib/mowerOs';
 import {keptSetupWifi} from '@/lib/mowers';
 import {RPC} from '@/lib/openmower';
+import {stepHref} from '@/lib/setup';
 import {useUpdateStatus} from '@/lib/osUpdate';
 import Link from 'next/link';
 import {useEffect, useState} from 'react';
@@ -48,9 +53,12 @@ export function OsRestart({banner}: {banner?: boolean}) {
   const [started, setStarted] = useState(false);
   const {sure, confirm} = useSure();
 
+  const trialFailed = useHostTrial() && trialWay(host, update?.status.last) === 'failed';
+
   const off = osOff(host);
   const way = restartWay(host, methods, {live, state, emergency}, !!update && update.status.phase !== 'idle');
-  if (banner ? !off : !off && !way && !started && !error) return null;
+  // a failed first start says it in its own box (TrialConfirm)
+  if (trialFailed || (banner ? !off : !off && !way && !started && !error)) return null;
 
   const restart = () => {
     setBusy(true);
@@ -73,21 +81,42 @@ export function OsRestart({banner}: {banner?: boolean}) {
         </button>
       )}
       {way === 'idle' && !started && !error && (
-        <span className={shared.dim}>{tr('Only while the mower is idle without an emergency stop. It is back after a moment.')}</span>
+        <span className={shared.dim}>{tr('Only while the mower is idle without an emergency stop. MowBite OS is back after a moment.')}</span>
       )}
-      {started && !off && <span className={shared.dim}>{tr('MowBite OS is starting again.')}</span>}
+      {started && !off && <span className={shared.dim}>{tr('MowBite OS is restarting.')}</span>}
       {error && <span className={shared.warn}>{error}</span>}
     </div>
   );
 }
 
 // a newly written system on trial: confirming its start ends the trial, else the mower goes back to the installer's USB
-// mode by itself. on the dashboard and with the updates, only while the host says trial
+// mode by itself. on the dashboard and with the updates, only while the host says trial. The confirmation only while
+// MowBite OS runs; a failed install with its reason and the way back to the installer
 export function TrialConfirm({banner}: {banner?: boolean}) {
   const trial = useHostTrial();
+  const host = useHost();
+  const last = useUpdateStatus()?.status.last;
+  const platform = useOsPlatform();
+  const usbBelow = !banner && usbModeOffered(host, platform);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!trial) return null;
+  const way = trialWay(host, last);
+  if (way === 'failed')
+    return (
+      <div className={[styles.box, shared.error, banner ? styles.banner : ''].join(' ')} data-trial="failed">
+        <span role="alert">
+          {tr('MowBite OS did not start on this mower.')} {trialFailText(last!)}
+        </span>
+        <span>
+          {usbBelow
+            ? tr('Back to the installer: restart into USB mode with the button below, or unplug the battery and plug it back in.')
+            : tr(
+                'Back to the installer: Settings › Updates › Restart into USB mode, or unplug the battery and plug it back in. Then, on the PC, go back to the vendor system or install MowBite OS again.',
+              )}
+        </span>
+      </div>
+    );
   const confirm = () => {
     setBusy(true);
     setError(null);
@@ -96,15 +125,19 @@ export function TrialConfirm({banner}: {banner?: boolean}) {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={[styles.box, shared.warn, banner ? styles.banner : ''].join(' ')} data-trial="on">
+    <div className={[styles.box, shared.warn, banner ? styles.banner : ''].join(' ')} data-trial={way === 'confirm' ? 'on' : 'wait'}>
       <span>
         {tr(
-          "MowBite OS is new on this mower. Confirm that it starts fine, else the mower goes back to the installer's USB mode by itself after a few minutes.",
+          "MowBite OS is new on this mower. Confirm that it starts fine, otherwise the mower goes back to the installer's USB mode by itself after a few minutes.",
         )}
       </span>
-      <button className={[shared.control, shared.primary].join(' ')} disabled={busy} onClick={confirm}>
-        {busy ? tr('Checking…') : tr('Confirm the start')}
-      </button>
+      {way === 'confirm' ? (
+        <button className={[shared.control, shared.primary].join(' ')} disabled={busy} onClick={confirm}>
+          {busy ? tr('Checking…') : tr('Confirm the start')}
+        </button>
+      ) : (
+        <span className={shared.dim}>{tr('You can confirm the start once MowBite OS is running.')}</span>
+      )}
       {error && (
         <span className={shared.error} role="alert">
           {error}
@@ -124,10 +157,31 @@ export function SetupWifiOpen({banner}: {banner?: boolean}) {
       <span>{setupWifiText(until)}</span>
       {canSet && (
         <Link href="/settings#wifi" className={shared.control}>
-          {tr('Choose its WLAN')}
+          {tr('Choose Wi-Fi')}
         </Link>
       )}
     </div>
+  );
+}
+
+// the drivers still off after the installation, with the way to the setup's step that switches them on
+export function HardwareOff({banner}: {banner?: boolean}) {
+  if (!useHardwareOff()) return null;
+  return (
+    <div className={[styles.box, shared.warn, banner ? styles.banner : ''].join(' ')} data-hardware-off="">
+      <span>{tr("The hardware is still off: after the installation MowBite OS doesn't talk to the board yet.")}</span>
+      <HardwareStep />
+    </div>
+  );
+}
+// the setup's state read only while the hardware is off
+function HardwareStep() {
+  const step = useSetup()?.steps.find((s) => s.check === 'hardware');
+  if (!step) return null;
+  return (
+    <Link href={stepHref(step.id)} className={[shared.control, shared.primary].join(' ')}>
+      {tr('Turn it on in setup')}
+    </Link>
   );
 }
 
@@ -140,9 +194,9 @@ export function SetupWifiLost() {
   const button = gesture.button ? tr(BUTTONS[gesture.button] ?? gesture.button) : tr('its main button');
   return (
     <div className={[styles.box, shared.warn, styles.banner].join(' ')} data-setup-wifi-lost="">
-      <b>{tr('New WLAN or new router?')}</b>
+      <b>{tr('New Wi-Fi or new router?')}</b>
       <span>
-        {tr('Press {button} at the mower {presses} times within {seconds} s while it rests: it opens its setup WLAN for {minutes} minutes. Join it with the phone, its name and key are on the QR sheet, then choose the new WLAN under Settings › Mower › WLAN.', {
+        {tr("Press {button} on the mower {presses} times within {seconds} s while it's standing still: it opens its setup Wi-Fi for {minutes} minutes. Connect your phone to it, the name and key are on the QR sheet. Then choose the new Wi-Fi under Settings › Mower › Wi-Fi.", {
           button,
           presses: gesture.presses,
           seconds: gesture.within_s,
@@ -199,7 +253,7 @@ export function UsbMode({banner}: {banner?: boolean}) {
       {gone && (
         <>
           <span role="alert">
-            {tr('The mower restarted into USB mode at {time}. It can only be reached over USB from a PC now. Without a PC: take the battery off and put it back on.', {
+            {tr('The mower restarted into USB mode at {time}. It can only be reached over USB from a PC now. Without a PC: unplug the battery and plug it back in.', {
               time: clock(left!.at),
             })}
           </span>
@@ -224,14 +278,14 @@ export function UsbMode({banner}: {banner?: boolean}) {
             onYes={go}
             onNo={() => setOpen(false)}
           >
-            <p>{tr('The mower restarts into the USB mode of its loader, for the installer on a PC. It neither drives nor mows nor follows its schedule then.')}</p>
+            <p>{tr("The mower restarts into the USB mode of its loader, for the installer on a PC. It then doesn't drive, mow or follow a schedule.")}</p>
             <p>
-              <b>{tr('Afterwards the Tron can only be reached over USB from a PC. Without a PC: take the battery off and put it back on.')}</b>
+              <b>{tr('Afterwards the Tron can only be reached over USB from a PC. Without a PC: unplug the battery and plug it back in.')}</b>
             </p>
-            <p className={shared.dim}>{tr('Only while the mower idles without an emergency stop. An update that is waiting ends for it.')}</p>
+            <p className={shared.dim}>{tr('Only while the mower is idle without an emergency stop. A waiting update is canceled for it.')}</p>
             <label className={styles.tick}>
               <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} />
-              {tr('The PC with the installer is ready and the USB cable is at the mower.')}
+              {tr('The PC with the installer is ready and the USB cable is plugged into the mower.')}
             </label>
           </Ask>
         ) : (
@@ -248,7 +302,7 @@ export function UsbMode({banner}: {banner?: boolean}) {
             >
               {tr('Restart into USB mode')}
             </button>
-            <span className={shared.dim}>{tr('For the installer on a PC: back to the vendor system, or writing MowBite OS again.')}</span>
+            <span className={shared.dim}>{tr('For the installer on a PC: back to the vendor system, or install MowBite OS again.')}</span>
           </>
         ))}
       {error && (

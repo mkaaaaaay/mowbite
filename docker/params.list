@@ -25,3 +25,4 @@ mow_height_mm int 0 150
 journal_enabled bool
 obstacle_mode int 0 3
 obstacle_photos bool
+obstacle_photos_people bool

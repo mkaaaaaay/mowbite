@@ -33,7 +33,7 @@ export function CalibrationLink({styles}: {styles: Record<string, string>}) {
       <h2>{tr('Calibration')}</h2>
       <p className={styles.dim}>
         {way === 'os'
-          ? tr('The mower measures its sizes itself on a drive.')
+          ? tr('The mower measures its dimensions itself on a drive.')
           : !last
             ? tr('Never calibrated')
             : last.values.length === 1

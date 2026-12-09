@@ -185,7 +185,7 @@ export function mapFromGeoJson(
       if (Math.hypot(position.x, position.y) > FAR) far++;
       found++;
       const i = oneDock ? 0 : docks.findIndex((d) => d.id === (id ?? ''));
-      if (i < 0 && given === null) throw new GeoJsonError('A docking station in the file has no heading. Record it with the mower instead.');
+      if (i < 0 && given === null) throw new GeoJsonError('A dock in the file has no heading. Better record it with the mower.');
       const heading = given ?? docks[i].heading;
       const dock: DockingStation = {id: id ?? generateId(), position, heading};
       if (i < 0) {

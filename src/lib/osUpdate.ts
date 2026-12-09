@@ -68,13 +68,13 @@ export interface Auto {
 export type Channel = 'stable' | 'preview';
 // how the last look at the release index on the net ended, in words
 export const ORIGIN_TEXT = {
-  ok: 'Looked on the net for updates.',
-  unreachable: "Couldn't reach the release index on the net.",
-  bad_index: "The release index on the net isn't right.",
-  too_large: 'An update on the net is too large for the mower.',
+  ok: 'Checked online for updates.',
+  unreachable: "Couldn't reach the release list online.",
+  bad_index: "The release list online is faulty.",
+  too_large: 'An update online is too large for the mower.',
   no_space: 'Too little room on the mower to download an update.',
-  bad_bundle: "An update downloaded from the net didn't pass the check.",
-  failed: 'Looking on the net failed.',
+  bad_bundle: "An update downloaded from the internet didn't pass the check.",
+  failed: 'Checking online failed.',
 } as const;
 export type OriginResult = keyof typeof ORIGIN_TEXT;
 // the release index on the net: the versions taken and the last look at it (result and checked_at before the first)
@@ -173,8 +173,8 @@ export const setChannel = (channel: Channel) => call(RPC.updateSetChannel, {chan
 
 // the last look on the net in words, when it was (not while it looks or before the first) and whether it went wrong
 export function netLook(o: Origin): {text: string; at?: number; bad: boolean} {
-  if (o.downloading) return {text: tr('Looking on the net now…'), bad: false};
-  if (!o.result || o.checked_at === undefined) return {text: tr('Not looked on the net yet.'), bad: false};
+  if (o.downloading) return {text: tr('Checking online now…'), bad: false};
+  if (!o.result || o.checked_at === undefined) return {text: tr('Not checked online yet.'), bad: false};
   return {text: tr(ORIGIN_TEXT[o.result] ?? ORIGIN_TEXT.failed), at: o.checked_at, bad: o.result !== 'ok'};
 }
 
@@ -273,15 +273,15 @@ export const shortRevision = (revision: string) => revision.slice(0, 7);
 export function versionLabel(v: Version): string {
   if (v.version && v.date) return tr('{v} of {day}', {v: v.version, day: numericDay(v.date)});
   if (v.version) return v.version;
-  return v.date ? tr('Version of {day}', {day: numericDay(v.date)}) : shortRevision(v.revision);
+  return v.date ? tr('Version from {day}', {day: numericDay(v.date)}) : shortRevision(v.revision);
 }
 // the same in short, for a button: MowBite OS's day without the year
 export const versionName = (v: Version): string => v.version ?? (v.date ? shortDay(v.date) : shortRevision(v.revision));
 
 // a part and its version for a heading, "MowBite Planner 1.3.2" or "MowBite OS of 03/11/2026"
 export const partVersion = (name: string, v: Version): string =>
-  !v.version && v.date ? tr('{name} of {day}', {name, day: numericDay(v.date)}) : `${name} ${versionName(v)}`;
+  !v.version && v.date ? tr('{name} from {day}', {name, day: numericDay(v.date)}) : `${name} ${versionName(v)}`;
 
 // a version within a sentence: its number, MowBite OS's as "the version of 03/11/2026"
 export const versionInText = (v: Version): string =>
-  !v.version && v.date ? tr('the version of {day}', {day: numericDay(v.date)}) : versionName(v);
+  !v.version && v.date ? tr('the version from {day}', {day: numericDay(v.date)}) : versionName(v);

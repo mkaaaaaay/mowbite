@@ -42,7 +42,7 @@ export default function PlannerWaiting() {
   } else if (progress && progress.running) {
     part = Math.min(1, progress.done / progress.of);
     const stage = progress.stage ? STAGES[progress.stage] : undefined;
-    text = [tr('The planner plans'), stage && tr(stage), `${Math.round(part * 100)} %`].filter(Boolean).join(' · ');
+    text = [tr('The planner is calculating'), stage && tr(stage), `${Math.round(part * 100)} %`].filter(Boolean).join(' · ');
     const left = progress.estimate_s !== null ? Math.round(progress.estimate_s - progress.elapsed_s) : null;
     time = left !== null && left > 0 ? tr('{t} left', {t: duration(left)}) : duration(Math.round(progress.elapsed_s));
   } else {

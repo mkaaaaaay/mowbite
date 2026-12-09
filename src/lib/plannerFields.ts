@@ -6,7 +6,7 @@ import {RECORDED_LOOP} from './recordedLoop';
 // sections of the planner menu, the same for all areas and for one area.
 
 // the name of the first outline pass's distance, the planner's and OpenMower's alike
-export const FIRST_PASS = 'First pass from the line';
+export const FIRST_PASS = 'Distance of the first pass from the line';
 
 export type Group = 'pattern' | 'angle' | 'edge' | 'obstacles' | 'turns' | 'route' | 'fine';
 
@@ -35,7 +35,7 @@ export const helpOf = (f: Field | undefined, om: boolean): string => (om ? f?.he
 export const noOwnStrategy = (om: boolean) =>
   om
     ? {label: 'OpenMower', text: "From the outline's first point, for a recorded area the way you set off."}
-    : {label: "Planner's default", text: 'No way of its own: the planner picks the direction the way it does by default.'};
+    : {label: "Planner's default", text: 'No setting of its own: the planner picks the direction its usual way.'};
 
 export const GROUPS: {key: Group; label: string}[] = [
   {key: 'pattern', label: 'Pattern'},
@@ -50,7 +50,7 @@ export const GROUPS: {key: Group; label: string}[] = [
 export const FIELDS: Record<string, Field> = {
   lane_spacing_mode: {
     label: 'Lane spacing',
-    help: "Fixed: OpenMower's lane spacing (tool_width), or the overlap set here. Picked by the planner: the widest spacing between the two below that leaves nothing unmowed, fewer lanes and turns.",
+    help: "Fixed: OpenMower's lane spacing (tool_width), or the overlap set here. Picked by the planner: the widest spacing between the two below that leaves nothing unmowed, which means fewer lanes and turns.",
     helpOs: 'Fixed: the blade width less the overlap. Picked by the planner: the widest spacing between the two below that leaves nothing unmowed, fewer lanes and turns.',
     group: 'pattern',
     choices: {fixed: 'Fixed', auto: 'Picked by the planner'},
@@ -58,7 +58,7 @@ export const FIELDS: Record<string, Field> = {
   },
   lane_spacing_min: {
     label: 'Spacing from',
-    help: 'With the lane spacing picked by the planner: the narrowest spacing it tries. Empty: half the blade.',
+    help: 'With the lane spacing picked by the planner: the narrowest spacing it tries. Empty: half the blade width.',
     group: 'pattern',
     unit: 'm',
     step: 0.01,
@@ -66,7 +66,7 @@ export const FIELDS: Record<string, Field> = {
   },
   lane_spacing_max: {
     label: 'Spacing up to',
-    help: 'With the lane spacing picked by the planner: the widest spacing it tries, it starts there. Empty: 85 % of the blade.',
+    help: 'With the lane spacing picked by the planner: the widest spacing it tries, it starts there. Empty: 85 % of the blade width.',
     group: 'pattern',
     unit: 'm',
     step: 0.01,
@@ -135,29 +135,29 @@ export const FIELDS: Record<string, Field> = {
   },
   angle_increment: {
     label: 'Turn further by',
-    help: "After finished mowing runs the lanes turn this much further, so the wheels don't wear tracks into the lawn. Within an area's direction range they swing back and forth, without one they go round all 180°. 0: off.",
+    help: "After finished mows the lanes turn this much further, so the wheels don't wear tracks into the lawn. Within an area's direction range they swing back and forth, without one they go through the full 180°. 0: off.",
     group: 'angle',
     unit: 'deg',
     step: 1,
   },
   angle_increment_every: {
-    label: 'After every nth mowing run',
-    help: 'How many finished mowing runs it takes for the next turn.',
+    label: 'After every nth mow',
+    help: 'How many finished mows it takes until the next turn.',
     group: 'angle',
     step: 1,
   },
-  angle_min: {label: 'Direction from', help: 'The direction of the lanes stays between these two, set both or neither.', group: 'angle', unit: 'deg', step: 1, advanced: true},
-  angle_max: {label: 'Direction to', help: 'The direction of the lanes stays between these two, set both or neither.', group: 'angle', unit: 'deg', step: 1, advanced: true},
+  angle_min: {label: 'Direction from', help: 'The direction of the lanes stays between these two. Set both or neither.', group: 'angle', unit: 'deg', step: 1, advanced: true},
+  angle_max: {label: 'Direction to', help: 'The direction of the lanes stays between these two. Set both or neither.', group: 'angle', unit: 'deg', step: 1, advanced: true},
   perimeter_passes: {
     label: 'Outline passes',
-    help: "For all areas, an area's own outline passes still count. Automatic: as many as the lanes' turns leave unmowed along the edge. Empty: OpenMower's (outline_count).",
-    helpOs: "For all areas, an area's own outline passes still count. Automatic: as many as the lanes' turns leave unmowed along the edge. Empty: the planner's default.",
+    help: "For all areas, an area's own outline passes take precedence. Automatic: as many as the lanes' turns leave unmowed along the edge. Empty: OpenMower's value (outline_count).",
+    helpOs: "For all areas, an area's own outline passes take precedence. Automatic: as many as the lanes' turns leave unmowed along the edge. Empty: the planner's default.",
     group: 'edge',
     step: 1,
   },
   lane_overlap_passes: {
     label: 'Overlapping passes',
-    help: "How many outline passes the lanes reach into. Empty: OpenMower's (outline_overlap_count).",
+    help: "How many outline passes the lanes reach into. Empty: OpenMower's value (outline_overlap_count).",
     helpOs: "How many outline passes the lanes reach into. Empty: the planner's default.",
     group: 'edge',
     step: 1,
@@ -171,15 +171,15 @@ export const FIELDS: Record<string, Field> = {
   },
   obstacle_passes: {
     label: 'Passes around obstacles',
-    help: "How many passes go round each obstacle, independent of the outline passes. Automatic: as many as along the outline. 0: none, the lanes go round them.",
+    help: "How many passes go around each obstacle, independent of the outline passes. Automatic: as many as along the outline. 0: none, the lanes go around them.",
     group: 'edge',
     step: 1,
     area: true,
   },
   perimeter_offset: {
     label: FIRST_PASS,
-    help: "How far the middle of the mower stays inside the lines of the map on the first outline pass. 0: the middle on the line, negative out beyond it. Empty: OpenMower's value for all areas (outline_offset). With the mower sizes the first pass also keeps the safety distance to the edge, the larger of the two counts.",
-    helpOs: 'How far the middle of the mower stays inside the lines of the map on the first outline pass. 0: the middle on the line, negative out beyond it. Empty: the edge of the blade on the line (half the blade width in). With the mower sizes the first pass also keeps the safety distance to the edge, the larger of the two counts.',
+    help: "How far the middle of the mower stays inside the lines of the map on the first outline pass. 0: the middle on the line, negative out beyond it. Empty: OpenMower's value for all areas (outline_offset). With the mower dimensions the first pass also keeps the safety distance to the edge, the larger of the two applies.",
+    helpOs: 'How far the middle of the mower stays inside the lines of the map on the first outline pass. 0: the middle on the line, negative out beyond it. Empty: the edge of the blade on the line (half the blade width in). With the mower dimensions the first pass also keeps the safety distance to the edge, the larger of the two applies.',
     group: 'edge',
     unit: 'm',
     step: 0.05,
@@ -187,14 +187,14 @@ export const FIELDS: Record<string, Field> = {
   },
   skip_lanes: {
     label: 'Lanes inside the area',
-    help: 'Left out: only the outline passes and the passes round obstacles, no lanes inside the area.',
+    help: 'Left out: only the outline passes and the passes around obstacles, no lanes inside the area.',
     group: 'pattern',
     ways: ['Mowed', 'Left out'],
     advanced: true,
   },
   recorded_loop: {
     label: 'Recorded outline pass',
-    help: 'The outermost outline pass follows the very line you recorded the area on, the same way round as when recording. The other outline passes and the ones round obstacles stay as set.',
+    help: 'The outermost outline pass follows the very line you recorded the area on, in the same direction as when recording. The other outline passes and the ones around obstacles stay as set.',
     group: 'edge',
     advanced: true,
   },
@@ -208,7 +208,7 @@ export const FIELDS: Record<string, Field> = {
   },
   // sent by mower_logic with every plan, here for their names
   skip_outline_loops: {label: 'No outline passes', help: '', group: 'edge'},
-  skip_obstacle_loops: {label: 'No passes round obstacles', help: '', group: 'obstacles'},
+  skip_obstacle_loops: {label: 'No passes around obstacles', help: '', group: 'obstacles'},
   // in the planner menu, here for their names
   edges: {
     label: 'Lines of the map',
@@ -224,10 +224,10 @@ export const FIELDS: Record<string, Field> = {
     area: true,
   },
   perimeter_direction: {
-    label: 'Way round',
-    help: "Which way the outline passes go round. Automatic: the way the mower already faces. Random: either way, chosen again after every finished mow (only with a planner that supports it). With the mower's outline set, such a planner drives the outermost pass the way the edge was recorded in both cases.",
+    label: 'Direction of the passes',
+    help: "Which way the outline passes go around. Automatic: the way the mower already faces. Random: either way, chosen again after every finished mow (only with a planner that supports it). With the recorded outline pass on, such a planner drives the outermost pass in the recording direction in both cases.",
     group: 'edge',
-    choices: {auto: 'Automatic', ccw: 'Counter-clockwise', cw: 'Clockwise', random: 'Random'},
+    choices: {auto: 'Automatic', ccw: 'Counterclockwise', cw: 'Clockwise', random: 'Random'},
   },
   turn_radius: {
     label: 'Turn radius',
@@ -239,26 +239,26 @@ export const FIELDS: Record<string, Field> = {
   },
   turn_radius_auto: {
     label: 'Turn radius automatic',
-    help: 'The planner picks the radius of each turn itself, up to twice the turn radius where there is room. The turn radius is the least it takes. Only where no turn fits otherwise it drives a tighter half circle as wide as the lanes are apart, in place of turning on the spot.',
+    help: 'The planner picks the radius of each turn itself: at least the turn radius, up to twice that where there is room. Only where no other turn fits does it drive a tighter half circle as wide as the lane spacing, instead of turning on the spot.',
     group: 'turns',
     area: true,
   },
   lane_order: {
     label: 'Lane order',
-    help: 'Neighbour after neighbour needs tight turns. Skipping lanes leaves room for a wide turn every time, the lanes in between follow on the way back.',
+    help: 'Neighbor after neighbor needs tight turns. Skipping lanes leaves room for a wide turn every time, the lanes in between follow on the way back.',
     group: 'turns',
-    choices: {snake: 'Neighbour after neighbour', skip: 'Skip lanes'},
+    choices: {snake: 'Neighbor after neighbor', skip: 'Skip lanes'},
   },
   turn_types: {
     label: 'Turns allowed',
-    help: 'The kinds of turns the planner may use, the first ones it likes best. Turning on the spot leaves out the bulb turn.',
+    help: 'The kinds of turns the planner may use, the first ones preferred. With "Turning" set to "On the spot", the bulb turn is left out.',
     group: 'turns',
     choices: {u_turn: 'U-turn', bulb: 'Bulb turn', detour: 'Detour along the edge', pivot: 'Turn on the spot'},
     advanced: true,
   },
   turn_on_spot: {
     label: 'Turning',
-    help: 'Where a plain curve doesn’t fit, the mower drives a loop, gentle on the lawn, or turns on the spot, about 14 % quicker but harder on the lawn.',
+    help: 'Where a plain curve doesn’t fit, the mower drives a loop (gentle on the lawn) or turns on the spot (about 14 % quicker but harder on the lawn).',
     group: 'turns',
     ways: ['In a loop', 'On the spot'],
     area: true,
@@ -271,13 +271,13 @@ export const FIELDS: Record<string, Field> = {
   },
   split_zones: {
     label: 'Parts with their own direction',
-    help: 'A part of the lawn better mowed another way gets lanes of its own direction, only where the whole plan then needs fewer lanes. Not with crosshatch, rings or clean stripes.',
+    help: 'A part of the lawn that is better mowed another way gets lanes in its own direction, only where the whole plan then needs fewer lanes. Not with crosshatch, rings or clean stripes.',
     group: 'pattern',
     area: true,
   },
   mop_up: {
-    label: 'Fill the gaps of the plan',
-    help: 'At the end one more round over the biggest pieces the plan leaves unmowed, a short pass over each. Only with the mower sizes.',
+    label: 'Fill gaps in the plan',
+    help: 'At the end one more pass over the biggest pieces the plan leaves unmowed, with a short lane over each. Only with the mower dimensions.',
     group: 'pattern',
     area: true,
   },
@@ -290,7 +290,7 @@ export const FIELDS: Record<string, Field> = {
   },
   edge_margin: {
     label: 'Safety distance to the edge',
-    help: "How far the mower's body keeps off the real edge, everywhere.",
+    help: "How far the mower's body stays from the real edge, everywhere.",
     group: 'edge',
     unit: 'm',
     step: 0.01,
@@ -298,7 +298,7 @@ export const FIELDS: Record<string, Field> = {
   },
   obstacle_margin: {
     label: 'Safety distance to obstacles',
-    help: "How far the mower's body keeps off obstacles, areas not mowed and inactive ones. An obstacle's own distance wins.",
+    help: "How far the mower's body stays from obstacles, areas not mowed and inactive areas. An obstacle's own distance takes precedence.",
     group: 'obstacles',
     unit: 'm',
     step: 0.01,
@@ -317,7 +317,7 @@ export const FIELDS: Record<string, Field> = {
   },
   spin_margin: {
     label: 'Extra distance when turning',
-    help: 'When turning on the spot and all along the turns between the lanes, the body keeps this much more distance: it often wanders a little there.',
+    help: 'When turning on the spot and all along the turns between the lanes, the body keeps this much more distance: the mower often drifts a little there.',
     group: 'turns',
     unit: 'm',
     step: 0.01,
@@ -347,7 +347,7 @@ export const FIELDS: Record<string, Field> = {
   },
   nested_areas: {
     label: 'Areas inside areas',
-    help: 'A mowing area lying in another (90 % of it at least) is left out of the bigger one and mowed round, it gets a plan of its own with its own settings (another angle, not mowed). Off: the bigger one mows across it.',
+    help: 'A mowing area lying inside another (at least 90 % of it) is cut out of the bigger one and mowed around. It gets its own plan with its own settings (such as a different angle or no mowing). Off: the bigger one mows over it.',
     group: 'obstacles',
   },
   transit_edge_distance: {
@@ -358,7 +358,7 @@ export const FIELDS: Record<string, Field> = {
     step: 0.1,
   },
   transit_edge_cost: {
-    label: 'How much more it may cost',
+    label: 'How much detour it is worth',
     help: 'Every meter closer to an edge counts this many meters more.',
     group: 'route',
     step: 0.5,
@@ -366,7 +366,7 @@ export const FIELDS: Record<string, Field> = {
   },
   planner: {
     label: 'Planner',
-    help: "Which planner works out the plans of all areas: the MowBite Planner with the settings here, or OpenMower's own slic3r planner like without MowBite, with OpenMower's outline passes, lane spacing and mow angles and no collision check. It counts from the next plan.",
+    help: "Which planner works out the plans of all areas: the MowBite Planner with the settings here, or OpenMower's own slic3r planner as without MowBite, with OpenMower's outline passes, lane spacing and mow angles and no collision check. It applies from the next plan.",
     group: 'fine',
     choices: {mowbite: 'MowBite', slic3r: 'slic3r (OpenMower)'},
   },
@@ -402,10 +402,10 @@ export const HIDDEN = ['drive'];
 export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDEN.includes(key) || !!s?.ignored;
 // the planner's reasons for going without backing out, by how they begin
 const BACK_OUT_WHY: [string, string][] = [
-  ["OpenMower's FTC drives forwards only", 'OpenMower on this mower drives forwards only along a plan.'],
+  ["OpenMower's FTC drives forwards only", 'OpenMower on this mower drives a plan forward only.'],
   ['planner slic3r', 'Not with the planner "slic3r (OpenMower)".'],
-  ['no body set', 'The mower sizes are missing. Enter them under "Mower sizes".'],
-  ['MowBite OS: drives forwards only', 'MowBite OS drives forwards only for now.'],
+  ['no body set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
+  ['MowBite OS: drives forwards only', 'MowBite OS drives forward only for now.'],
 ];
 export const backOutNote = (reason: string) =>
   tr('Backing out not possible: {reason}', {reason: tr(BACK_OUT_WHY.find(([starts]) => reason.startsWith(starts))?.[1] ?? reason)});
@@ -509,7 +509,7 @@ export function roundsOf(text: string, setting: {max?: number} | undefined): {n?
   const v = Math.round(typed);
   const max = setting?.max;
   if (v < 0 || (max !== undefined && v > max))
-    return {error: max !== undefined ? tr('Only 0 to {max} rounds, it stays as it was.', {max}) : tr('At least 0 rounds, it stays as it was.')};
+    return {error: max !== undefined ? tr('Only 0 to {max} passes, it stays as it was.', {max}) : tr('At least 0 passes, it stays as it was.')};
   return {n: v};
 }
 

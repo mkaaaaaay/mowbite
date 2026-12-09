@@ -4,7 +4,7 @@ import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import {clock, dayKey, dayLabel, duration, parseDay} from '@/lib/dates';
 import {ParamFix} from '@/components/MowerParamSettings';
-import {describe, eventSource, explain, groupRuns, isReasonCode, noteworthy, rawLine, OUTCOMES, withState, type Entry, type MowerEvent, type Run} from '@/lib/events';
+import {describe, eventSource, explain, groupRuns, isReasonCode, listed, rawLine, OUTCOMES, withState, type Entry, type MowerEvent, type Run} from '@/lib/events';
 import {useDragScroll} from '@/hooks/useDragScroll';
 import {eventsOfDay, historyDays, localDays, onEventsDeleted, type DayEvents} from '@/lib/history';
 import {useMowbiteOs, useOpenMower} from '@/lib/mowerOs';
@@ -12,17 +12,22 @@ import {useMowerStateValue} from '@/hooks/useMowerState';
 import {RosLogAround} from '@/components/RosLog';
 import {Blackbox, IncidentOf} from '@/components/Incidents';
 import {GpsAround} from '@/components/GpsLog';
-import {DiagnosisDownload} from '@/components/Diagnosis';
+import {SupportButton} from '@/components/SupportPackage';
 import MowingStats from '@/components/MowingStats';
 import StopBook from '@/components/StopBook';
 import Link from 'next/link';
 import {useSearchParams} from 'next/navigation';
-import {Suspense, useEffect, useRef, useState} from 'react';
+import {Suspense, useEffect, useRef, useState, type CSSProperties} from 'react';
 import styles from './page.module.css';
 import {fmt, tr, useLang} from '@/lib/i18n';
 import {PARAM, PATHS} from '@/lib/openmower';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cachedScheduleLog, loadScheduleLog, startedBy, type LogEntry} from '@/lib/schedule';
+import {useObstacles, type ObstacleHead} from '@/hooks/useObstacles';
+import {useRpcImage} from '@/hooks/useRpcImage';
+import {obstacleLine, obstacleName, obstaclePhoto, type Obstacle, type ObstacleImage} from '@/lib/obstacles';
+import {ObstacleDetails} from '@/components/ObstacleCard';
+import {ObstacleBadge} from '@/components/ObstacleGlyph';
 
 
 // newest first like the runs, the state each one came in is worked out in time order first. progress: only what
@@ -51,7 +56,7 @@ function problemFacts(run: Run, e: MowerEvent, next?: Run): string[] {
   const first = run.events[0];
   if (e.x !== undefined && first.x !== undefined && e.y !== undefined && first.y !== undefined) {
     const d = Math.hypot(e.x - first.x, e.y - first.y);
-    facts.push(d < 0.1 ? tr("Hadn't moved ({cm} cm)", {cm: Math.round(d * 100)}) : tr('{m} m from where the run started', {m: fmt(d, 1)}));
+    facts.push(d < 0.1 ? tr("Hadn't moved ({cm} cm)", {cm: Math.round(d * 100)}) : tr('{m} m from where the mow started', {m: fmt(d, 1)}));
   }
   const gps = run.events.filter((g) => g.type === 'GPS' && g.t <= e.t).pop();
   facts.push(gps ? (gps.available ? tr('GPS fix') : tr('no GPS fix')) : tr('GPS still off'));
@@ -159,7 +164,7 @@ function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; even
 function Problems({run, next, day}: {run: Run; next?: Run; day: DayEvents}) {
   const os = useMowbiteOs();
   const list = withState(run.events)
-    .filter(({event, state}) => noteworthy(event, state, os))
+    .filter(({event, state}) => listed(event, state, os))
     .reverse();
   if (!list.length) return null;
   return (
@@ -231,11 +236,92 @@ function RunCard({
       <div className={styles.runActions}>
         {!progress && <button onClick={() => setOpen(!open)}>{open ? tr('Hide details') : tr('Details')}</button>}
         {run.jobId && <Link href={`/map?job=${run.jobId}`}>{tr('Show track')}</Link>}
-        <DiagnosisDownload run={run} />
+        <SupportButton run={run} label={tr('Support package')} />
       </div>
 
       {open && !progress && <Timeline events={run.events} />}
     </article>
+  );
+}
+
+// the part of a photo round its box, about 1.7 times as large, 4:3 like the thumbnail and kept inside the photo
+function thumbCrop({width, height, box}: ObstacleImage): CSSProperties {
+  const w = Math.min(width, (height * 4) / 3, Math.max(box.w, (box.h * 4) / 3) * 1.7);
+  const h = (w * 3) / 4;
+  const x = Math.min(Math.max(box.x + box.w / 2 - w / 2, 0), width - w);
+  const y = Math.min(Math.max(box.y + box.h / 2 - h / 2, 0), height - h);
+  return {width: `${(width / w) * 100}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%`};
+}
+
+// one entry of the day: its photo once the row comes near the screen (a photo is about 100 KB in pieces), else its sign;
+// a tap opens its card below
+function ObstacleRow({obstacle: o, open, onToggle}: {obstacle: Obstacle; open: boolean; onToggle: () => void}) {
+  const thumb = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!o.image || near || !thumb.current) return;
+    const seen = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), {rootMargin: '200px'});
+    seen.observe(thumb.current);
+    return () => seen.disconnect();
+  }, [o.image, near]);
+  const photo = useRpcImage(near ? o.image : null, obstaclePhoto);
+  return (
+    <li className={styles.obstacleRow} data-obstacle-row={o.id}>
+      <button className={styles.obstacleSum} onClick={onToggle} aria-expanded={open}>
+        <span ref={thumb} className={styles.thumb}>
+          {photo.url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a data url held in memory, nothing to optimise
+            <img src={photo.url} alt="" style={thumbCrop(o.image!)} />
+          ) : (
+            (!o.image || photo.failed) && <ObstacleBadge kind={o.kind} />
+          )}
+        </span>
+        <span className={styles.obstacleWhat}>
+          <strong>{obstacleName(o)}</strong>
+          <span>{obstacleLine(o, clock)}</span>
+        </span>
+        <span className={[styles.problemChevron, open ? styles.problemOpen : ''].join(' ')} aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {open && <ObstacleDetails obstacle={o} onDeleted={onToggle} beside />}
+    </li>
+  );
+}
+
+// what the camera saw on the day shown
+function ObstacleDay({list, head, day}: {list: Obstacle[]; head: ObstacleHead; day: Date}) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (!list.length) {
+    // older than the mower keeps them: nothing of that day can be left
+    const old = day.getTime() + (head.limit.days + 1) * 86400e3 < new Date().getTime();
+    const [title, text] =
+      head.mode === 'off'
+        ? [tr('Nothing seen'), tr('Obstacle detection is off. Turn it on in Settings › Mower › Obstacles.')]
+        : old
+          ? [tr('Nothing left'), tr('The mower keeps sightings for {days} days after they were last seen. Older ones are deleted.', {days: head.limit.days})]
+          : [tr('Nothing seen'), tr('The camera recognized nothing on this day.')];
+    return (
+      <div className={styles.obstacles}>
+        <strong>{title}</strong>
+        <span className={styles.dim}>{text}</span>
+      </div>
+    );
+  }
+  return (
+    <div className={styles.obstacles}>
+      <strong>{list.length === 1 ? tr('1 sighting') : tr('{n} sightings', {n: list.length})}</strong>
+      <span className={styles.dim}>{tr('What the camera recognized on this day, newest first. Tap one to see its photo or delete it.')}</span>
+      <ul className={styles.obstacleList}>
+        {list.map((o) => (
+          <ObstacleRow key={o.id} obstacle={o} open={open === o.id} onToggle={() => setOpen(open === o.id ? null : o.id)} />
+        ))}
+      </ul>
+      <span className={styles.dim}>
+        {!head.photos && `${tr('Photos are off, new sightings come without one. Turn them on in Settings › Mower › Obstacles.')} `}
+        {tr('The mower keeps each sighting for {days} days after it was last seen, at most {entries}.', {days: head.limit.days, entries: head.limit.entries})}
+      </span>
+    </div>
   );
 }
 
@@ -273,8 +359,8 @@ function Activity() {
     const data = d ? cachedEvents.get(d) : undefined;
     return d && data ? {day: d, data} : null;
   });
-  // all, only the problems, or only what happened (areas started and done) without them
-  const [filter, setFilter] = useState<'all' | 'problems' | 'progress'>('all');
+  // all, only the problems, only what happened (areas started and done) without them, or what the camera saw
+  const [picked, setPicked] = useState<'all' | 'problems' | 'progress' | 'obstacles'>('all');
   const [failed, setFailed] = useState(false);
   const daysRef = useDragScroll<HTMLDivElement>();
 
@@ -293,7 +379,9 @@ function Activity() {
 
   // the linked day once the days are known (its file is found by them)
   const shown = day ?? (linkedDay && days?.includes(linkedDay) ? linkedDay : days?.[0]) ?? null;
-  const isToday = !!shown && dayKey(parseDay(shown)) === dayKey(new Date());
+  const shownDay = shown ? parseDay(shown) : null;
+  const shownKey = shownDay && dayKey(shownDay);
+  const isToday = shownKey === dayKey(new Date());
   const loaded = kept && kept.day === shown ? kept.data : null;
   const events = loaded?.events ?? null;
   // MowBite OS doesn't dock yet, a run ends idle on the lawn
@@ -332,7 +420,7 @@ function Activity() {
 
   // outside of runs only start/shutdown and real problems are interesting, not gps toggling in the dock
   const entries: Entry[] = (events ? groupRuns(events, isToday, undefined, os).reverse() : []).filter(
-    (e) => e.kind === 'run' || ['BOOTED', 'SHUTDOWN'].includes(e.event.type) || noteworthy(e.event, undefined, os),
+    (e) => e.kind === 'run' || ['BOOTED', 'SHUTDOWN'].includes(e.event.type) || listed(e.event, undefined, os),
   );
   // with which file and line an entry came from, the day's early or late hours sit in the neighbouring file
   const dayEvents: DayEvents = loaded ?? {events: [], where: new Map()};
@@ -340,6 +428,10 @@ function Activity() {
   const mowed = runs.reduce((s, r) => s + r.bladeSeconds, 0);
   // with the problems outside of runs (an emergency stop in the dock)
   const problems = runs.reduce((s, r) => s + r.problems, 0) + entries.filter((e) => e.kind === 'event' && describe(e.event, undefined, os).severity !== 'info').length;
+  // the camera's sightings by when they were last seen, on a mower that has one
+  const seen = useObstacles();
+  const filter = picked === 'obstacles' && !seen.on ? 'all' : picked;
+  const sightings = shownKey ? seen.obstacles?.filter((o) => dayKey(new Date(o.last_t * 1000)) === shownKey) : undefined;
   const visible = entries.filter((e) =>
     filter === 'all'
       ? true
@@ -399,7 +491,7 @@ function Activity() {
             </div>
             <div>
               <strong>{runs.length}</strong>
-              <span>{runs.length === 1 ? tr('run') : tr('runs')}</span>
+              <span>{runs.length === 1 ? tr('mow') : tr('mows')}</span>
             </div>
             <div className={problems ? styles.bad : undefined}>
               <strong>{problems}</strong>
@@ -411,10 +503,12 @@ function Activity() {
                   ['all', 'All'],
                   ['problems', 'Problems'],
                   ['progress', 'Timeline'],
+                  ...(seen.on ? ([['obstacles', 'Obstacles']] as const) : []),
                 ] as const
               ).map(([key, label]) => (
-                <button key={key} className={filter === key ? styles.on : undefined} onClick={() => setFilter(key)}>
+                <button key={key} className={filter === key ? styles.on : undefined} onClick={() => setPicked(key)}>
                   {tr(label)}
+                  {key === 'obstacles' && !!sightings?.length && <span className={styles.count}>{sightings.length}</span>}
                 </button>
               ))}
             </div>
@@ -422,34 +516,43 @@ function Activity() {
         )}
 
         {shown && !events && !failed && <p className={styles.dim}>{tr('loading…')}</p>}
-        {events && visible.length === 0 && (
-          <p className={styles.dim}>{filter === 'problems' ? tr('No problems on this day.') : tr('Nothing here.')}</p>
-        )}
-
-        <div className={styles.list}>
-          {blocks.map((b) =>
-            b.kind === 'run' ? (
-              <RunCard
-                key={b.run.events[0].id}
-                run={b.run}
-                next={runs[runs.indexOf(b.run) - 1]}
-                day={dayEvents}
-                progress={filter === 'progress'}
-                linked={shown === linkedDay && b.run.events[0].id === linkedRun}
-                by={startedBy(b.run.start, scheduleLog)}
-              />
-            ) : (
-              <div key={b.events[0].id} className={styles.looseGroup}>
-                {b.events.map((ev) => (
-                  <div key={ev.id} className={[styles.loose, styles[describe(ev, undefined, os).severity]].join(' ')}>
-                    <span className={styles.time}>{clock(ev.t)}</span>
-                    {describe(ev).text}
+        {filter === 'obstacles' ? (
+          sightings && seen.head && shownDay ? (
+            <ObstacleDay key={shown} list={sightings} head={seen.head} day={shownDay} />
+          ) : (
+            <p className={styles.dim}>{tr('loading…')}</p>
+          )
+        ) : (
+          <>
+            {events && visible.length === 0 && (
+              <p className={styles.dim}>{filter === 'problems' ? tr('No problems on this day.') : tr('Nothing here.')}</p>
+            )}
+            <div className={styles.list}>
+              {blocks.map((b) =>
+                b.kind === 'run' ? (
+                  <RunCard
+                    key={b.run.events[0].id}
+                    run={b.run}
+                    next={runs[runs.indexOf(b.run) - 1]}
+                    day={dayEvents}
+                    progress={filter === 'progress'}
+                    linked={shown === linkedDay && b.run.events[0].id === linkedRun}
+                    by={startedBy(b.run.start, scheduleLog)}
+                  />
+                ) : (
+                  <div key={b.events[0].id} className={styles.looseGroup}>
+                    {b.events.map((ev) => (
+                      <div key={ev.id} className={[styles.loose, styles[describe(ev, undefined, os).severity]].join(' ')}>
+                        <span className={styles.time}>{clock(ev.t)}</span>
+                        {describe(ev).text}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            ),
-          )}
-        </div>
+                ),
+              )}
+            </div>
+          </>
+        )}
 
         <StopBook />
         <Blackbox />

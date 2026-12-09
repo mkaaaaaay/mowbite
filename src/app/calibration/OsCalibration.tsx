@@ -4,6 +4,7 @@ import {CalibrationStop} from '@/components/CalibrationStop';
 import {TitleMark} from '@/components/Logo';
 import MapView from '@/components/MapView';
 import {geometryError} from '@/components/MowerBodySettings';
+import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {CheckIcon, CloseIcon, GuideIcon, HomeIcon, PlayIcon, UndoIcon} from '@/components/icons';
 import {useJustReset} from '@/hooks/useEmergencyReset';
@@ -17,10 +18,14 @@ import {dayClock} from '@/lib/dates';
 import {describe, reasonSentence} from '@/lib/events';
 import {fmt, tr} from '@/lib/i18n';
 import {loadGeometry, type Geometry} from '@/lib/mowerBody';
+import {useOsApi} from '@/lib/mowerOs';
+import {CALIBRATED} from '@/lib/openmower';
 import {
   backSettings,
   CHECK_EVERY_MS,
   CHECK_FRESH_MS,
+  evaluated,
+  fixedKeys,
   notTaken,
   offers,
   offersApply,
@@ -30,12 +35,14 @@ import {
   osCalibResult,
   osCalibStart,
   preselected,
+  saveFixed,
   setBack,
   setSizes,
   startRefused,
   stationAgain,
   stripCorners,
   takeSettings,
+  withFixed,
   type CalibProblem,
   type CalibSpace,
   type Offered,
@@ -100,7 +107,7 @@ function Confirm({space, canStart, onGo, onClose}: {space: CalibSpace | null; ca
               {tr('The strip is clear')}
               <small>
                 {space && `${meters(space.length)} × ${meters(space.width)} m: `}
-                {tr('no people, no animals, nothing lying there. The mower only knows what is on the map.')}
+                {tr('no people, no animals, nothing lying around. The mower only knows what is on the map.')}
               </small>
             </div>
           </label>
@@ -108,12 +115,12 @@ function Confirm({space, canStart, onGo, onClose}: {space: CalibSpace | null; ca
             <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} />
             <div>
               {tr('You stay with it')}
-              <small>{tr('next to the mower until it stands, a hand at its STOP button')}</small>
+              <small>{tr('next to the mower until it stands still, a hand on its STOP button')}</small>
             </div>
           </label>
         </div>
         <p className={styles.warn}>
-          {tr('Closing the app or losing the connection does not stop the mower. Stop in the app only works while it is connected: when in doubt, press STOP at the mower.')}
+          {tr('Closing the app or losing the connection does not stop the mower. Stop in the app only works while it is connected: when in doubt, press STOP on the mower.')}
         </p>
         <div className={styles.buttons}>
           <button onClick={onClose}>{tr('Cancel')}</button>
@@ -123,6 +130,7 @@ function Confirm({space, canStart, onGo, onClose}: {space: CalibSpace | null; ca
           </button>
         </div>
       </section>
+      <RemoteStop />
     </div>,
     document.body,
   );
@@ -157,9 +165,9 @@ function Values({
   const range = (o: Offered) => ({min: showValue(o.value.name, o.min ?? NaN), max: showValue(o.value.name, o.max ?? NaN)});
   return (
     <>
-      {old && <p className={styles.warn}>{tr('The sizes were changed after this drive. Its values no longer fit: drive again.')}</p>}
+      {old && <p className={styles.warn}>{tr('The dimensions were changed after this drive, so its values no longer fit. Drive again.')}</p>}
       {offered.map((o) => (
-        <ValueCard key={o.value.name} v={o.value}>
+        <ValueCard key={o.value.name} v={o.value} result={result}>
           {o.offer === 'take' ? (
             <label className={styles.take}>
               <input
@@ -197,10 +205,10 @@ function Values({
       {moved !== null && (
         <section className={[styles.card, styles.warnCard].join(' ')}>
           <b>
-            <HomeIcon size={18} /> {tr('Record the docking station again')}
+            <HomeIcon size={18} /> {tr('Record the dock again')}
           </b>
           <p>
-            {tr('The antenna sits {cm} cm differently than assumed. So the docking station lies that far off on the map, and it docks askew. Record it once again, the record page guides you.', {
+            {tr('The antenna sits {cm} cm differently than assumed. So the dock is that far off on the map, and the mower docks at an angle. Record the dock again, the record page guides you.', {
               cm: fmt(moved * 100, 0),
             })}
           </p>
@@ -211,8 +219,8 @@ function Values({
         </section>
       )}
       {asking && (
-        <section className={styles.card} role="group" aria-label={asking === 'take' ? tr('Apply these values?') : tr('Set back to the values before this drive?')}>
-          <h2>{asking === 'take' ? tr('Apply these values?') : tr('Set back to the values before this drive?')}</h2>
+        <section className={styles.card} role="group" aria-label={asking === 'take' ? tr('Apply these values?') : tr('Revert to the values from before this drive?')}>
+          <h2>{asking === 'take' ? tr('Apply these values?') : tr('Revert to the values from before this drive?')}</h2>
           <div className={styles.rows}>
             {(asking === 'take' ? taking : offered.filter((o) => o.value.key! in back && o.offer === 'applied')).map((o) => (
               <div key={o.value.name} className={styles.row}>
@@ -227,8 +235,8 @@ function Values({
           </div>
           <p className={styles.dim}>
             {asking === 'take'
-              ? tr('The mower saves them as its sizes. The values before stay in this result to set back, until the next calibration drive.')
-              : tr('The mower saves the values from before the drive as its sizes again.')}
+              ? tr('The mower saves them as its dimensions. The earlier values stay in this result until the next calibration drive, so you can revert.')
+              : tr('The mower saves the values from before the drive as its dimensions again.')}
           </p>
           <div className={styles.buttons}>
             <button onClick={() => setAsking(null)}>{tr('Cancel')}</button>
@@ -241,17 +249,17 @@ function Values({
                 onSet(settings, asking === 'back');
               }}
             >
-              {asking === 'back' ? tr('Yes, set back') : taking.length === 1 ? tr('Apply 1 value') : tr('Apply {n} values', {n: taking.length})}
+              {asking === 'back' ? tr('Yes, revert') : taking.length === 1 ? tr('Apply 1 value') : tr('Apply {n} values', {n: taking.length})}
             </button>
           </div>
         </section>
       )}
-      {result.applied?.keys.length === 0 && <p className={styles.dim}>{tr('Kept the sizes as they were ({date}).', {date: dayClock(result.applied.t)})}</p>}
+      {result.applied?.keys.length === 0 && <p className={styles.dim}>{tr('Kept the dimensions as they were ({date}).', {date: dayClock(result.applied.t)})}</p>}
       {!asking && (takeable || keepable) && (
         <div className={styles.buttons}>
           {keepable && (
             <button disabled={busy || !canChange} onClick={() => onSet({}, false)}>
-              {tr('Keep the sizes')}
+              {tr('Keep the dimensions')}
             </button>
           )}
           {takeable && (
@@ -266,12 +274,73 @@ function Values({
           <span className={styles.dim}>{tr('Changed your mind? The values before this drive are kept until the next one.')}</span>
           <button disabled={busy || !canChange} onClick={() => setAsking('back')}>
             <UndoIcon size={16} />
-            {tr('Set back')}
+            {tr('Revert')}
           </button>
         </div>
       )}
-      {!canChange && <p className={styles.dim}>{tr('The sizes change only while the mower is idle, not while it records, drives or mows.')}</p>}
+      {!canChange && <p className={styles.dim}>{tr('The dimensions change only while the mower is idle, not while it records, drives or mows.')}</p>}
     </>
+  );
+}
+
+// which of the calibrated sizes the drive measures, a switch each: one switched off stays as it is (calibration_fixed)
+function Measured({
+  geo,
+  fixed,
+  result,
+  canChange,
+  onGeo,
+}: {
+  geo: Geometry;
+  fixed: string[];
+  result: OsResult | null;
+  canChange: boolean;
+  onGeo: (g: Geometry) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const keys = CALIBRATED.filter(([key]) => geo.settings[key]?.settable);
+  // a new list changes the sizes' version: what the last drive offers to take no longer fits then
+  const open = !!result && evaluated(result.status) && offers(result, geo, true).some((o) => o.offer === 'take');
+  const set = (key: string, measured: boolean) => {
+    setBusy(true);
+    setError(null);
+    saveFixed(geo.version, withFixed(fixed, key, !measured))
+      .then(onGeo, (e) => {
+        if (e instanceof RpcError && e.data?.reason === 'VERSION') loadGeometry().then(onGeo, () => {});
+        setError(geometryError(e));
+      })
+      .finally(() => setBusy(false));
+  };
+  if (!keys.length) return null;
+  return (
+    <section className={styles.card} aria-label={tr('What the drive measures')}>
+      <h2>{tr('What the drive measures')}</h2>
+      <p className={styles.dim}>{tr('Turn a value off only when it is known exactly, for example from how the mower is built. The drive then leaves it as it is.')}</p>
+      <div className={styles.checks}>
+        {keys.map(([key, name]) => {
+          const now = geo.settings[key].value;
+          return (
+            <label key={key} className={styles.check} data-key={key}>
+              <input type="checkbox" role="switch" checked={!fixed.includes(key)} disabled={!canChange || busy} onChange={(e) => set(key, e.target.checked)} />
+              <div>
+                {nameOf(name)}
+                <small>
+                  {typeof now === 'number' && showValue(name, now)}
+                  {fixed.includes(key) && ` · ${tr('fixed')}`}
+                </small>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      {open && <p className={styles.dim}>{tr('A change here means the values of the last drive can no longer be applied.')}</p>}
+      {error && (
+        <p className={styles.warn} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -303,7 +372,7 @@ function Result({
           onGeo(g);
           if (applied) onResult({...result, applied});
           const off = notTaken(settings, g);
-          if (off.length) setError(tr('The mower answered with other values than the ones sent: {keys}. Check its sizes.', {keys: off.join(', ')}));
+          if (off.length) setError(tr('The mower answered with values different from the ones sent: {keys}. Check its dimensions.', {keys: off.join(', ')}));
         },
         (e) => {
           const d = e instanceof RpcError ? e.data : undefined;
@@ -312,8 +381,8 @@ function Result({
             loadGeometry().then(onGeo, () => {});
             setError(
               d.reason === 'OUTDATED'
-                ? tr('The sizes were changed after this drive. Its values no longer fit: drive again.')
-                : tr('The sizes on the mower changed meanwhile. Check the values again.'),
+                ? tr('The dimensions were changed after this drive, so its values no longer fit. Drive again.')
+                : tr('The dimensions on the mower changed meanwhile. Check the values again.'),
             );
           } else if (d?.reason === 'NO_RESULT') setError(tr('The mower has no result to apply any more. Drive again.'));
           else if (d?.reason === 'NOT_OK') setError(tr("{key} wasn't measured well enough to apply.", {key: String(d.key ?? '')}));
@@ -328,9 +397,9 @@ function Result({
       <section className={styles.card}>
         <h2>{tr('Last calibration drive')}</h2>
         <p className={styles.dim}>{dayClock(result.time)}</p>
-        {result.status === 'done' ? (
+        {evaluated(result.status) ? (
           <p className={styles.lead}>
-            {tr('From {m} m in {runs} runs and {turns} turns. Tick what to apply.', {
+            {tr('From {m} m in {runs} stretches and {turns} turns. Check what you want to apply.', {
               m: fmt(result.basedOn.m, 0),
               runs: result.basedOn.runs,
               turns: fmt(result.basedOn.turns, 0),
@@ -346,9 +415,9 @@ function Result({
             {result.error && <p className={styles.dim}>{calibText(result.error)}</p>}
           </>
         )}
-        {result.status === 'done' && !geo && <p className={styles.warn}>{tr("The mower's sizes didn't come, so nothing can be applied right now.")}</p>}
+        {evaluated(result.status) && !geo && <p className={styles.warn}>{tr("The mower's dimensions didn't arrive, so nothing can be applied right now.")}</p>}
       </section>
-      {result.status === 'done' && geo && (
+      {evaluated(result.status) && geo && (
         <Values key={`${result.id}:${geo.version}`} result={result} offered={offers(result, geo, apply)} canChange={canChange} busy={busy} apply={apply} onSet={set} />
       )}
       {error && (
@@ -400,6 +469,7 @@ export function OsCalibration() {
 
   const [result, setResult] = useState<OsResult | null>(null);
   const [geo, setGeo] = useState<Geometry | null>(null);
+  const fixed = fixedKeys(geo, useOsApi());
   const connected = link.connected;
   // read when the page opens, after a drive and once the connection is back
   useEffect(() => {
@@ -426,7 +496,7 @@ export function OsCalibration() {
   const start = () => {
     setAsking(false);
     // the mower's own word from just now, an older one doesn't start anything
-    if (!check?.check.ok || Date.now() - check.at > CHECK_FRESH_MS) return setNote({text: tr("The mower hasn't said just now that the drive can start. Try again in a moment."), warn: true});
+    if (!check?.check.ok || Date.now() - check.at > CHECK_FRESH_MS) return setNote({text: tr("The mower hasn't confirmed recently that the drive can start. Try again in a moment."), warn: true});
     setNote(null);
     setSending(true);
     osCalibStart((late) => late instanceof RpcError && setNote(startNote(late)))
@@ -468,8 +538,8 @@ export function OsCalibration() {
             )}
             {phase?.phase === 'evaluate' && (
               <p className={styles.dim}>
-                {tr('The drive is done, the mower stands. The values are being worked out, that can take a few minutes.')}{' '}
-                {tr('Stopping now drops the evaluation, the recording is kept.')}
+                {tr('The drive is done, the mower stands still. The values are being calculated, that can take a few minutes.')}{' '}
+                {tr('Stopping now discards the evaluation, the recording is kept.')}
               </p>
             )}
             {!live && !link.resuming && (
@@ -562,6 +632,7 @@ export function OsCalibration() {
         )}
         {kept && !running && result && <Result result={result} geo={geo} canChange={live && idle} apply={offersApply(methods)} onGeo={setGeo} onResult={setResult} />}
         {kept && !running && !result && methods !== undefined && <p className={styles.dim}>{tr('Not driven yet')}</p>}
+        {!running && geo && fixed && <Measured geo={geo} fixed={fixed} result={result} canChange={live && idle} onGeo={setGeo} />}
         <Link href="/guide/calibration" className={`${styles.link} ${styles.guide}`}>
           <GuideIcon size={16} />
           {tr('How the calibration drive works')}

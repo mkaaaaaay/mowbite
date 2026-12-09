@@ -111,6 +111,13 @@
   backdrop-filter: var(--card-blur, none);
 }
 
+/* what a start from the settings asks first */
+.ask {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
 .cardHead {
   display: flex;
   align-items: center;

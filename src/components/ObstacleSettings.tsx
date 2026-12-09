@@ -36,7 +36,9 @@ export function ObstacleSettings({styles}: {styles: Record<string, string>}) {
     <>
       <ParamGroupRows group="obstacles" params={params} os max={{obstacle_mode: modeMax(head)}} />
       <p className={styles.dim}>
-        {tr('The camera only looks ahead. What it sees is a help, no replacement for keeping an eye on the mower.')}
+        {tr(
+          "The camera looks ahead. On a mower with a camera behind, that one looks back while it backs into the dock; near the dock the mower then only stops for people and animals. If the rear camera can't see, the mower waits a few seconds, docks anyway and says so. The cameras are a help, not a replacement for keeping an eye on the mower.",
+        )}
       </p>
       {head && !head.sight.ok && (
         <p className={styles.dim}>{describe({id: '', t: 0, type: 'OBSTACLE_SIGHT', ok: false, reason: head.sight.reason ?? undefined}).text}</p>

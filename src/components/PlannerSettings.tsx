@@ -282,7 +282,7 @@ export function PlannerSettings({styles}: {styles: Styles}) {
         })}
         {fixed.length > 0 && (
           <p className={styles.dim}>
-            {tr('Set by OpenMower with every plan, not here: {which}.', {which: fixed.map((k) => tr(FIELDS[k]?.label ?? k)).join(', ')})}
+            {tr('OpenMower sets these with every plan, not here: {which}.', {which: fixed.map((k) => tr(FIELDS[k]?.label ?? k)).join(', ')})}
           </p>
         )}
       </details>

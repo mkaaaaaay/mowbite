@@ -1,6 +1,7 @@
 'use client';
 
 import {TitleMark} from '@/components/Logo';
+import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {CheckIcon, CloseIcon, GuideIcon, PlayIcon} from '@/components/icons';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
@@ -96,10 +97,10 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
     rtk
       ? rtk.fixed
         ? {ok: true, title: tr('RTK fix'), text: tr('Position accurate to a few centimeters'), value: rtk.accuracy === null ? undefined : `${fmt(rtk.accuracy * 100, 1)} cm`}
-        : {ok: true, open: true, title: tr('No RTK fix yet'), text: tr(byHand ? 'Needed when the calibration starts.' : 'It counts once there is one.')}
+        : {ok: true, open: true, title: tr('No RTK fix yet'), text: tr(byHand ? 'Needed when the calibration starts.' : 'Counting starts with the fix.')}
       : gpsQ === 'fix'
         ? {ok: true, title: tr('RTK fix'), text: tr('Position accurate to a few centimeters'), value: `${fmt(acc! * 100, 1)} cm`}
-        : {ok: true, open: true, title: tr('RTK fix'), text: tr('Checked as it starts: while idle OpenMower leaves the GPS out of its position.')},
+        : {ok: true, open: true, title: tr('RTK fix'), text: tr('Checked at the start: while the mower is idle, OpenMower leaves GPS out of its position.')},
     battery === undefined || battery >= LOW_BATTERY
       ? {ok: true, title: tr('Battery'), value: battery === undefined ? '–' : `${Math.round(battery * 100)} %`}
       : {ok: false, title: tr('Battery too low'), text: tr('Let it charge in the dock first.'), value: `${Math.round(battery * 100)} %`},
@@ -122,7 +123,7 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
           <div>
             <h2>{tr('Ready to calibrate?')}</h2>
             <p className={styles.dim}>
-              {byHand ? tr('{way} · about {n} minutes', {way: tr('Drive it yourself'), n: 5}) : tr('On the next mowing run')}
+              {byHand ? tr('{way} · about {n} minutes', {way: tr('Drive it yourself'), n: 5}) : tr('On the next mow')}
             </p>
           </div>
         </div>
@@ -156,7 +157,7 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
                 <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} />
                 <div>
                   {tr('You stay with it')}
-                  <small>{tr('and can stop it any time with Cancel or the stop button')}</small>
+                  <small>{tr('and can stop it any time with Cancel or the STOP button')}</small>
                 </div>
               </label>
             </div>
@@ -168,9 +169,9 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
           </p>
         )}
         {bad ? null : missing.length === 1 ? (
-          <p className={styles.dim}>{tr('Tick “{what}” too, then it starts.', {what: missing[0] as string})}</p>
+          <p className={styles.dim}>{tr('Check “{what}” too, then it starts.', {what: missing[0] as string})}</p>
         ) : missing.length === 2 ? (
-          <p className={styles.dim}>{tr('Tick both points above, then it starts.')}</p>
+          <p className={styles.dim}>{tr('Check both points above, then it starts.')}</p>
         ) : (
           <Link href="/guide/calibration" className={`${styles.link} ${styles.guide}`}>
             <GuideIcon size={16} />
@@ -187,6 +188,7 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
           )}
         </div>
       </section>
+      <RemoteStop />
     </div>,
     document.body,
   );
@@ -415,8 +417,8 @@ function Calibration() {
           <span className={styles.live}>
             {since ? tr('Measures while mowing · since {time}', {time: clock(since / 1000)}) : tr('Measures while mowing')}
           </span>
-          <p className={styles.now}>{tr("It mows and measures along. You don't need to do anything.")}</p>
-          <p className={styles.dim}>{tr('Ends by itself once there\'s enough, after {n} hours at the latest.', {n: 2})}</p>
+          <p className={styles.now}>{tr("The mower measures while it mows. You don't need to do anything.")}</p>
+          <p className={styles.dim}>{tr("Ends by itself once there's enough data, after {n} hours at the latest.", {n: 2})}</p>
           {hasAction(ACTION.startMowing) && (
             <button
               className={styles.primary}
@@ -438,15 +440,15 @@ function Calibration() {
               {list.map((l) => (
                 <div key={l.part} className={[styles.row, lackDone(l) ? styles.rowDone : ''].join(' ')}>
                   <span>
-                    {tr({still: 'Stand {n} s', straight: 'Straight lanes', left: 'Turns left', right: 'Turns right'}[l.part], {n: fmt(l.need, 0)})}
+                    {tr({still: 'Stand still {n} s', straight: 'Straight lanes', left: 'Turns left', right: 'Turns right'}[l.part], {n: fmt(l.need, 0)})}
                     <small>{tr('{n} of {m}', {n: fmt(l.has, 0), m: fmt(l.need, 0)})}</small>
                   </span>
-                  <b>{lackDone(l) ? <CheckIcon size={16} /> : l.left > 0 ? tr('{n} more', {n: fmt(Math.ceil(l.left), 0)}) : tr('{n} more rounds on the spot', {n: fmt(l.more, 1)})}</b>
+                  <b>{lackDone(l) ? <CheckIcon size={16} /> : l.left > 0 ? tr('{n} more', {n: fmt(Math.ceil(l.left), 0)}) : tr('{n} more turns on the spot', {n: fmt(l.more, 1)})}</b>
                 </div>
               ))}
             </div>
             {list.some((l) => (l.part === 'left' || l.part === 'right') && l.left === 0 && l.more > 0) && (
-              <p className={styles.dim}>{tr('The antenna needs turns on the spot, a mow seldom has them: then drive it yourself for the antenna.')}</p>
+              <p className={styles.dim}>{tr('The antenna needs turns on the spot, which are rare when mowing. For the antenna, drive the mower yourself.')}</p>
             )}
           </section>
         )}
@@ -458,8 +460,8 @@ function Calibration() {
   } else if (phase === 'evaluating') {
     body = (
       <section className={styles.card}>
-        <span className={styles.live}>{tr('Works it out')}</span>
-        <p className={styles.dim}>{tr('The planner works the values out from the recording. That can take a few minutes, after driving by hand mostly under a minute.')}</p>
+        <span className={styles.live}>{tr('Evaluating')}</span>
+        <p className={styles.dim}>{tr('The planner calculates the values from the recording. That can take a few minutes, after a joystick drive usually under a minute.')}</p>
       </section>
     );
   } else if (show && result) {
@@ -495,8 +497,8 @@ function Calibration() {
           <span className={styles.dim}>{tr('How should it measure?')}</span>
           {(
             [
-              ['joystick', 'Drive it yourself', 'You drive with the joystick following the guide: straight runs, turns, standing still.', tr('~{n} min', {n: 5})],
-              ['mow', 'On the next mowing run', 'It measures along while mowing. The antenna only when it also turns on the spot.', tr('up to {n} h', {n: 2})],
+              ['joystick', 'Drive it yourself', 'You drive with the joystick following the guide: straight stretches, turns, standing still.', tr('~{n} min', {n: 5})],
+              ['mow', 'On the next mow', 'The mower measures while it mows. It measures the antenna only when it also turns on the spot.', tr('up to {n} h', {n: 2})],
             ] as const
           ).map(([k, title, text, time]) => (
             <label key={k} className={[styles.choice, mode === k ? styles.choiceOn : ''].join(' ')}>
@@ -546,7 +548,7 @@ function Calibration() {
         {/* first back to the dock (the updater writes only there), the result under it */}
         {homeDrive && (
           <>
-            <p className={styles.dim}>{tr('The recording is done. Drive the mower back onto the docking station, then leave recording mode.')}</p>
+            <p className={styles.dim}>{tr('The recording is done. Drive the mower back into the dock, then leave recording mode.')}</p>
             <Drive progress={progress} since={since} home onStop={endRecordingMode} onDone={endRecordingMode} />
           </>
         )}

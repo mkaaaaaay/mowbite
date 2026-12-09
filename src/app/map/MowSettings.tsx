@@ -158,14 +158,14 @@ export function OpenMowerArea({area, globalValue, remember, update, inMenu}: Pro
       {number(
         'outline_count',
         'Outline passes',
-        "How many rounds the mower drives along the edge before it mows the inside in stripes. Empty: like all areas.",
+        "How many outline passes the mower drives along the edge before it mows the inside in stripes. Empty: same as for all areas.",
         1,
         0,
       )}
       {number(
         'outline_overlap_count',
         'Overlapping passes',
-        'How many edge passes the stripes overlap, so no uncut strip is left between the edge and the stripes.',
+        'How many outline passes the stripes reach into, so no uncut strip is left between the edge and the stripes.',
         1,
         0,
       )}
@@ -222,7 +222,7 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
         <span className={styles.dirLabel}>
           {tr('Mow angle (°)')}
           <InfoTip>
-            {tr("Direction of the stripes, counted counter-clockwise like on a map: 0° = east, 90° = north, 180° = west, 270° (or -90°) = south. 0° and 180° give the same lanes, the mower only starts them from the other side. Empty = automatic: the direction from the outline's first point to the first one more than 2 m away, for a recorded area the way you set off.")}
+            {tr("Direction of the stripes, counted counterclockwise like on a map: 0° = east, 90° = north, 180° = west, 270° (or -90°) = south. 0° and 180° give the same lanes, the mower only starts them from the other side. Empty = automatic: the direction from the outline's first point to the first one more than 2 m away, for a recorded area the direction you set off in.")}
           </InfoTip>
         </span>
         <AngleField key={area.id} angle={p.angle} autoAngle={autoAngle} onFocus={remember} update={update} />
@@ -267,7 +267,7 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
           <p className={styles.dirNote}>
             {p.angle_min !== undefined && p.angle_max !== undefined
               ? tr('The stripes stay between these directions.')
-              : tr('Empty: no range, turning further goes round all 180°.')}
+              : tr('Empty: no range, turning further goes all the way around (180°).')}
           </p>
         </div>
       )}
@@ -277,7 +277,7 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
             {tr('Turn further (°)')}
             <InfoTip>
               {tr(
-                "After finished mows the stripes turn this much further, so the wheels don't wear tracks into the lawn. Within the range above they swing back and forth. Empty: like all areas, how often is set there (planner for all areas).",
+                "After finished mows the stripes turn this much further, so the wheels don't wear tracks into the lawn. Within the range above they swing back and forth. Empty: like all areas. How often it turns is set in Planner for all areas.",
               )}
             </InfoTip>
           </span>
@@ -303,7 +303,7 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
           </span>
           <div className={simple.segment}>
             <button className={ownStrategy === undefined ? simple.on : undefined} onClick={() => setStrategy(undefined)}>
-              {tr('as all ({value})', {value: allStrategy})}
+              {tr('like all ({value})', {value: allStrategy})}
             </button>
             {(strategies.choices ?? []).map((k) => (
               <button key={k} className={ownStrategy === k ? simple.on : undefined} onClick={() => setStrategy(k)}>
@@ -328,10 +328,10 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
           {angle.offsetIsAbsolute
             ? tr('mow_angle_offset_is_absolute is set on the mower, it always mows at {n}° and ignores this angle.', {n: angle.offset})
             : angle.offset !== 0
-              ? tr("mow_angle_offset from the mower's settings (mower_logic) comes on top, {n}° here. It's added to every area, the preview includes it.", {n: angle.offset})
+              ? tr("mow_angle_offset from the mower's settings (mower_logic) is added on top, {n}° here. It applies to every area, the preview includes it.", {n: angle.offset})
               : ''}
           {angle.increment !== 0 &&
-            ' ' + tr('It also turns by {n}° after every full mow, the preview shows the first one.', {n: angle.increment})}
+            ' ' + tr('It also turns by {n}° after every full mow, the preview shows the first mow.', {n: angle.increment})}
         </p>
       )}
     </div>
@@ -385,11 +385,11 @@ export function AreaPlanInfo({
             <InfoTip>
               {planFromMower && plannerSettings && !slic3r
                 ? om
-                  ? tr("The plan as the MowBite Planner works it out on the mower, unsaved changes included. A turn OpenMower still has left over in checkpoint.bag isn't in it.")
-                  : tr('The plan as the MowBite Planner works it out on the mower, unsaved changes included.')
+                  ? tr("The plan as the MowBite Planner calculates it on the mower, unsaved changes included. A turn OpenMower still has left over in checkpoint.bag isn't in it.")
+                  : tr('The plan as the MowBite Planner calculates it on the mower, unsaved changes included.')
                 : planFromMower
                   ? tr('The plan as the mower calculates it, unsaved changes included, at the angle it really mows.')
-                  : tr('Estimate of where the mower drives: edge rounds first, then stripes one mower width apart. Can differ from the real plan on unusual shapes.')}
+                  : tr('Estimate of where the mower drives: outline passes first, then stripes one mower width apart. Can differ from the real plan on unusual shapes.')}
             </InfoTip>
           </span>
         </label>
@@ -405,7 +405,7 @@ export function AreaPlanInfo({
               ? planDuration.runs > 0
                 ? tr("Length of all passes and stripes. The time is the planner's, corrected by the last {n} finished mows of all areas.", {n: planDuration.runs})
                 : tr("Length of all passes and stripes. The time is the planner's estimate, it gets corrected by the finished mows.")
-              : tr('Length of all passes and stripes. The time is based on the last run you watched on the dashboard.')}
+              : tr('Length of all passes and stripes. The time is based on the last mow you watched on the dashboard.')}
           </InfoTip>
         </p>
       )}
@@ -461,10 +461,10 @@ function SaveCase({save, planner}: {save: () => Promise<void>; planner: boolean}
       </button>
       <InfoTip>
         {!om
-          ? tr("The plan with what it was made from: the map and the planner's settings. For a plan that looks wrong, it can be planned again exactly the same way from it.")
+          ? tr("The plan with what it was made from: the map and the planner's settings. If a plan looks wrong, it can be calculated again exactly the same way from this.")
           : planner
-            ? tr("The plan with what it was made from: the map, the planner's settings and OpenMower's mowing settings. For a plan that looks wrong, it can be planned again exactly the same way from it.")
-            : tr("The plan with what it was made from: the map and OpenMower's mowing settings. For a plan that looks wrong, it can be planned again exactly the same way from it.")}
+            ? tr("The plan with what it was made from: the map, the planner's settings and OpenMower's mowing settings. If a plan looks wrong, it can be calculated again exactly the same way from this.")
+            : tr("The plan with what it was made from: the map and OpenMower's mowing settings. If a plan looks wrong, it can be calculated again exactly the same way from this.")}
       </InfoTip>
       {error && <span className={styles.error}> {error}</span>}
     </p>

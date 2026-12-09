@@ -72,8 +72,8 @@ export async function updaterWhere(): Promise<string | null> {
   }
 }
 
-export async function loadUpdate(): Promise<UpdateState | null> {
-  const res = await containerFetch(endpoint(), {cache: 'no-store'});
+export async function loadUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
+  const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
   if (!res?.ok) return null;
   const s = (await res.json()) as UpdateState;
   const at = Number(res.headers.get('X-Now'));
@@ -138,14 +138,14 @@ export function stateLine(said: string | undefined, asked: string | null, docked
   const fresh = answerTo(said, asked);
   const time = fresh ? clock(fresh.at) : '';
   // OpenMower takes the gyro's zero from its first seconds, moved then the mower turns by itself afterwards
-  const still = tr("Don't touch the mower in the dock until OpenMower has restarted: it measures the gyro in its first seconds.");
+  const still = tr("Don't touch the mower in the dock until OpenMower has restarted: in its first seconds OpenMower calibrates the gyro.");
   if (!fresh)
     return asked !== null
       ? {
           what: 'asked',
           why: null,
-          chip: tr('asked'),
-          text: `${docked ? tr('The updater takes it within a minute.') : tr('The updater writes them once the mower stands quietly in the dock.')} ${still}`,
+          chip: tr('requested'),
+          text: `${docked ? tr('The updater applies it within the next minute.') : tr('The updater writes them to mower_params.yaml once the mower is idle in the dock.')} ${still}`,
           tone: 'fair',
         }
       : null;
@@ -155,13 +155,13 @@ export function stateLine(said: string | undefined, asked: string | null, docked
         what: fresh.what,
         why: fresh.why,
         chip: tr('waiting'),
-        text: `${tr('Takes effect after a restart of OpenMower. The updater restarts it by itself once the mower stands quietly in the dock.')} ${still}`,
+        text: `${tr('Takes effect after OpenMower restarts. The updater does that by itself once the mower is idle in the dock.')} ${still}`,
         tone: 'fair',
       };
     case 'written':
       return {what: fresh.what, why: fresh.why, chip: tr('in effect'), text: tr('Restarted, in effect since {time}.', {time}), tone: 'good'};
     case 'back':
-      return {what: fresh.what, why: fresh.why, chip: tr('in effect'), text: tr('Set back, OpenMower restarted at {time}.', {time}), tone: 'good'};
+      return {what: fresh.what, why: fresh.why, chip: tr('in effect'), text: tr('Reverted, OpenMower restarted at {time}.', {time}), tone: 'good'};
     case 'refused':
       return {
         what: fresh.what,
@@ -179,8 +179,8 @@ export function stateLine(said: string | undefined, asked: string | null, docked
           fresh.why === 'not_docked'
             ? tr("The mower wasn't idle in the dock within 30 minutes, nothing was written. Try again once it's in the dock.")
             : fresh.why === 'not_running'
-              ? tr("OpenMower didn't come up again with the new values, the file before is back.")
-              : tr('The updater could not hold the schedule, nothing was written.'),
+              ? tr("OpenMower didn't start with the new values, the old ones apply again.")
+              : tr('The updater could not pause the schedule, nothing was written.'),
         tone: 'poor',
       };
   }
@@ -194,7 +194,7 @@ export const roomLabel = (item: RoomItem) => (item.refs === '-' ? tr('an image w
 export function roomNote(item: RoomItem): string {
   switch (item.kind) {
     case 'rollback':
-      return tr('the version before an update, kept to go back to');
+      return tr('the state before an update, kept to go back to');
     case 'planner':
       return tr('an older version of the planner, kept to go back to');
     case 'old':
@@ -278,11 +278,11 @@ export function stepLabel(p: Progress): string {
       return tr('Restarting');
     case 'wait':
       if (p.part === 'os') return tr('Waiting until MowBite OS answers');
-      return p.part === 'openmower' ? tr('Waiting until OpenMower is idle again') : tr('Waiting until it answers');
+      return p.part === 'openmower' ? tr('Waiting until OpenMower is idle again') : tr('Waiting for an answer');
     case 'back':
-      return tr('Going back to the version before');
+      return tr('Going back to the previous version');
     case 'data':
-      return tr('Putting its data back');
+      return tr('Restoring its data');
     // (MowBite OS in OpenMower's place)
     case 'stop':
       return tr('Stopping OpenMower');
@@ -291,7 +291,7 @@ export function stepLabel(p: Progress): string {
     case 'start':
       return tr('Starting MowBite OS');
     case 'export':
-      return tr('Taking the map out of MowBite OS');
+      return tr('Getting the map from MowBite OS');
   }
 }
 
@@ -299,7 +299,7 @@ export function stepLabel(p: Progress): string {
 export function stepTitle(step: Step): string {
   switch (step) {
     case 'prepare':
-      return tr('Ready');
+      return tr('Prepared');
     case 'download':
       return tr('Downloaded');
     case 'extract':
@@ -311,9 +311,9 @@ export function stepTitle(step: Step): string {
     case 'wait':
       return tr('Waited');
     case 'back':
-      return tr('Back on the version before');
+      return tr('Back on the previous version');
     case 'data':
-      return tr('Its data put back');
+      return tr('Data restored');
     case 'stop':
       return tr('OpenMower stopped');
     case 'drop':
@@ -321,7 +321,7 @@ export function stepTitle(step: Step): string {
     case 'start':
       return tr('MowBite OS started');
     case 'export':
-      return tr('Map taken out');
+      return tr('Map fetched');
   }
 }
 
@@ -429,10 +429,10 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
     case 'updated':
       return say(tr('updated {when}', {when: when(rest[0])}) + version, 'ok', null);
     case 'back':
-      return say(tr('back to the version before {when}', {when: when(rest[0])}) + version, 'ok', null);
+      return say(tr('back to the previous version {when}', {when: when(rest[0])}) + version, 'ok', null);
     case 'data_back':
       // (put back by hand on the updater's page: what it had before is kept there too)
-      return say(tr('its data from {when} put back, what it had before is kept', {when: when(rest[1])}), 'ok', null);
+      return say(tr('its data from {when} restored, the state before it is backed up', {when: when(rest[1])}), 'ok', null);
     case 'local':
       return say(kindOf(s, part) === 'local' ? null : tr('runs an image built here, updated only when asked'), 'ok');
     case 'nospace': {
@@ -444,9 +444,9 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
       return say(tr('not enough room on the mower: needs about {need} MB and some to spare, {free} MB free', values), 'warn');
     }
     case 'skipped_failed':
-      return say(tr("this version didn't start before, it waits for the next one"), 'warn');
+      return say(tr("this version failed to start before, waiting for the next one"), 'warn');
     case 'stable_older':
-      return say(tr('stable {v} is older than what runs, it stays until a newer stable is out', {v: rest[0] ?? '?'}), 'warn');
+      return say(tr('stable {v} is older than the running version, which stays until a newer stable one is out', {v: rest[0] ?? '?'}), 'warn');
     case 'stopped':
       // (a build made anew on OpenMower's new version while stopped stays so, there's nothing newer then. one stopped
       // when its own update came was left as it is)
@@ -454,19 +454,19 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
         ? say(tr('stopped, it stays stopped as it was'), 'ok')
         : say(tr('not updated: the app is stopped right now'), 'warn');
     case 'replacing':
-      return say(tr("OpenMower is being replaced: the version before is deleted, the new one doesn't run yet. The mower can't mow until then."), 'warn');
+      return say(tr("OpenMower is being replaced: the previous version is deleted, the new one isn't running yet. The mower can't mow until then."), 'warn');
     case 'rolled_back':
       // (the updater itself writes its time along, OpenMower without a copy why it took the one before)
       return say(
         ROLLED_BACK[rest[0]]
           ? tr(ROLLED_BACK[rest[0]])
-          : tr("The new version didn't start, it went back to the one before by itself. That version is left out, only the next one is tried again.") +
-              (rest.includes('data') ? ' ' + tr('The new version had changed the format of its data: the data is back as before the update, the newer data is kept.') : ''),
+          : tr("The new version didn't start, the previous one is running again by itself. The new one is skipped, only the next version will be tried again.") +
+              (rest.includes('data') ? ' ' + tr('The new version had changed its data format: the data is back to how it was before the update, the newer data is backed up.') : ''),
         'warn',
         at ?? (/^\d+$/.test(rest[0] ?? '') ? when(rest[0]) : null),
       );
     case 'unconfirmed':
-      return say(tr("not confirmed yet: the new version didn't answer as it should while the mower wasn't idle, nothing was restarted. The next run looks again"), 'warn');
+      return say(tr("not confirmed yet: the new version didn't answer as expected. The mower wasn't idle, so nothing was restarted. The next run checks again"), 'warn');
     case 'error':
       return failure(s, part, rest, at);
     default:
@@ -476,10 +476,10 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
 
 // OpenMower's version before back on the mower after its update without a copy, and why
 const ROLLED_BACK: Record<string, string> = {
-  nospace: "The new version couldn't be downloaded, there's no room for it even now. The one before came back from its registry.",
-  hand: "The version before runs again, started by hand. The new one isn't on the mower.",
-  unknown: "The new version couldn't be downloaded, its registry doesn't have it. The one before came back from its registry.",
-  firmware: 'The new version keeps the motors off, it needs newer firmware: openmower update-firmware. It went back to the one before by itself. After the firmware update, tap Try again.',
+  nospace: "The new version couldn't be downloaded, there isn't enough room even now. The previous version was downloaded again from its registry.",
+  hand: "The previous version is running again, started by hand. The new one isn't on the mower.",
+  unknown: "The new version couldn't be downloaded, its registry doesn't have it. The previous version was downloaded again from its registry.",
+  firmware: 'The new version keeps the motors locked, it needs newer firmware: openmower update-firmware. The previous version is running again by itself. After the firmware update, tap Try again.',
 };
 
 function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: string | null): PartResult {
@@ -491,11 +491,11 @@ function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: strin
       return {text: tr("not done: the mower wasn't idle in the dock"), level: s.status.result === 'waiting' ? 'ok' : 'warn', at};
     case 'schedule':
       // (OpenMower only: not in the 30 minutes before the schedule may start the mower)
-      return {text: tr('not done: the schedule starts the mower at {when}, OpenMower is left alone until then', {when: when(more[0])}), level: 'ok', at};
+      return {text: tr('not done: the schedule starts the mower at {when}, OpenMower stays as it is until then', {when: when(more[0])}), level: 'ok', at};
     case 'no_back':
-      return warn(tr('there is no version before to go back to'));
+      return warn(tr("there's no previous version to go back to"));
     case 'back':
-      return warn(tr("The last update didn't start, the version from before it runs again."));
+      return warn(tr("The last update didn't start, the previous version is running again."));
     case 'rollback':
       return error(tr('going back failed, the app may not be running'));
     case 'base_missing':
@@ -506,7 +506,7 @@ function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: strin
     case 'github':
       return error(tr("GitHub can't be reached. Does the mower have internet?"));
     case 'build':
-      return error(tr('building failed, see the log'));
+      return error(tr('build failed, see the log'));
     // (OpenMower with OM_PLANNER=external: the planner is built on the new version before it, OpenMower stays without it)
     case 'planner':
       return error(tr("nothing changed: the planner couldn't be built on the new version first"));
@@ -516,36 +516,36 @@ function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: strin
       if (kindOf(s, part) === 'build') return error(tr("rebuilt, but the new build couldn't be started, the previous one stays"));
       return error(tr("the compose file couldn't be changed, nothing changed"));
     case 'keep':
-      return error(tr("nothing changed: the version before couldn't be kept"));
+      return error(tr("nothing changed: the previous version couldn't be backed up"));
     case 'env':
-      return error(tr("OpenMower's .env can't be read or changed, nothing changed"));
+      return error(tr("OpenMower's .env couldn't be read or changed, nothing changed"));
     case 'helper':
-      return error(tr("the update of itself didn't start, the updater stays as it is"));
+      return error(tr("the self-update didn't start, the updater stays as it is"));
     case 'no_stable':
       return error(tr('no stable release found'));
     case 'hold':
-      return error(tr("nothing restarted: MowBite's schedule couldn't be held (mqtt)"));
+      return error(tr("nothing restarted: MowBite's schedule couldn't be paused (MQTT)"));
     case 'data':
-      return error(tr("nothing changed: its data couldn't be kept first"));
+      return error(tr("nothing changed: its data couldn't be backed up first"));
     case 'data_put':
-      return error(tr("its data couldn't be put back, see the log. The copies stay on the mower."));
+      return error(tr("its data couldn't be restored, see the log. The backups stay on the mower."));
     case 'no_data':
-      return warn(tr('this copy of its data is gone'));
+      return warn(tr('this backup no longer exists'));
     // (OpenMower's update without a copy, and what was deleted with its version before)
     case 'missing':
       return error(tr("its update without a copy isn't finished"));
     case 'nokeep':
-      return error(tr("its update without a copy isn't done yet, that goes on first"));
+      return error(tr("its update without a copy isn't done yet, that continues first"));
     case 'remove':
-      return error(tr("a container couldn't be removed: nothing deleted, all runs as before"));
+      return error(tr("a container couldn't be removed: nothing deleted, everything runs as before"));
     case 'undo':
-      return error(tr("a container couldn't be removed and one removed before couldn't be made again, see the log"));
+      return error(tr("a container couldn't be removed and one already removed couldn't be created again, see the log"));
     case 'gone_dock':
-      return warn(tr("{name} isn't on the mower right now: it's built again once the mower is idle in the dock.", {name: nameOf(s, part)}));
+      return warn(tr("{name} isn't on the mower right now: it will be rebuilt once the mower is idle in the dock.", {name: nameOf(s, part)}));
     case 'os':
-      return warn(tr('not done: MowBite OS runs in place of OpenMower, this part waits until OpenMower is back'));
+      return warn(tr('not done: MowBite OS runs in place of OpenMower, this step waits until OpenMower is back'));
     case 'gone':
-      return error(tr("{name} isn't on the mower right now: it was deleted with OpenMower's version before and building it again failed. Update builds it again.", {name: nameOf(s, part)}));
+      return error(tr("{name} isn't on the mower right now: it was deleted with the previous OpenMower version and rebuilding it failed. Update rebuilds it.", {name: nameOf(s, part)}));
     default:
       return error(tr('failed ({why}), see the log', {why: [why, ...more].filter(Boolean).join(' ') || '?'}));
   }
@@ -593,7 +593,7 @@ export function selfInfo(s: UpdateState, now = mowerNow(s)): SelfInfo | null {
     available,
     tag: ref?.split(':').pop() || '–',
     // (asked to update itself and nothing new: said once, the badge doesn't change)
-    result: restarting ? null : state === 'current' ? {text: tr('nothing new, it was up to date'), level: 'ok', at: stamp(s.status.updater_at)} : partResult(s, 'updater'),
+    result: restarting ? null : state === 'current' ? {text: tr('nothing new, it was already up to date'), level: 'ok', at: stamp(s.status.updater_at)} : partResult(s, 'updater'),
     restarting,
   };
 }
@@ -624,10 +624,10 @@ export type NoKeep =
   | {ok: true; size: string; parts: string[]; back: string[]; gone: string[]}
   | {ok: false; why: string};
 const NOKEEP_NOT: Record<string, string> = {
-  prev: "the version that runs can't be downloaded again from its registry (built here, or no answer)",
-  env: "OpenMower's .env names another version than the one that runs",
+  prev: "the running version can't be downloaded again from its registry (built here, or no answer)",
+  env: "OpenMower's .env names a different version than the running one",
   registry: "the size of the new version isn't known",
-  holders: "it isn't known which images hold the version that runs",
+  holders: "it's unclear which images contain the running version",
 };
 const commas = (x: string | undefined) => (x && x !== '-' ? x.split(',') : []);
 // (the updater counts in MiB)
@@ -641,13 +641,13 @@ function noKeepWhy(s: UpdateState, a: string | undefined, b: string | undefined,
   if (a && NOKEEP_NOT[a]) return tr(NOKEEP_NOT[a]);
   switch (a) {
     case 'room':
-      return tr("even then there isn't room enough (needs about {need}, {has} there)", {need: mib(b), has: mib(c)});
+      return tr("even then there isn't enough room (needs about {need}, {has} available)", {need: mib(b), has: mib(c)});
     case 'box':
-      return tr('the container "{name}" uses the version that runs and the updater can\'t build it again', {name: b || '?'});
+      return tr('the container "{name}" uses the running version and the updater can\'t rebuild it', {name: b || '?'});
     case 'base':
-      return tr('{name} is built on OpenMower and the version picked comes under another name', {name: nameOf(s, b ?? '?')});
+      return tr('{name} is built on OpenMower and the chosen version comes under another name', {name: nameOf(s, b ?? '?')});
     case 'github':
-      return tr("it isn't known what to build of {name} (GitHub doesn't answer)", {name: nameOf(s, b ?? '?')});
+      return tr("it's unclear what to build for {name} (GitHub isn't answering)", {name: nameOf(s, b ?? '?')});
     default:
       return a || '?';
   }
@@ -683,17 +683,17 @@ export function missingOf(s: UpdateState): Missing | null {
 // why it isn't offered ({need} and {has} of room)
 const OS_NO: Record<string, string> = {
   image: "its image isn't in its registry",
-  registry: "its registry doesn't answer, the size of the download isn't known",
-  data: "OpenMower's folders for the map and mower_params.yaml aren't found",
+  registry: "its registry isn't answering, the download size is unknown",
+  data: "OpenMower's folders for the map and mower_params.yaml can't be found",
   datum: 'mower_params.yaml has no datum (ll/services/gps/datum_*)',
-  import: "this image of MowBite OS can't take OpenMower's data as it should",
-  files: 'the files of its stack are missing in its image',
-  openmower: "OpenMower doesn't run from its compose file right now",
+  import: "this image of MowBite OS can't take over OpenMower's data as intended",
+  files: 'the files of its stack are missing from its image',
+  openmower: "OpenMower isn't running from its compose file right now",
   nokeep: "OpenMower's update without a copy isn't finished",
-  pending: "another update or data put back isn't finished",
-  stack: "there's a stack of MowBite OS on the mower the updater didn't make",
+  pending: "another update or data restore isn't finished",
+  stack: "there's a MowBite OS stack on the mower that the updater didn't create",
   prev: "there's no room for both, and OpenMower's version can't be downloaded again from its registry (built here, or no answer)",
-  room: "there isn't room even without OpenMower's version (needs about {need}, {has} there)",
+  room: "there isn't enough room even without OpenMower's version (needs about {need}, {has} free)",
   model: "this mower's model isn't chosen yet",
 };
 // (no model of the release fits this mower)
@@ -701,32 +701,32 @@ const OS_NO_FIT = 'none of its models fits this mower yet';
 // MowBite OS came up and didn't run as it should, OpenMower is back
 const OS_ROLLED_BACK: Record<string, string> = {
   pull: "its image couldn't be downloaded",
-  files: 'the files of its stack are missing in its image',
-  import: "its image can't take OpenMower's map",
+  files: 'the files of its stack are missing from its image',
+  import: "its image can't take over OpenMower's map",
   start: "its stack couldn't be started",
-  health: "its health check didn't pass",
-  halt: 'it stopped itself with a halt',
-  info: "it didn't answer as MowBite OS on the NX60i",
+  health: "its health check failed",
+  halt: 'it stopped itself',
+  info: "it didn't report as MowBite OS on the NX60i",
   state: 'it sent no state of the mower',
   emergency: 'an emergency stop stayed on after it started',
 };
 // not done, or done only in part ({when}: the schedule's start)
 const OS_ERROR: Record<string, string> = {
-  offer: "Not done: it isn't offered right now.",
+  offer: "Not done: the switch isn't offered right now.",
   schedule: 'Not done: the schedule starts the mower at {when}.',
   not_docked: "Not done: the mower wasn't idle in the dock.",
   battery: 'Not done: the battery was below {min} %. OpenMower runs as before, try again once it has charged.',
   firmware: "Not done: the firmware of the mower's board doesn't fit this MowBite OS or couldn't be checked. OpenMower runs as before.",
-  hold: "Not done: MowBite's schedule couldn't be held (mqtt). OpenMower runs as before.",
-  keep: "Nothing changed: OpenMower's data couldn't be kept first.",
+  hold: "Not done: MowBite's schedule couldn't be paused (MQTT). OpenMower runs as before.",
+  keep: "Nothing changed: OpenMower's data couldn't be backed up first.",
   pull: "Nothing changed: MowBite OS couldn't be downloaded. Does the mower have internet?",
-  files: 'Nothing changed: the files of its stack are missing in its image.',
-  import: "Nothing changed: this image of MowBite OS can't take OpenMower's map.",
+  files: 'Nothing changed: the files of its stack are missing from its image.',
+  import: "Nothing changed: this image of MowBite OS can't take over OpenMower's map.",
   stop: "A container couldn't be stopped, see the log.",
-  broker: "A broker still answered where OpenMower's was. OpenMower runs as before.",
-  registry: "Nothing deleted: OpenMower's version can't be had from its registry right now. OpenMower runs as before.",
+  broker: "Another broker still answered at the address of OpenMower's broker. OpenMower runs as before.",
+  registry: "Nothing deleted: OpenMower's version can't be downloaded from its registry right now. OpenMower runs as before.",
   busy: "Not done: MowBite OS isn't idle, it stays.",
-  back: "OpenMower didn't come back. Tap Back to OpenMower to try again, the log says more.",
+  back: "OpenMower didn't come back. Tap Back to OpenMower to try again. The log has more.",
   interrupted: 'Stopped before anything changed (the updater restarted), OpenMower stays.',
 };
 export const OS_TEXTS = {no: OS_NO, rolled_back: OS_ROLLED_BACK, error: OS_ERROR};
@@ -817,7 +817,7 @@ export function osWayOf(s: UpdateState, p: Progress | null, asked?: string): OsW
 }
 export function osHead(way: OsWay): string {
   if (way === 'there') return tr('Switching to MowBite OS…');
-  return way === 'back' ? tr('Back to OpenMower…') : tr("MowBite OS didn't run as it should, back to OpenMower…");
+  return way === 'back' ? tr('Back to OpenMower…') : tr("MowBite OS didn't run as it should, going back to OpenMower…");
 }
 
 // its steps and the one it's on (-1: one not in the list): with drop OpenMower stops and its version goes before the
@@ -847,7 +847,7 @@ export const UPDATER_PLATFORM = 'nx60i';
 // a step's words while it goes on and once it's done, where the way changes them
 export function osStepWords(p: Progress, way: OsWay): [string, string] {
   if (p.step === 'stop' && way !== 'there') return [tr('Stopping MowBite OS'), tr('MowBite OS stopped')];
-  if (p.step === 'back') return way === 'undo' ? [tr('Starting OpenMower again'), tr('OpenMower runs again')] : [tr('Starting OpenMower'), tr('OpenMower runs')];
+  if (p.step === 'back') return way === 'undo' ? [tr('Starting OpenMower again'), tr('OpenMower is running again')] : [tr('Starting OpenMower'), tr('OpenMower is running')];
   return [stepLabel(p), stepTitle(p.step)];
 }
 
@@ -857,11 +857,11 @@ export function osResult(s: UpdateState): PartResult | null {
   const at = stamp(s.status.os_at);
   switch (state) {
     case 'switched': {
-      const data = rest[1] === 'kept' ? tr("It kept its own data from before, OpenMower's changes since then are not in it.") : tr("It took OpenMower's map and mower_params.yaml.");
-      return {text: `${tr('MowBite OS runs in place of OpenMower since {when}.', {when: when(rest[0])})} ${data}`, level: 'ok', at: null};
+      const data = rest[1] === 'kept' ? tr("It kept its own data from before, OpenMower's changes since then are not in it.") : tr("It took over OpenMower's map and mower_params.yaml.");
+      return {text: `${tr('MowBite OS has been running in place of OpenMower since {when}.', {when: when(rest[0])})} ${data}`, level: 'ok', at: null};
     }
     case 'back': {
-      const lost = rest.includes('lost') ? ' ' + tr("OpenMower can't take all of it, some of the map is missing.") : '';
+      const lost = rest.includes('lost') ? ' ' + tr("OpenMower can't take over all of it, part of the map is missing.") : '';
       const map = rest[1] === 'map';
       const text = map
         ? tr('Back on OpenMower since {when}, with the map from MowBite OS.', {when: when(rest[0])})
@@ -870,7 +870,7 @@ export function osResult(s: UpdateState): PartResult | null {
     }
     case 'rolled_back': {
       const why = OS_ROLLED_BACK[rest[0] ?? ''];
-      return {text: tr("MowBite OS didn't run as it should ({why}), OpenMower runs again as before.", {why: why ? tr(why) : rest[0] || '?'}), level: 'warn', at};
+      return {text: tr("MowBite OS didn't run as it should ({why}), OpenMower is running again as before.", {why: why ? tr(why) : rest[0] || '?'}), level: 'warn', at};
     }
     case 'error': {
       const why = OS_ERROR[rest[0] ?? ''];

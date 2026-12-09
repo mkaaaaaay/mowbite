@@ -7,8 +7,22 @@ import {fmt, tr, useLang} from '@/lib/i18n';
 import {RPC} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {answerError} from '@/lib/rpcText';
-import {deleteSound, HELD_MS, leftHeld, loadSounds, playSound, setVolume, SITUATION_NAMES, stopSound, uploadSound, type Sounds} from '@/lib/sound';
+import {
+  deleteSound,
+  HELD_MS,
+  leftHeld,
+  loadSounds,
+  playSound,
+  saveSoundQuiet,
+  setVolume,
+  SITUATION_NAMES,
+  stopSound,
+  uploadSound,
+  type SoundQuiet,
+  type Sounds,
+} from '@/lib/sound';
 import {useEffect, useRef, useState} from 'react';
+import {heardQuiet, QuietChoice, QuietFields, QuietRow, useQuiet, Warn} from './QuietTime';
 import local from './LightSettings.module.css';
 
 // one the app doesn't know readable
@@ -18,6 +32,8 @@ const named = (key: string) => (SITUATION_NAMES[key] ? tr(SITUATION_NAMES[key]) 
 export function SoundSettings({styles}: {styles: Record<string, string>}) {
   useLang();
   const methods = useRpcMethods();
+  // the lights' quiet time, its hours to take over
+  const lightQuiet = useQuiet('light')?.quiet;
   const {sure, confirm} = useSure();
   // undefined: loading, null: it didn't answer
   const [sounds, setSounds] = useState<Sounds | null>();
@@ -35,6 +51,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
     let stop = false;
     loadSounds().then(
       (s) => {
+        heardQuiet('sound', s);
         if (stop) return;
         setSounds(s);
         setVol(s.volume);
@@ -80,7 +97,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
     } catch (e) {
       if (partsOut && leftHeld(e)) held.current = Date.now() + HELD_MS;
       const wait = e instanceof RpcError && e.data?.reason === 'BUSY' && held.current > Date.now();
-      const until = tr('The upload that broke off keeps the mower busy until {time} at the latest, the same file for the same situation goes right away.', {
+      const until = tr('The interrupted upload keeps the mower busy until {time} at the latest. You can upload the same file for the same situation right away.', {
         time: clock(held.current / 1000),
       });
       setNote({situation, text: wait ? `${answerError(e)} ${until}` : answerError(e), error: true});
@@ -127,6 +144,64 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
         </button>
         {note && !note.situation && <p className={note.error ? styles.error : styles.dim}>{note.text}</p>}
       </section>
+      {sounds.quiet && (
+        <QuietFields
+          id="sounds-quiet"
+          kind="sound"
+          status={sounds}
+          styles={styles}
+          save={saveSoundQuiet}
+          reload={loadSounds}
+          onSaved={(q) => setSounds((s) => (s ? {...s, ...q} : s))}
+          sameAs={lightQuiet}
+          after={(q, set) => (
+            <>
+              <QuietChoice
+                label={tr('Warnings')}
+                value={q.warnings}
+                choices={[
+                  ['keep', tr('As loud as usual')],
+                  ['quiet', tr('Like the other sounds')],
+                ]}
+                onChange={(warnings: SoundQuiet['warnings']) => set({warnings})}
+              />
+              {q.warnings === 'keep' ? (
+                <p className={local.small}>{tr('The emergency stop alarm and the announcement before a scheduled start stay as loud as usual.')}</p>
+              ) : (
+                <Warn>
+                  {tr(
+                    q.effect === 'mute'
+                      ? "Then you won't hear the emergency stop alarm and the start announcement either. As loud as usual is safer."
+                      : 'Then the emergency stop alarm and the start announcement are quieter too. As loud as usual is safer.',
+                  )}
+                </Warn>
+              )}
+            </>
+          )}
+        >
+          {(q, set) => (
+            <>
+              <QuietChoice
+                label={tr('Sound then')}
+                value={q.effect}
+                choices={[
+                  ['quieter', tr('Quieter')],
+                  ['mute', tr('Silent')],
+                ]}
+                onChange={(effect: SoundQuiet['effect']) => set({effect})}
+              />
+              {q.effect === 'quieter' && (
+                <QuietRow label={tr('Volume')}>
+                  <label className={styles.field}>
+                    {tr('{n} % of the usual volume', {n: q.volume})}
+                    <input className={local.range} type="range" min={1} max={100} value={q.volume} onChange={(e) => set({volume: Number(e.target.value)})} />
+                  </label>
+                </QuietRow>
+              )}
+            </>
+          )}
+        </QuietFields>
+      )}
       <input
         ref={picker}
         type="file"
@@ -167,7 +242,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
             )}
             {s.file?.source === 'upload' && methods?.has(RPC.soundDelete) && (
               <button type="button" className={styles.linkButton} disabled={!!busy} onClick={() => confirm(s.name, () => void remove(s.name))}>
-                {sure === s.name ? tr('Really delete your own sound?') : tr('Sound of the manufacturer')}
+                {sure === s.name ? tr('Really delete your own sound?') : tr("Manufacturer's sound")}
               </button>
             )}
           </div>

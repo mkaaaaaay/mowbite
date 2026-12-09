@@ -94,9 +94,14 @@ describe('calls while offline', () => {
   }
 
   let client: FakeClient;
+  // the login of MowBite OS set: these calls go in the box of a confirmation
+  let boxed: string[] = [];
+  const confirmed = vi.fn(async (method: string) => ({boxed: method}));
   // a fresh rpc module per test, it asks rpc.methods only once per page load
   const load = async () => {
     vi.resetModules();
+    // confirmed already: the call goes in the box without asking for the password
+    vi.doMock('./auth/login', () => ({boxNeeded: (m: string) => boxed.includes(m), confirmed, confirmedUntil: () => 1, confirmNeeded: (m: string) => new Error(m), reason: () => null}));
     vi.doMock('./mqttClient', () => ({
       getMqttClient: () => client,
       withPrefix: (t: string) => t,
@@ -116,7 +121,19 @@ describe('calls while offline', () => {
   });
   afterEach(() => {
     vi.doUnmock('./mqttClient');
+    vi.doUnmock('./auth/login');
+    boxed = [];
     vi.useRealTimers();
+  });
+
+  it('sends a call that carries a secret only in the box once the login is set', async () => {
+    const {callCommand, callRpc} = await load();
+    client.online();
+    boxed = ['host.wifi_set', 'ntrip.set'];
+    await expect(callCommand('host.wifi_set', {ssid: 'a', password: 'secret12'}, 1000)).resolves.toEqual({boxed: 'host.wifi_set'});
+    await expect(callRpc('ntrip.set', {password: 'x'})).resolves.toEqual({boxed: 'ntrip.set'});
+    expect(JSON.stringify(client.published)).not.toContain('secret12');
+    expect(confirmed).toHaveBeenCalledTimes(2);
   });
 
   it('waits for the connection, then sends and takes the answer', async () => {

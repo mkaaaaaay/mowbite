@@ -1,4 +1,4 @@
-import {clock} from './dates';
+import {clock, localDay} from './dates';
 import {describe, isReasonCode, readable, reasonText} from './events';
 import {forget, fresh} from './fresh';
 import {fmt, tr} from './i18n';
@@ -83,8 +83,8 @@ export const EMPTY_SCHEDULE: Schedule = {
   plans: [],
 };
 
-const PATH = '/cgi-bin/schedule';
-const endpoint = () => apiBase() + PATH;
+export const SCHEDULE_PATH = '/cgi-bin/schedule';
+const endpoint = () => apiBase() + SCHEDULE_PATH;
 
 export function parseSchedule(text: string): Schedule {
   const s: Schedule = {...EMPTY_SCHEDULE, plans: []};
@@ -218,9 +218,9 @@ const REFUSED_LINE: Record<string, () => string> = {
   tz: () => tr('the time zone'),
 };
 export function refusedText(e: ScheduleRefused): string {
-  if (!e.why.startsWith('bad ')) return tr("The mower didn't take the schedule, its time zone was missing. Nothing was changed, this is how the mower has it.");
+  if (!e.why.startsWith('bad ')) return tr("The mower didn't accept the schedule, its time zone was missing. Nothing was changed, this is the schedule on the mower.");
   const line = e.why.slice(4);
-  return tr("The mower didn't take the schedule, it can't read {line} in it. Nothing was changed, this is how the mower has it.", {
+  return tr("The mower didn't accept the schedule, it can't read {line} in it. Nothing was changed, this is the schedule on the mower.", {
     line: REFUSED_LINE[line]?.() ?? line,
   });
 }
@@ -361,7 +361,7 @@ export const SCHEDULE_LOG_TEXT: Record<string, string> = {
   started: 'Started',
   start_failed: "The mower didn't react to the start, still idle a minute later",
   start_refused: 'Not started, the mower turned it down',
-  angle_failed: "The mower didn't take the mowing direction ({detail}°), it mows the way it was set",
+  angle_failed: "The mower didn't accept the mowing direction ({detail}°), it mows as it was set",
   waiting_battery: 'Waiting for the battery ({detail} %)',
   waiting_hold: 'Waiting, an update is running',
   skip_hold: 'Not started, an update was still running after two hours',
@@ -378,25 +378,25 @@ export const SCHEDULE_LOG_TEXT: Record<string, string> = {
   stopped_again: 'Sent home again, it carried on by itself after charging',
   skip_paused: 'Not started, paused for today',
   skip_end: 'Not started, the end time came before the battery was charged',
-  skip_gone: 'Not started, the start time was changed or taken out while it waited',
-  skip_no_area: 'Not started, none of the areas it picks is mowed any more',
+  skip_gone: 'Not started, the start time was changed or removed while it waited',
+  skip_no_area: 'Not started, none of the chosen areas is mowed anymore',
   paused_area: 'Skipped an area paused for today',
   skipped_area: "Skipped an area that wasn't picked",
-  unknown_area: "An area the map doesn't have (an older job?), left it alone",
+  unknown_area: "An area not on the map (an older mow?), left out",
   leftovers_started: 'Started again for the leftovers ({detail} m²)',
   leftovers_little: 'Leftovers too small to go out again ({detail} m²)',
   leftovers_failed: "Leftovers not mowed, the planner didn't answer",
   leftovers_waiting_battery: 'Leftovers: waiting for the battery ({detail} %)',
   undock_failed: 'Undocking failed{reason}, starts again in {more} minutes',
-  start_retry: 'Started again (start {detail} of {more})',
-  stopped_hand: 'Sent home, the time for starts by hand reached',
+  start_retry: 'Started again (attempt {detail} of {more})',
+  stopped_hand: 'Sent home, end time for starts by hand reached',
   skip_clock: "Not started, the mower's clock wasn't confirmed",
   skip_missed: 'Not started, the start time passed while the mower was off or its clock jumped',
   skip_no_position: 'Not started, no position for the sun times',
   skip_not_docked: "Not started, the mower wasn't in the dock",
   // MowBite OS's own words
   stopped_paused: 'Sent home, the areas left are paused',
-  stopped_rain: 'Sent home for rain',
+  stopped_rain: 'Sent home because of rain',
   start_canceled: 'Scheduled start canceled',
 };
 
@@ -406,7 +406,7 @@ export const clockText = (why: string) => reasonText({id: '', t: 0, type: 'MOWIN
 // MowBite OS: start_failed says why in its detail, an event's type when the run ended before it mowed
 const START_FAILED: Record<string, string> = {
   storage: "Not started, the mower couldn't store the start",
-  service: "Not started, the mower's logic didn't take the start",
+  service: "Not started, the mower's logic didn't accept the start",
   timeout: "Not started, the mower didn't get going",
 };
 
@@ -419,8 +419,8 @@ const WEATHER_UNKNOWN: Record<string, string> = {
 
 // retry_skip says why a start isn't tried again after a failed undocking
 const RETRY_SKIP: Record<string, string> = {
-  started: 'Not started again, it was started meanwhile',
-  off: 'Not started again, the schedule was switched off',
+  started: 'Not started again, the mower was started in the meantime',
+  off: 'Not started again, the schedule was turned off',
   end: 'Not started again, the end time had come',
   offline: "Not started again, the mower wasn't reachable",
   emergency: 'Not started again, emergency stop was active',
@@ -443,12 +443,12 @@ const LEFTOVERS_SKIP: Record<string, string> = {
   rain: "Leftovers not mowed, it's raining",
   emergency: 'Leftovers not mowed, emergency stop',
   battery: 'Leftovers not mowed, battery only at {more} % after six hours',
-  end: "Leftovers not mowed, the run's end time had come",
+  end: "Leftovers not mowed, the end time had been reached",
   paused: 'Leftovers not mowed, paused for today',
   forecast: 'Leftovers not mowed, rain was forecast',
   cold: 'Leftovers not mowed, too cold ({more} °C)',
   hold: 'Leftovers not mowed, an update was running',
-  off: 'Leftovers not mowed, switched off meanwhile',
+  off: 'Leftovers not mowed, turned off in the meantime',
   undocked: "Leftovers not mowed, the mower wasn't in the dock",
   clock: "Leftovers not mowed, the mower's clock wasn't confirmed",
   storage: "Leftovers not mowed, the start couldn't be stored",
@@ -658,7 +658,7 @@ const ready = topicStore<Ready | null>(TOPIC.scheduleReady, null, (payload) => {
 });
 export const useScheduleReady = () => useSyncExternalStore(ready.subscribe, ready.get, ready.initial);
 export const readyText = (r: Ready) =>
-  r.ok ? tr('Ready to start as things are now') : tr('Not ready as things are now: {why}', {why: READY_TEXT[r.reason ?? ''] ? tr(READY_TEXT[r.reason!]) : readable(r.reason ?? '?')});
+  r.ok ? tr('Ready to start right now') : tr('Not ready to start right now: {why}', {why: READY_TEXT[r.reason ?? ''] ? tr(READY_TEXT[r.reason!]) : readable(r.reason ?? '?')});
 
 // who started a run beginning at start (unix time), in words, from the schedule's log: its own starts and the ones by
 // hand it saw (the app, Home Assistant, OpenMower's page). a start is logged right before the mower leaves the dock, one
@@ -878,8 +878,3 @@ export const daySun = (tz: string | undefined, pos: {lat: number; lon: number}) 
   const noon = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate(), 12);
   return sunTimes(pos.lat, pos.lon, day, tzOffset(tz, new Date(noon - tzOffset(tz, new Date(noon)) * 60e3)));
 };
-
-// today as YYYY-MM-DD in local time, the scheduler compares it with its own date in the browser's time zone
-export function localDay(d = new Date()): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}

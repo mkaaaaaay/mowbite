@@ -219,7 +219,7 @@ run_done() {
 # semi-automatic mode (manual_pause_mowing, params.set): a job still open (charging at the stop time, or in automatic
 # mode) doesn't carry on by itself once the battery is full. the next start, by hand or by schedule, takes the pause
 # off again. an OpenMower without params.set: for 12 hours it's sent home again whenever it starts mowing, until
-# someone starts it by hand or the job is done. another run begun before the stop time ends it too (the next plan, or by
+# someone starts it by hand or the job is done, also after a restart of the container. another run begun before the stop time ends it too (the next plan, or by
 # hand after this one was sent home), with its own end, but not the plan's start again after a failed undocking. a
 # restart of OpenMower in between doesn't
 send_home_at() {
@@ -242,9 +242,10 @@ send_home_at() {
   fi
   pause_set=""
   rpc_call "$RPC_SET_PARAMS" "{\"params\":{\"$PARAM_MANUAL_PAUSE\":true}}" 10 | grep -q '"result"' && pause_set=1
-  # carried out only now: a container that ends before this does it after its restart
-  stop_done "$3"
+  # carried out only with the pause set: a container that ends before this does it after its restart, and without the
+  # pause the watch below goes on after one
   if [ -n "$pause_set" ]; then
+    stop_done "$3"
     [ -n "$logged" ] || log "stopped_$2"
     return
   fi
@@ -258,6 +259,7 @@ send_home_at() {
     m=$(next_event 30) || sleep 5
     case "$(field "$m" type)" in JOB_COMPLETE | JOB_RESET) run_done "$3"; return ;; esac
   done
+  stop_done "$3"
 }
 
 # what happened to the start that's due, with its time from the plan (at=HH:MM): logged later than that, after the

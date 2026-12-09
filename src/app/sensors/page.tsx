@@ -234,7 +234,7 @@ export default function SensorsPage() {
                       {Math.abs(rpm).toFixed(0)} {tr('rpm')} <TurnIcon reverse={rpm < 0} />
                     </strong>
                     <span className={styles.dim}>
-                      {rpm < 0 ? tr('turning the other way round') : tr('turning the normal way round')}
+                      {rpm < 0 ? tr('turning the other way') : tr('turning the normal way')}
                       {params[PARAM.mowerLogic('randomize_mow_motor_direction')] === true && ` · ${tr('changes with every start')}`}
                     </span>
                     {rpmInfo && <RadialGauge value={Math.abs(rpm)} info={rpmInfo} spin={rpm} />}
@@ -258,7 +258,7 @@ export default function SensorsPage() {
                         : tr(
                             "How far off the position might be, as estimated by the receiver. With an RTK fix it's usually a few cm. The receiver doesn't report fix or float, so MowBite goes by the accuracy: up to 5 cm is an RTK fix, up to the mower's limit (max_position_accuracy) float, which is still usable. Above that the mower ignores the position.",
                           )}
-                      {!os && ` ${tr("The mower switches GPS off while it's idle, docking or leaving the dock.")}`}
+                      {!os && ` ${tr("The mower turns GPS off while it's idle, docking or leaving the dock.")}`}
                     </InfoTip>
                   </>
                 }

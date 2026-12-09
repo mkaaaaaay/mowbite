@@ -101,9 +101,8 @@ interface MapViewProps {
   // how far the current run got in the mower's plan: what's left is drawn, the planned part it has done only if
   // switched on in the layer menu (the track shows what it really drove)
   progress?: {todo: Point[][]};
-  // the mower's icon dressed up: a towel at 42 % of a mow, an umbrella while it sits out the rain (a witch's hat on
-  // halloween comes by itself)
-  costume?: {towel?: boolean; umbrella?: boolean};
+  // the mower's icon dressed up: an umbrella while it sits out the rain (a witch's hat on halloween comes by itself)
+  costume?: {umbrella?: boolean};
   // shapes an edit would give (split pieces, merge result), drawn in two alternating colors
   preview?: Point[][];
   // click on the map where there's no area
@@ -1901,7 +1900,7 @@ function MapView({
           emergency={emergency}
           blades={!sim && track?.at(-1)?.at(-1)?.b === true}
           ghost={halloween.night}
-          costume={{hat: halloween.day, towel: costume?.towel, umbrella: costume?.umbrella}}
+          costume={{hat: halloween.day, umbrella: costume?.umbrella}}
         />
       )}
       {/* the crowns in one of their own too, with the plan and the real edges over them, only where they are (else they'd
@@ -2154,7 +2153,7 @@ function MapView({
           .at(-1);
         if (!owner) return;
         const name = owner.properties.name;
-        const text = name ? tr('Belongs to the area "{name}", tap it after Finish.', {name}) : tr('Belongs to an area, tap it after Finish.');
+        const text = name ? tr('Belongs to the area "{name}", tap the area after Finish.', {name}) : tr('Belongs to an area, tap the area after Finish.');
         setAreaHint((h) => ({text, n: (h?.n ?? 0) + 1}));
         return;
       }

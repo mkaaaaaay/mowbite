@@ -20,7 +20,8 @@ import {
   type Trigger,
 } from '@/lib/incidents';
 import {MAX_NOTE} from '@/lib/incidentLimits';
-import {RPC} from '@/lib/openmower';
+import {INCIDENT_FULL_API, RPC} from '@/lib/openmower';
+import {useOsApi} from '@/lib/mowerOs';
 import {answerError} from '@/lib/rpcText';
 import {savePieces} from '@/lib/saveFile';
 import Link from 'next/link';
@@ -33,6 +34,8 @@ import styles from './Incidents.module.css';
 
 type Kept = {list: Incident[]; status: JournalStatus};
 let cached: Kept | null = null;
+// why the last asking failed while nothing is kept yet, cleared by the next answer
+let failure: unknown = null;
 let askedAt = 0;
 let asking: Promise<void> | null = null;
 // one more after the one going on, asked for while it was out (a delete, a mark)
@@ -57,11 +60,18 @@ function refresh(): Promise<void> {
   return (asking = Promise.all([loadIncidents(), loadJournal()])
     .then(([list, status]) => {
       cached = {list, status};
+      failure = null;
       askedAt = Date.now();
       listeners.forEach((f) => f());
       again(list.some((i) => i.state !== 'done'));
     })
-    .catch(() => again(!cached || cached.list.some((i) => i.state !== 'done')))
+    .catch((e) => {
+      if (!cached) {
+        failure = e;
+        listeners.forEach((f) => f());
+      }
+      again(!cached || cached.list.some((i) => i.state !== 'done'));
+    })
     .finally(() => (asking = null)));
 }
 const subscribe = (f: () => void) => {
@@ -92,8 +102,8 @@ const triggerText = (t: Trigger, withKind: boolean) => {
 };
 
 const DOWNLOAD_FAILED: Record<string, string> = {
-  checksum: 'The download came in broken, try again.',
-  timeout: 'The mower took too long to pack it, try again later.',
+  checksum: 'The download arrived broken. Try again.',
+  timeout: 'The mower took too long to pack it. Try again later.',
 };
 
 type Said = {text: string; error?: boolean} | null;
@@ -104,6 +114,8 @@ function Details({incident}: {incident: Incident}) {
   const [detail, setDetail] = useState<IncidentDetail | null | 'failed'>(() => details.get(incident.id) ?? null);
   const [course, setCourse] = useState(false);
   const [place, setPlace] = useState(false);
+  const [full, setFull] = useState(false);
+  const offersFull = useOsApi() >= INCIDENT_FULL_API;
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Said>(null);
   const {sure, confirm} = useSure();
@@ -128,7 +140,9 @@ function Details({incident}: {incident: Incident}) {
     setBusy(tr('Packing on the mower…'));
     try {
       const progress = (got: number, all: number) => setBusy(tr('Downloading, {pct} %…', {pct: Math.round((got / all) * 100)}));
-      await savePieces(`mowbite-incident-${incident.id}.tar`, 'application/x-tar', (put) => downloadIncident(incident.id, place, progress, put));
+      await savePieces(`mowbite-incident-${incident.id}.tar`, 'application/x-tar', (put) =>
+        downloadIncident(incident.id, {location: place, full: offersFull && full}, progress, put),
+      );
     } catch (e) {
       const own = e instanceof Error ? DOWNLOAD_FAILED[e.message] : undefined;
       setNote({text: own ? tr(own) : answerError(e), error: true});
@@ -145,7 +159,7 @@ function Details({incident}: {incident: Incident}) {
       {detail && detail !== 'failed' && (
         <>
           <p className={styles.dim}>
-            {tr('Kept from {from} to {to}, {n} processes.', {from: clock(detail.from, true), to: clock(detail.to, true), n: detail.processes})}
+            {tr('Saved from {from} to {to}, {n} processes.', {from: clock(detail.from, true), to: clock(detail.to, true), n: detail.processes})}
           </p>
           <ul className={styles.triggers}>
             {detail.triggers.map((t, i) => (
@@ -176,7 +190,7 @@ function Details({incident}: {incident: Incident}) {
                   {clock(l.t, true)} {l.process} {l.text}
                 </span>
               ))}
-              {detail.left > 0 && <span>{tr('{n} lines left out by the mower, they are in the download.', {n: detail.left})}</span>}
+              {detail.left > 0 && <span>{tr("The mower left out {n} lines, they're in the download.", {n: detail.left})}</span>}
             </div>
           )}
         </>
@@ -191,15 +205,22 @@ function Details({incident}: {incident: Incident}) {
               <input type="checkbox" checked={place} onChange={(e) => setPlace(e.target.checked)} />
               {tr('With position and date')}
             </label>
+            {offersFull && (
+              <label className={styles.check}>
+                <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />
+                {tr('Whole runs')}
+              </label>
+            )}
             {/* away from the tick, a tap beside it mustn't ask to delete */}
             <button className={`${logStyles.link} ${styles.end}`} onClick={() => confirm('one', () => void remove())}>
               {sure === 'one' ? tr('Sure? Delete') : tr('Delete')}
             </button>
           </div>
-          {!place && <p className={styles.dim}>{tr('Without the tick the download leaves out the place and the real date, so it can be passed on safely.')}</p>}
+          {!place && <p className={styles.dim}>{tr('Without the check mark the download leaves out the place and the real date, so it can be passed on safely.')}</p>}
+          {offersFull && full && <p className={styles.dim}>{tr('With whole runs from their start instead of only the time around it, the file gets larger.')}</p>}
         </>
       ) : (
-        <p className={styles.dim}>{tr('Still being collected, it can be downloaded once that is done.')}</p>
+        <p className={styles.dim}>{tr("Still being collected, you can download it once that's done.")}</p>
       )}
       <Note note={note} />
     </div>
@@ -257,6 +278,7 @@ function Row({incident}: {incident: Incident}) {
 // the list with what the journal keeps, a moment to mark and deleting all of them
 export function Blackbox() {
   const kept = useIncidents();
+  const refused = useSyncExternalStore(subscribe, () => failure, () => null);
   const [text, setText] = useState('');
   const [marking, setMarking] = useState(false);
   const [note, setNote] = useState<Said>(null);
@@ -269,7 +291,7 @@ export function Blackbox() {
     markIncident(text.trim())
       .then(() => {
         setText('');
-        setNote({text: tr('Kept. It shows up here once it has been collected.')});
+        setNote({text: tr("Saved. It shows up here once it's collected.")});
         void refresh();
       }, failed(setNote))
       .finally(() => setMarking(false));
@@ -287,13 +309,13 @@ export function Blackbox() {
       </p>
       {status && !status.enabled && (
         <p className={styles.warn}>
-          {tr('The journal is off, no incidents are kept.')} <Link href="/settings#journal">{tr('Switch it on')}</Link>
+          {tr('The journal is off, no incidents are saved.')} <Link href="/settings#journal">{tr('Turn it on')}</Link>
         </p>
       )}
-      {status?.enabled && status.problem && <p className={styles.warn}>{tr('No incidents kept right now: {why}', {why: status.problem})}</p>}
+      {status?.enabled && status.problem && <p className={styles.warn}>{tr('No incidents are being saved right now: {why}', {why: status.problem})}</p>}
       {!!inc?.max_bytes && !!inc.max_days && (
         <p className={styles.dim}>
-          {tr('{n} kept, {size} of {max}. They stay {days} days, safety cases {safety}.', {
+          {tr('{n} kept, {size} of {max}. They stay {days} days, safety cases {safety} days.', {
             n: inc.count ?? list?.length ?? 0,
             size: size(inc.bytes ?? 0),
             max: size(inc.max_bytes),
@@ -309,7 +331,7 @@ export function Blackbox() {
       )}
       {throttled.length > 0 && (
         <p className={styles.dim}>
-          {tr('Not kept, they came too often: {what}', {what: throttled.map((t) => `${kindText(t.kind)} (${fmt(t.count ?? 0, 0)}×)`).join(', ')})}
+          {tr('Not saved because they came too often: {what}', {what: throttled.map((t) => `${kindText(t.kind)} (${fmt(t.count ?? 0, 0)}×)`).join(', ')})}
         </p>
       )}
 
@@ -323,14 +345,14 @@ export function Blackbox() {
             onChange={(e) => setText(e.target.value)}
           />
           <button className={styles.button} disabled={marking} onClick={mark}>
-            {tr('Keep the last 5 minutes')}
+            {tr('Save the last 5 minutes')}
           </button>
         </div>
       )}
       <Note note={note} />
 
-      {!list && <p className={styles.dim}>{tr('loading…')}</p>}
-      {list?.length === 0 && <p className={styles.dim}>{tr('No incidents kept.')}</p>}
+      {!list && (refused ? <p className={styles.error}>{answerError(refused)}</p> : <p className={styles.dim}>{tr('loading…')}</p>)}
+      {list?.length === 0 && <p className={styles.dim}>{tr('No incidents saved.')}</p>}
       {!!list?.length && (
         <>
           <ul className={styles.list}>

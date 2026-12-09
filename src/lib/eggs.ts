@@ -7,8 +7,8 @@ import {sunTimes} from './sun';
 import type {Run} from './events';
 import {useEffect, useState, useSyncExternalStore} from 'react';
 
-// a link can set both, to show them to someone: #eggs=rain,towel&eggnow=2026-10-31T21:30 (eggs=off clears them). for
-// this visit only, the progress mustn't stay at 42 % on that phone
+// a link can set both, to show them to someone: #eggs=rain&eggnow=2026-10-31T21:30 (eggs=off clears them), for
+// this visit only
 if (typeof window !== 'undefined') {
   const h = new URLSearchParams(window.location.hash.slice(1));
   try {
@@ -35,7 +35,7 @@ export function eggNow(): Date {
 
 export const isHalloween = (d: Date) => d.getMonth() === 9 && d.getDate() === 31;
 
-// "eggForce" in sessionStorage (e.g. "rain,towel") shows those now, to see them without rain or a mow at 42 %
+// "eggForce" in sessionStorage (e.g. "rain") shows those now, to see them without rain
 const forced = (name: string) => {
   try {
     return (sessionStorage.getItem('eggForce') ?? '').split(',').includes(name);
@@ -44,7 +44,7 @@ const forced = (name: string) => {
   }
 };
 const noChange = () => () => {};
-export const useEggForced = (name: string) => useSyncExternalStore(noChange, () => forced(name), () => false);
+const useEggForced = (name: string) => useSyncExternalStore(noChange, () => forced(name), () => false);
 
 const clock = (d: Date) => d.toTimeString().slice(0, 5);
 

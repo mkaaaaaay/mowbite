@@ -2,6 +2,7 @@ import {useEffect, useSyncExternalStore} from 'react';
 import FEATURES from './containerFeatures.json';
 import {apiBase, mowerFetch, pageFromMower, readMower, readStored, writeMower, writeStored} from './mowers';
 import {isMowbiteOs, systemInfo} from './mowerOs';
+import {isMissingMethod} from './rpc';
 
 // Looks on github for a newer release, only when "Check now" is tapped (it tells github your ip).
 
@@ -183,6 +184,24 @@ export async function containerFetch(url: string, init?: RequestInit): Promise<R
   if (current().none) return null;
   const res = await mowerFetch(url, init);
   if (res.status === 404 && !openMower404) void askMower();
+  return res;
+}
+
+export class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(String(status));
+  }
+}
+
+// the mower hasn't got it: a cgi that isn't there, a method it doesn't know
+export const notThere = (e: unknown) => (e instanceof HttpError && e.status === 404) || isMissingMethod(e);
+
+// a cgi of the mower's container, HttpError when it isn't ok (404 also with no container at all). the gps log is also
+// served by MowBite OS without one: container false asks the mower anyway
+export async function cgi(path: string, init: {signal?: AbortSignal; container?: boolean} = {}): Promise<Response> {
+  const ask = init.container === false ? mowerFetch : containerFetch;
+  const res = await ask(apiBase() + path, {cache: 'no-store', signal: init.signal});
+  if (!res?.ok) throw new HttpError(res?.status ?? 404);
   return res;
 }
 
