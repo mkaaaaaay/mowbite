@@ -1,8 +1,10 @@
 import {fromBase64} from '../base64';
 import {RPC} from '../openmower';
-import {demoFlags} from './flags';
+import {demoFlags, demoOn} from './flags';
 import {sha256Js} from '../sha256';
-import type {Situation, SoundFile} from '../sound';
+import {QUIET_HOURS} from '../quiet';
+import type {BoardSounds, Situation, SoundFile, SoundQuiet, Speaker} from '../sound';
+import {checkedHours, checkedPercent, quietState} from './quiet';
 import {MAX_SOUND_BYTES, PART_BYTES} from '../soundLimits';
 
 // The sounds of a mower with MowBite OS and a speaker for the click tests (sound.*), like the Tron answers them. The
@@ -28,9 +30,31 @@ class Refused extends Error {
 }
 
 
+// the speaker question of a mower without one built in, as window.mowbiteDemoSpeaker says (unset, absent or present);
+// without it the demo has a speaker built in and asks nothing
+function flagSpeaker(): Speaker | null {
+  const v = demoFlags().mowbiteDemoSpeaker;
+  return v === 'unset' || v === 'absent' || v === 'present' ? v : null;
+}
+// the board's own sounds of api 92 as window.mowbiteDemoBoardSounds says (own, quiet, pending, none for null); without
+// it the field is missing as from an older OS
+function flagBoardSounds(): BoardSounds | null | undefined {
+  const v = demoFlags().mowbiteDemoBoardSounds;
+  if (v === 'none') return null;
+  return v === 'own' || v === 'quiet' || v === 'pending' ? v : undefined;
+}
+
+// the mower's quiet time of the sounds before anyone sets one
+const QUIET_DEFAULT: SoundQuiet = {...QUIET_HOURS, effect: 'quieter', volume: 30, warnings: 'keep'};
+
 export function demoSounds(): Record<string, (params: unknown) => unknown> {
   let volume = 60;
+  let quiet: SoundQuiet = {...QUIET_DEFAULT};
+  // an OS from before the quiet time (window.mowbiteDemoNoQuiet)
+  const old = demoOn('NoQuiet');
   const situations = SITUATIONS.map((s) => ({...s}));
+  let speaker = flagSpeaker();
+  let board = flagBoardSounds();
   const find = (name?: string) => {
     const s = situations.find((x) => x.name === name);
     if (!s) throw new Error(`no situation ${name}`);
@@ -38,10 +62,28 @@ export function demoSounds(): Record<string, (params: unknown) => unknown> {
   };
   // the upload under way: its situation, checksum, parts and the bytes so far
   let upload: {situation: string; sha256: string; parts: number; next: number; bytes: Uint8Array[]} | null = null;
-  return {
-    [RPC.soundList]: () => ({situations, volume}),
+  const rpcs: Record<string, (params: unknown) => unknown> = {
+    [RPC.soundList]: () => ({situations, volume, speaker, ...(board !== undefined && {board_sounds: board}), ...(old ? {} : quietState(quiet))}),
+    [RPC.soundTest]: () => ({seconds: 0.6, volume: volume || 60}),
+    [RPC.soundSpeaker]: (params) => {
+      const present = (params as {present?: boolean})?.present;
+      if (typeof present !== 'boolean') throw new Error('present is true or false');
+      speaker = present ? 'present' : 'absent';
+      // after a no the board's sounds are pending, as on a mower that wasn't at rest yet
+      if (board) board = present ? 'quiet' : 'pending';
+      return {speaker, ...(board !== undefined && {board_sounds: board})};
+    },
+    [RPC.soundQuiet]: (params) => {
+      const q = (params as {quiet: SoundQuiet})?.quiet;
+      const hours = checkedHours(q);
+      if (!['mute', 'quieter'].includes(q.effect)) throw new Error('effect is mute or quieter');
+      if (!['keep', 'quiet'].includes(q.warnings)) throw new Error('warnings is keep or quiet');
+      quiet = {...hours, effect: q.effect, volume: checkedPercent(q.volume, 'volume'), warnings: q.warnings};
+      return {quiet};
+    },
     [RPC.soundPlay]: (params) => {
       const s = find((params as {situation?: string})?.situation);
+      if (speaker && speaker !== 'present') throw new Refused('NO_SPEAKER', 'No speaker confirmed for this mower');
       if (!s.file) throw new Refused('NO_FILE', 'No sound file for this situation');
       return {situation: s.name, seconds: s.file.seconds};
     },
@@ -90,4 +132,10 @@ export function demoSounds(): Record<string, (params: unknown) => unknown> {
       return {situation: s.name, source: s.file ? 'vendor' : null, file: s.file};
     },
   };
+  if (old) delete rpcs[RPC.soundQuiet];
+  if (!speaker) {
+    delete rpcs[RPC.soundTest];
+    delete rpcs[RPC.soundSpeaker];
+  }
+  return rpcs;
 }

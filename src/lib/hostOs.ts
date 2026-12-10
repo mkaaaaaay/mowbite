@@ -4,6 +4,7 @@ import {isReasonCode, reasonSentence, reasonText} from './events';
 import {mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
 import {tr} from './i18n';
 import {topicStore} from './mqttClient';
+import type {Last} from './osUpdate';
 import {RPC, SSH_PASSWORD, TOPIC, USB_MODE_MS, TRON_PLATFORM} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
 import {answerError, refusalEvent} from './rpcText';
@@ -52,6 +53,8 @@ export interface HostStatus {
   usb_mode_failed?: {t: number; error: string} | null;
   // only from a host that manages ssh, not on an older one or where it says null
   ssh?: SshState;
+  // the drivers of the platform run (api 72); an installation leaves them off until the setup's step hardware
+  hardware?: boolean;
 }
 
 export function parseHost(text: string): HostStatus {
@@ -66,6 +69,7 @@ export function parseHost(text: string): HostStatus {
     setup_wifi: online && Number.isFinite(s.setup_wifi?.until) ? {until: s.setup_wifi.until} : null,
     ...(online && Number.isFinite(s.usb_mode_failed?.t) && {usb_mode_failed: {t: s.usb_mode_failed.t, error: String(s.usb_mode_failed.error ?? '')}}),
     ...(online && typeof s.ssh?.enabled === 'boolean' && {ssh: {enabled: s.ssh.enabled, password: s.ssh.password === true}}),
+    ...(online && typeof s.hardware === 'boolean' && {hardware: s.hardware}),
   };
 }
 
@@ -80,6 +84,7 @@ export const osOff = (h: HostStatus | undefined): HostOs | null => (h?.os && OFF
 
 // that in words, with the reason the host gives
 export function offText(os: HostOs): string {
+  if (os.revision === null) return tr("MowBite OS isn't installed on this mower.");
   if (os.state === 'stopped') return tr('MowBite OS is stopped.');
   const why = os.reason && reasonText({id: '', t: 0, type: 'HOST_OS', reason: os.reason, ...(os.restarts > 0 && {restarts: os.restarts})});
   return why ? `${tr("MowBite OS isn't running")}: ${why}.` : `${tr("MowBite OS isn't running")}.`;
@@ -96,7 +101,8 @@ export interface Mower {
 // emergency stop, null not at all (anything else, during an update, or a host that doesn't list it). The method is in
 // the mower's list or, with MowBite OS off and its list with it, in the host's own
 export function restartWay(h: HostStatus | undefined, methods: Set<string> | null | undefined, mower: Mower, updating: boolean): 'off' | 'idle' | null {
-  if (!h?.os || updating) return null;
+  // without an installed MowBite OS its service starts nothing
+  if (!h?.os || updating || h.os.revision === null) return null;
   if (!methods?.has(RPC.hostRestartOs) && !hostOffers(h, RPC.hostRestartOs)) return null;
   if (osOff(h)) return 'off';
   return h.os.state === 'running' && mower.live && mower.state === 'IDLE' && !mower.emergency ? 'idle' : null;
@@ -114,14 +120,16 @@ export const useHostTrial = () =>
   useSyncExternalStore(host.subscribe, () => !!host.get()?.trial && hostOffers(host.get(), RPC.hostConfirmStart), () => false);
 export const useHostWifiSsid = () =>
   useSyncExternalStore(host.subscribe, () => (host.get()?.wifi?.state === 'connected' ? host.get()!.wifi!.ssid : null), () => null);
+// the drivers of the platform off (api 72): an installation leaves them off until the setup's step hardware
+export const useHardwareOff = () => useSyncExternalStore(host.subscribe, () => host.get()?.hardware === false, () => false);
 export const useSetupWifiUntil = () => useSyncExternalStore(host.subscribe, () => host.get()?.setup_wifi?.until ?? null, () => null);
 
 // the setup WLAN open, in words
-export const setupWifiText = (until: number) => tr("The mower's setup WLAN is open until {time}.", {time: clock(until)});
+export const setupWifiText = (until: number) => tr("The mower's setup Wi-Fi is open until {time}.", {time: clock(until)});
 
 // the last change of the WLAN in words
 export function wifiText(w: WifiChange): string {
-  if (w.state === 'trying') return tr('The mower tries {ssid}. It keeps it only once it connects.', {ssid: w.ssid});
+  if (w.state === 'trying') return tr('The mower tries {ssid} and keeps it only once it connects.', {ssid: w.ssid});
   if (w.state === 'connected') return tr('The mower is connected to {ssid}.', {ssid: w.ssid});
   const why = w.reason && isReasonCode(w.reason) ? reasonSentence(w.reason, 'UPDATE_REFUSED') : '';
   return `${tr('Not connected to {ssid}.', {ssid: w.ssid})} ${why}`.trim();
@@ -129,6 +137,22 @@ export function wifiText(w: WifiChange): string {
 
 // confirms the start of a newly written system, its trial is over then
 export const confirmStart = () => callCommand<{trial: boolean}>(RPC.hostConfirmStart, {}, 20000);
+
+// a system on trial: its start confirmed only while MowBite OS runs (the host turns it down otherwise), 'failed' when
+// the installing update failed or was turned down, else waiting for MowBite OS
+export function trialWay(h: HostStatus | undefined, last: Last | null | undefined): 'confirm' | 'wait' | 'failed' {
+  if (h?.os?.state === 'running') return 'confirm';
+  return last?.result === 'failed' || last?.result === 'refused' ? 'failed' : 'wait';
+}
+
+// why it failed in words: the reason the message names ("halted: DATA_ERROR"), else the update's own, else the message
+export function trialFailText(last: Last): string {
+  const named = /([A-Z][A-Z_]+)\s*$/.exec(last.message ?? '')?.[1];
+  if (named && isReasonCode(named)) return reasonSentence(named, 'HOST_OS');
+  if (last.reason === 'UNHEALTHY') return tr("It didn't run properly after its first start.");
+  if (last.reason && isReasonCode(last.reason)) return reasonSentence(last.reason, 'UPDATE_REFUSED');
+  return last.message ?? '';
+}
 
 // the WLANs the mower sees, the one in use first, then by signal
 export interface WifiNetwork {
@@ -146,10 +170,10 @@ export const setWifi = (ssid: string, password: string, hidden = false) =>
 // what the host takes: a name of 1 to 32 bytes, a password of 8 to 63 printable ASCII characters or 64 hex digits
 export function wifiProblem(ssid: string, password: string, secure: boolean): string | null {
   const bytes = new TextEncoder().encode(ssid).length;
-  if (bytes < 1 || bytes > 32 || /[\x00-\x1f]/.test(ssid)) return 'The name of the WLAN has 1 to 32 characters.';
-  if (!password) return secure ? 'Enter the password of the WLAN.' : null;
+  if (bytes < 1 || bytes > 32 || /[\x00-\x1f]/.test(ssid)) return 'The Wi-Fi name must have 1 to 32 characters.';
+  if (!password) return secure ? 'Enter the Wi-Fi password.' : null;
   if (/^[0-9A-Fa-f]{64}$/.test(password) || /^[\x20-\x7e]{8,63}$/.test(password)) return null;
-  return 'The password has 8 to 63 characters (letters, digits, signs) or is 64 hex digits.';
+  return 'The password must have 8 to 63 characters (letters, digits, symbols) or be 64 hex digits.';
 }
 
 // SSH for root where the host lists host.ssh and has ssh in its status, else null
@@ -160,8 +184,8 @@ export const setSsh = (enabled: boolean, password = '') => callCommand<SshState>
 // what the host takes as root's password, and both entries the same
 export function sshPasswordProblem(password: string, again: string): string | null {
   const n = [...password].length;
-  if (n < SSH_PASSWORD.min || n > SSH_PASSWORD.max) return tr('The password has {min} to {max} characters.', SSH_PASSWORD);
-  if (/\p{Cc}/u.test(password)) return tr('The password has no control characters.');
+  if (n < SSH_PASSWORD.min || n > SSH_PASSWORD.max) return tr('The password must have {min} to {max} characters.', SSH_PASSWORD);
+  if (/\p{Cc}/u.test(password)) return tr('The password must not contain control characters.');
   if (password !== again) return tr("The two passwords don't match.");
   return null;
 }
@@ -191,15 +215,17 @@ export function hostError(e: unknown): string {
 }
 
 // A Tron restarted into the USB mode of its loader (host.usb_mode): the installer on a PC takes over there, MowBite OS
-// and the app don't reach the mower any more. Only on that platform, the host lists the method on every mower
-export const usbModeOffered = (h: HostStatus | undefined, platform: string | null) => hostOffers(h, RPC.hostUsbMode) && platform === TRON_PLATFORM;
+// and the app don't reach the mower any more. Only on that platform, the host lists the method on every mower; a system
+// on trial came from that installer, also while MowBite OS doesn't run to name its platform
+export const usbModeOffered = (h: HostStatus | undefined, platform: string | null) =>
+  hostOffers(h, RPC.hostUsbMode) && (platform === TRON_PLATFORM || !!h?.trial);
 // answered before the restart; never sent again by itself
 export const usbMode = () => callCommand<{rebooting: boolean}>(RPC.hostUsbMode, {}, USB_MODE_MS);
 // the host's reasons that read as an update's in their own words, as they are for this restart
 const USB_REFUSED: Record<string, string> = {
-  BUSY: 'the mower is working or MowBite OS is starting, wait until it idles',
-  HOLD: 'an update is switching right now, wait until it is done',
-  NO_HOLD: "MowBite OS couldn't hold the mower still, try again in a moment",
+  BUSY: "the mower is working or MowBite OS is starting, wait until it's idle",
+  HOLD: "an update is switching over right now, wait until it's done",
+  NO_HOLD: "MowBite OS couldn't stop the mower, try again in a moment",
 };
 // why the host turned it down
 export function usbModeError(e: unknown): string {

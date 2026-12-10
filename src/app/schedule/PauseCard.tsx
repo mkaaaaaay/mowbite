@@ -3,7 +3,8 @@
 import type {Area} from '@/app/map/editing';
 import {dayLabel, parseDay} from '@/lib/dates';
 import {tr} from '@/lib/i18n';
-import {localDay, scheduleNow, type Schedule} from '@/lib/schedule';
+import {localDay} from '@/lib/dates';
+import {scheduleNow, type Schedule} from '@/lib/schedule';
 import {useState} from 'react';
 import styles from './page.module.css';
 
@@ -27,7 +28,7 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
   return (
     <section className={styles.card}>
       <h2>{tr('Pause')}</h2>
-      {!schedule.enabled && <p className={styles.dim}>{tr("The schedule is switched off, a pause only matters once it's on.")}</p>}
+      {!schedule.enabled && <p className={styles.dim}>{tr("The schedule is turned off, a pause only matters once it's on.")}</p>}
       {pause ? (
         <div className={styles.row}>
           <strong>
@@ -40,7 +41,7 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
           </button>
         </div>
       ) : (
-        <p className={styles.dim}>{tr('Leave out mowing for a few days, e.g. a party, new seed or a holiday. Afterwards the schedule runs as usual again.')}</p>
+        <p className={styles.dim}>{tr('Skip mowing for a few days, e.g. for a party, new seed or a vacation. Afterwards the schedule runs as usual again.')}</p>
       )}
       {/* while one runs only ending it, so a tap doesn't put a shorter one over it */}
       {!pause && mowAreas.length > 1 && (
@@ -60,7 +61,7 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
       )}
       {!pause && (
       <div className={styles.areas}>
-        <button onClick={() => start(today)}>{tr('Just today')}</button>
+        <button onClick={() => start(today)}>{tr('Today only')}</button>
         <label className={styles.until}>
           {tr('until')}
           <input type="date" min={today} value={day} onChange={(e) => setDay(e.target.value)} />

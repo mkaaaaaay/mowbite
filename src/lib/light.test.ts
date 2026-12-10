@@ -1,5 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {colorsUsed, fitted, statesOf, type Lights} from './light';
+import {quietState} from './demo/quiet';
+import {QUIET_DEFAULT} from './demo/light';
+import {colorsUsed, fitted, fittedQuiet, statesOf, type Lights} from './light';
+import {quietProblem} from './quiet';
 
 const limits = {colors: 4, min_period: 0.2, max_period: 20, max_preview: 10};
 
@@ -28,5 +31,34 @@ describe('the lights', () => {
   it("show every state, one the mower's list doesn't have after the others", () => {
     const l = {states: ['IDLE', 'MOWING'], profile: {MOWING: {effect: 'solid'}, NEW: {effect: 'off'}}} as unknown as Lights;
     expect(statesOf(l)).toEqual(['IDLE', 'MOWING', 'NEW']);
+  });
+});
+
+describe('the quiet time', () => {
+  const q = {...QUIET_DEFAULT, mode: 'time' as const};
+  it('needs two times as HH:MM that differ, only at set hours', () => {
+    expect(quietProblem(q)).toBeNull();
+    expect(quietProblem({...q, to: '22:00'})).toBe('same');
+    expect(quietProblem({...q, from: ''})).toBe('time');
+    expect(quietProblem({...q, from: '24:00'})).toBe('time');
+    expect(quietProblem({...q, mode: 'dark', from: '', to: ''})).toBeNull();
+  });
+
+  it('keeps the brightness a whole number from 1 to 100', () => {
+    expect(fittedQuiet({...q, brightness: 0}).brightness).toBe(1);
+    expect(fittedQuiet({...q, brightness: 33.6}).brightness).toBe(34);
+    expect(fittedQuiet({...q, brightness: 250}).brightness).toBe(100);
+  });
+
+  it('in the demo, is quiet across midnight and names the next change', () => {
+    const at = (h: number, m = 0) => new Date(2026, 11, 5, h, m);
+    const night = quietState(q, at(23));
+    expect(night.quiet_now).toBe(true);
+    expect(new Date(night.quiet_next! * 1000)).toEqual(new Date(2026, 11, 6, 7, 0));
+    const day = quietState(q, at(12));
+    expect(day.quiet_now).toBe(false);
+    expect(new Date(day.quiet_next! * 1000)).toEqual(new Date(2026, 11, 5, 22, 0));
+    expect(quietState({...q, from: '01:00', to: '05:00'}, at(3)).quiet_now).toBe(true);
+    expect(quietState({...q, mode: 'never'}, at(23))).toEqual({quiet: {...q, mode: 'never'}, quiet_now: false, quiet_next: null});
   });
 });

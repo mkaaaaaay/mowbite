@@ -8,6 +8,7 @@ import {lifeOf, type GardenLife} from './gardenLife';
 import {LookSwatch} from './gardenLook';
 import {useEffect, useSyncExternalStore} from 'react';
 import {createPortal} from 'react-dom';
+import RemoteStop from './RemoteStop';
 import styles from './MapLookSettings.module.css';
 
 // How the maps look, opened with the gear on the map: the mower's and the docking station's icon, the colors and an
@@ -17,7 +18,7 @@ import styles from './MapLookSettings.module.css';
 export const LIFE: [keyof GardenLife, string][] = [
   ['sun', "Light and shadows by the sun's position"],
   ['season', 'Season and weather on the lawn'],
-  ['growth', 'Lawn growing back, cut where the mower goes'],
+  ['growth', 'Lawn growing back, freshly cut where the mower drives'],
   ['edge', 'A mowing edge of stones'],
 ];
 
@@ -133,7 +134,7 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         </div>
         <p className={styles.dim}>
           {tr(
-            "Garden draws the map from above like the guides: the lawn in stripes along each area's mowing direction, ways as gravel, obstacles as a picture. With an area picked, its picture can be changed under the map, without one it follows the name (pond, tree, pool, house ...).",
+            "Garden draws the map from above like the guides: the lawn in stripes along each area's mowing direction, ways as gravel, obstacles as a picture. With an area selected, you can change its picture below the map, otherwise it follows the name (pond, tree, pool, house …).",
           )}
         </p>
         {settings.mapStyle === 'garden' && onDecorate && (
@@ -151,7 +152,7 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
               </label>
             ))}
             {life.season && !settings.weather && (
-              <p className={styles.dim}>{tr('Snow and rain on the lawn come with the weather: switch on "Show the weather for the garden" in the settings.')}</p>
+              <p className={styles.dim}>{tr('Snow and rain on the lawn come with the weather: turn on "Show the weather for the garden" in the settings.')}</p>
             )}
           </div>
         )}
@@ -174,7 +175,7 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
       </section>
 
       <section className={styles.section}>
-        <h3>{tr('Docking station icon')}</h3>
+        <h3>{tr('Dock icon')}</h3>
         <IconChoice icons={DOCK_ICONS} value={icons.dock ?? DOCK_ICONS[0].key} onChange={(k) => setIcon('dock', k)} />
         <SizeSlider value={icons.dockSize ?? 1} onChange={(v) => setIcon('dockSize', v)} />
         <IconPreview icons={icons} />
@@ -193,7 +194,7 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         </div>
         <p className={styles.dim}>
           {settings.mapStyle === 'garden'
-            ? tr("In the garden style only the mower, the docking station, the mower's outline and the cut width take them, the rest has the garden's colors.")
+            ? tr("In the garden style they only apply to the mower, the dock, the mower's outline and the cut width, the rest uses the garden's colors.")
             : tr('Used on every map in the app.')}
         </p>
         <div className={styles.colors}>
@@ -221,13 +222,13 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         <h3>{tr('Aerial imagery')}</h3>
         <p className={styles.dim}>
           {tr(
-            'Official open orthophotos are built in where a country offers them for free: Germany (all states except Saarland), Austria, Switzerland, the Netherlands, Belgium, Luxembourg, France, Spain, Czechia, Finland and the USA. Anywhere else you can add a tile source you are allowed to use: an XYZ url with {z}, {x} and {y}, or a WMS url in EPSG:3857 with {bbox}. It shows up as an extra choice on the map, and you are responsible for its terms of use.',
+            'Official open orthophotos are built in where a country offers them for free: Germany (all states except Saarland), Austria, Switzerland, the Netherlands, Belgium, Luxembourg, France, Spain, Czechia, Finland and the USA. Anywhere else you can add a tile source you are allowed to use: an XYZ URL with {z}, {x} and {y}, or a WMS URL in EPSG:3857 with {bbox}. It shows up as an extra choice on the map, and you are responsible for its terms of use.',
             {z: '{z}', x: '{x}', y: '{y}', bbox: '{bbox}'},
           )}
         </p>
         {/* saved when leaving the field, not on every key */}
         <label className={styles.field}>
-          {tr('Tile url')}
+          {tr('Tile URL')}
           <input
             key={'url' + (imageryUrl ?? '')}
             defaultValue={imageryUrl ?? ''}
@@ -237,7 +238,7 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         </label>
         {imageryUrl && !isTileUrl(imageryUrl) && (
           <span className={styles.error}>
-            {tr('The url needs to start with http(s) and contain {z}, {x} and {y}, or {bbox} for a WMS.', {z: '{z}', x: '{x}', y: '{y}', bbox: '{bbox}'})}
+            {tr('The URL must start with http(s) and contain {z}, {x} and {y}, or {bbox} for a WMS.', {z: '{z}', x: '{x}', y: '{y}', bbox: '{bbox}'})}
           </span>
         )}
         <label className={styles.field}>
@@ -297,6 +298,7 @@ export function MapLookPanel({onClose, onDecorate}: {onClose: () => void; onDeco
         </div>
         <MapLookSettings onDecorate={onDecorate} />
       </div>
+      <RemoteStop />
     </div>,
     document.body,
   );

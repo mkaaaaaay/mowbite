@@ -22,11 +22,11 @@ export function EmergencyBlock() {
         </span>
         <h3>{tr('Emergency stop')}</h3>
       </div>
-      <p>{tr('The emergency stop is still on. The next action counts once it is released.')}</p>
+      <p>{tr('The emergency stop is still on. The next action counts once it is cleared.')}</p>
       {refused && <p className={styles.refused}>{resetRefusedText(refused)}</p>}
       {!refused && note && <p className={note.warn ? styles.refused : undefined}>{note.text}</p>}
       <button type="button" className={styles.button} data-primary disabled={!live} onClick={reset}>
-        {tr('Reset emergency')}
+        {tr('Reset emergency stop')}
       </button>
     </div>
   );

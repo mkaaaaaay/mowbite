@@ -66,8 +66,8 @@ export const activityText = (a: string) => (ACTIVITIES[a] ? tr(ACTIVITIES[a]) : 
 // a reason of the book in words: the reason of the event it names, an emergency by its bit, an event without one by
 // its name in the activity
 export function stopReasonText(reason: string): string {
-  if (reason === 'UNKNOWN') return tr('no event told why');
-  if (reason === 'STANDSTILL') return tr('stood still while busy');
+  if (reason === 'UNKNOWN') return tr('no event gave the reason');
+  if (reason === 'STANDSTILL') return tr('stood still while working');
   if (reason === 'MARK') return reasonText({id: '', t: 0, type: 'INCIDENT', reason});
   const [type, why = ''] = reason.split('/');
   if (type === 'EMERGENCY') {

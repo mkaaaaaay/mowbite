@@ -94,7 +94,7 @@ describe('a setting of the mower kept by the container', () => {
     cgi.file = 'enabled 1\n/mower_logic/gps_timeout 15\n';
     cgi.getFail = true;
     const posts = cgi.posts;
-    await expect(setOpenMowerParam('docking_retry_count', 6)).rejects.toThrow("Set on the mower, but MowBite couldn't keep it");
+    await expect(setOpenMowerParam('docking_retry_count', 6)).rejects.toThrow("Set on the mower, but MowBite couldn't save it past a restart");
     expect(cgi.posts).toBe(posts);
     expect(cgi.file).toBe('enabled 1\n/mower_logic/gps_timeout 15\n');
     expect(sets.at(-1)).toEqual({'/mower_logic/docking_retry_count': 6});

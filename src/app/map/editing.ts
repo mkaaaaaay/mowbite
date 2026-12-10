@@ -12,7 +12,7 @@ export type UpdateArea = (patch: Partial<AreaProperties>, undoable?: boolean) =>
 // the same points, also when they came back from the mower after a save
 export const sameOutline = (a: Point[], b: Point[]) => a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y));
 
-// map contract: a ring drawn or reshaped by hand is a hard edge (drawn true) without the body that recorded it, one only
+// map contract: a ring drawn or reshaped by hand (drawn true) has no body that recorded it, drawnEdge says what it is, one only
 // recorded by driving is the path of the mower's middle. the rings new or reshaped from prev to next get it, pins aren't rings
 export function markDrawn(next: MowerMap, prev: MowerMap | null): MowerMap {
   const before = new Map(prev?.areas.map((a) => [a.id, a.outline]));
@@ -90,11 +90,23 @@ export function pinTiles(looks: readonly string[]): string[] {
 
 export const AREA_TYPES = [
   {value: 'mow', label: 'Mowing area', hint: 'driven on and mowed'},
-  {value: 'nav', label: 'Navigation area', hint: 'driven on but not mowed, e.g. a path between two lawns'},
-  {value: 'obstacle', label: 'Obstacle', hint: 'no-go zone, keep it inside a mowing area'},
-  {value: 'decor', label: 'Decoration', hint: 'only a picture on the map, the mower ignores it (lying in a lawn, it mows over it)'},
+  {value: 'nav', label: 'Navigation area', hint: 'driven on but not mowed, for example a path between two lawns'},
+  {value: 'obstacle', label: 'Obstacle', hint: 'not driven on, should lie inside a mowing area'},
+  {value: 'decor', label: 'Decoration', hint: 'only a picture on the map, the mower ignores it (if it lies in a lawn, the mower mows over it)'},
   {value: 'draft', label: 'Draft', hint: 'ignored by the mower'},
 ];
+
+// the areas whose drawn line can be the path of the mower's middle: mowing and navigation areas, not one the lanes go
+// around, and obstacles where the planner takes it for them (obstacles, OBSTACLE_EDGE_API), else their line is hard
+export const edgeChoice = (p: AreaProperties, obstacles = false) =>
+  p.drawn === true && (p.type === 'obstacle' ? obstacles : (p.type === 'mow' || p.type === 'nav') && p.mow_around !== true);
+// what the drawn line counts as: its own value, without one what the planner says it takes on an active area or any
+// obstacle. only "centre" is the path of the middle, anything else and nothing at all is a hard edge
+export const drawnEdge = (p: AreaProperties, plannerDefault?: string): 'hard' | 'centre' =>
+  (p.drawn_edge ?? (p.active !== false || p.type === 'obstacle' ? plannerDefault : undefined)) === 'centre' ? 'centre' : 'hard';
+// a change of the area that takes the choice away takes its value along
+export const withEdge = (area: Area, patch: Partial<AreaProperties>, obstacles = false): Partial<AreaProperties> =>
+  area.properties.drawn_edge !== undefined && !edgeChoice({...area.properties, ...patch}, obstacles) ? {...patch, drawn_edge: undefined} : patch;
 
 // an active obstacle given another type: the mower no longer keeps out of it and plans over the place
 export const obstacleLost = (area: Area, type: string | undefined) =>
@@ -107,8 +119,8 @@ export function mergeLoss(area: Area, other: Area): string | null {
   if ((area.properties.type ?? 'draft') === (other.properties.type ?? 'draft')) return null;
   const words = {name: other.properties.name || tr('unnamed'), into: area.properties.name || tr('this one'), type: typeLabel(area.properties.type)};
   return obstacleLost(other, area.properties.type)
-    ? tr('{name} is an obstacle the mower keeps out of. Merged into {into} it takes its type ({type}) and the mower plans over that place.', words)
-    : tr('{name} is of another type ({from}). Merged into {into} it takes its type ({type}).', {...words, from: typeLabel(other.properties.type)});
+    ? tr('{name} is an obstacle the mower keeps out of. Merged into {into}, it takes that type ({type}) and the mower plans over that place.', words)
+    : tr('{name} is of another type ({from}). Merged into {into}, it takes that type ({type}).', {...words, from: typeLabel(other.properties.type)});
 }
 
 export const DEG = Math.PI / 180;

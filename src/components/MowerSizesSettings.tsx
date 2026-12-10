@@ -106,7 +106,7 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
       store(null, {keepRectangle: undefined});
       return setState({saved: true});
     }
-    if (!sizesBody(next)) return setState({error: tr('Width and the lengths to the front and back are needed.')});
+    if (!sizesBody(next)) return setState({error: tr('Enter the width and the lengths to the front and back.')});
     if (o) next.outline = o;
     // the rectangle saved for a model's sizes is kept, an outline saved with them ends a kept one
     store(next, {keepRectangle: o ? undefined : autoOutlineModel(next) ? true : keep});
@@ -162,16 +162,16 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
 
   return (
     <section className={styles.card}>
-      <h2>{tr('Mower sizes')}</h2>
+      <h2>{tr('Mower dimensions')}</h2>
       <p className={styles.dim}>
         {tr(
-          "Optional, measured from the middle between the rear drive wheels (the point OpenMower follows). With them the map shows the mower's outline, the strip its blade really cuts and the lawn's real edges, each can be switched on and off under the map's layers. The map itself and the mowing plan stay as they are.",
+          "Optional, measured from the middle between the rear drive wheels (the point OpenMower follows). With them the map shows the mower's outline, the strip its blade really cuts and the lawn's real edges, each can be turned on and off under the map's layers. The map itself and the mowing plan stay as they are.",
         )}
       </p>
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
         <select value={model} onChange={(e) => pick(e.target.value)}>
-          <option value="">{tr('Other mower: enter the sizes below')}</option>
+          <option value="">{tr('Other mower: enter the dimensions below')}</option>
           {MOWER_MODELS.map((m) => (
             <option key={m.key} value={m.key}>
               {m.label}
@@ -180,10 +180,10 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
         </select>
       </label>
       {sketch && <MowerSketch body={sketch} antenna={antenna} />}
-      {outline && <p className={styles.dim}>{outlineModel ? tr('Outline of the {model}, measured {where}. It counts for this model only.', {model: outlineModel.label, where: measuredWhere(outlineModel)}) : tr('A stored outline that is none of the models: pick the model again or enter the sizes.')}</p>}
+      {outline && <p className={styles.dim}>{outlineModel ? tr('Outline of the {model}, measured {where}. It applies to this model only.', {model: outlineModel.label, where: measuredWhere(outlineModel)}) : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}</p>}
       {taken && (
         <p className={styles.dim}>
-          {tr("Picked by itself: the sizes match this model exactly.")}{' '}
+          {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
           <button className={styles.linkButton} onClick={toRectangle}>
             {tr('Keep the rectangle')}
           </button>
@@ -227,7 +227,7 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
           </button>
         )}
         {state.saved && <span className={styles.dim}>{tr('Saved.')}</span>}
-        {state.picked && <span className={styles.dim}>{tr('Filled in, save to keep them.')}</span>}
+        {state.picked && <span className={styles.dim}>{tr('Filled in. Save to keep the dimensions.')}</span>}
         {state.error && <span className={styles.error}>{state.error}</span>}
       </div>
       {antennaFields}

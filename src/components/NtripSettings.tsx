@@ -91,7 +91,7 @@ export function NtripSettings({styles}: {styles: Record<string, string>}) {
           {tr('Login: {what}', {what: login})}
         </p>
       )}
-      {!canSet && <p className={styles.dim}>{tr("The access is set on the mower itself, this mower doesn't take it from the app.")}</p>}
+      {!canSet && <p className={styles.dim}>{tr("The access is set on the mower itself, this mower doesn't accept it from the app.")}</p>}
       {(canSet || (canDelete && access.configured)) && !idle && <p className={styles.dim}>{tr('Only possible while the mower is idle.')}</p>}
       {form && (
         <>
@@ -115,7 +115,7 @@ export function NtripSettings({styles}: {styles: Record<string, string>}) {
               </button>
             ))}
           </div>
-          <p className={styles.dim}>{tr('Version 2 fits nearly every service. Take 1 only if yours says so.')}</p>
+          <p className={styles.dim}>{tr('Version 2 fits nearly every service. Use 1 only if yours requires it.')}</p>
           <label className={styles.field}>
             {tr('User')}
             <input
@@ -142,7 +142,7 @@ export function NtripSettings({styles}: {styles: Record<string, string>}) {
           </label>
           <p className={styles.dim}>{tr('User and password only go to the mower. It never shows them again, the app does not keep them.')}</p>
           {loginDropped(access, form) && (
-            <p className={styles.error}>{tr('The stored login only counts for the host and port it was saved with: enter user and password again, left empty the caster is used without a login.')}</p>
+            <p className={styles.error}>{tr('The stored login only applies to the host and port it was saved with: enter user and password again. If you leave them empty, the caster is used without a login.')}</p>
           )}
         </>
       )}

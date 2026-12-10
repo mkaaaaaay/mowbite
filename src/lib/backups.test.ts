@@ -103,7 +103,7 @@ describe('parseMapFile', () => {
     expect(why({areas: [{...area, id: ''}]})).toEqual(['An area in the file has no id.', undefined]);
     expect(why({areas: [area, {...area}]})).toEqual(['Two areas in the file have the same id ({id}).', 'x']);
     expect(why({areas: [{...area, outline: [null]}]})).toEqual(["Area {id} in the file has points that aren't numbers.", 'x']);
-    expect(why({areas: [area], docking_stations: [{}]})).toEqual(['A docking station in the file has no position or heading.', undefined]);
+    expect(why({areas: [area], docking_stations: [{}]})).toEqual(['A dock in the file has no position or heading.', undefined]);
     expect(why({})).toEqual(["That file doesn't look like a map.", undefined]);
   });
 });
@@ -129,11 +129,11 @@ describe('how many are kept', () => {
 
   it('says the most made by hand the container keeps', async () => {
     net.keep = 'auto=30 hand=40';
-    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('40 backups made by hand');
+    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('40 backups you made yourself');
   });
 
   it('says it without a number when the container does not tell it', async () => {
     net.keep = null;
-    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('no more backups made by hand');
+    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('no more backups you made yourself');
   });
 });

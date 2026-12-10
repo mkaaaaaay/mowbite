@@ -22,6 +22,8 @@ export type SystemInfo = {
   stop_release?: StopRelease | null;
   blade_height?: BladeHeight | null;
   setup_wifi_gesture?: SetupWifiGesture | null;
+  // how MowBite OS gets its updates: native, bundles through its host; compose, the image as a whole by hand
+  update_path?: string | null;
 };
 // the buttons at the mower that open its setup WLAN: button pressed presses times within within_s, open for open_s
 export type SetupWifiGesture = {button: string | null; presses: number; within_s: number; open_s: number};
@@ -136,9 +138,13 @@ export function usePlatform(): 'os' | 'om' | null {
 
 export const useMowbiteOs = (): boolean => usePlatform() === 'os';
 // the platform MowBite OS runs on (system.info), null on OpenMower and until it's known
-export function useOsPlatform(): string | null {
+const platformOf = (i: SystemInfo | null | undefined) => (isMowbiteOs(i) ? (i!.platform ?? null) : null);
+export const knownOsPlatform = () => platformOf(known);
+export const useOsPlatform = (): string | null => platformOf(useSystemInfo());
+// how MowBite OS says it's updated (system.info update_path), null on OpenMower, where it doesn't say and until it's known
+export function useOsUpdatePath(): string | null {
   const i = useSystemInfo();
-  return isMowbiteOs(i) ? (i!.platform ?? null) : null;
+  return isMowbiteOs(i) ? (i!.update_path ?? null) : null;
 }
 // for what only OpenMower has: false until it's known
 export const useOpenMower = (): boolean => usePlatform() === 'om';

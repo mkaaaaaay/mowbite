@@ -84,7 +84,9 @@ import {fmt, tr, useLang} from '@/lib/i18n';
 import {isDemo, pageFromMower} from '@/lib/mowers';
 import {useOpenMower, useOsPlatform} from '@/lib/mowerOs';
 import {useThemeChoice} from '@/lib/theme';
-import {APP_VERSION, useUpdates} from '@/lib/updates';
+import {APP_VERSION, COUNT_TEXT, useUpdates} from '@/lib/updates';
+import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {RPC} from '@/lib/openmower';
 import local from './AutoUpdate.module.css';
 import os from './OsUpdate.module.css';
 import {PlatformPicture} from './setup/PlatformPicture';
@@ -137,7 +139,7 @@ export function DockgeUpdateGuide() {
           </a>
         </li>
         <li>{tr('Pick the stack "mowbite" on the left.')}</li>
-        <li>{tr('Tap "Update". Dockge fetches the newest version and starts it, that takes a minute.')}</li>
+        <li>{tr('Tap "Update". Dockge fetches the newest version and starts it, that takes about a minute.')}</li>
         <li>{tr('Reload this page. Your settings stay, they are kept apart from the app.')}</li>
       </ol>
     </details>
@@ -165,7 +167,7 @@ function AddUpdater() {
         <li>{tr('Pick the stack "mowbite" and tap "Edit".')}</li>
         <li>
           {tr(
-            'In compose.yaml, at the very end there\'s "volumes:" with "settings:" under it. Paste the lines below just above that "volumes:" line, as they are: they start with two spaces, like "mowbite:" further up.',
+            'In compose.yaml, at the very end there\'s "volumes:" with "settings:" under it. Paste the lines below directly above that "volumes:" line, as they are: they start with two spaces, like "mowbite:" further up.',
           )}
         </li>
         <li>{tr('Tap "Save", then "Update": that also gets the newest MowBite, which these updates need.')}</li>
@@ -187,14 +189,14 @@ const AS_OS: Record<string, string> = {openmower: 'os', mowbite: 'app', planner:
 
 const TAG: Record<Availability, string> = {
   yes: 'Update available',
-  switch: 'Switch to the version picked',
+  switch: 'Switch to the selected version',
   no: 'Up to date',
   failed: 'Skipped',
   unknown: 'Not known yet',
   local: 'Built here',
 };
 
-const FROM_REGISTRY = 'This is a version built on its own, not one from its registry. "Update" swaps it for the one from there.';
+const FROM_REGISTRY = 'This is a custom-built version, not one from its registry. "Update" replaces it with the one from there.';
 
 // the mark of a part: something new, just updated, left out or up to date
 function tagOf(available: Availability, fresh: boolean): Tag {
@@ -258,7 +260,7 @@ function NoKeepOffer({s, part, locked, onYes}: {s: UpdateState; part: Part; lock
     <>
       <span className={local.warn}>
         {tr(
-          "Both versions don't fit side by side. This way the version that runs is deleted first, then the new one downloaded ({size}). Until then the mower has no OpenMower and can't mow.",
+          "Both versions don't fit side by side. So the running version is deleted first, then the new one is downloaded ({size}). Until then the mower has no OpenMower and can't mow.",
           {size: offer.size},
         )}
       </span>
@@ -299,9 +301,9 @@ function MissingNote({s}: {s: UpdateState}) {
   return (
     <>
       <span className={local.error}>{tr("OpenMower isn't on the mower right now, the mower can't mow.")}</span>
-      <span className={local.dim}>{m.next ? tr('Next try by itself: {when}.', {when: m.next}) : tr('No more tries by itself: tap Try again.')}</span>
+      <span className={local.dim}>{m.next ? tr('Next automatic try: {when}.', {when: m.next}) : tr('No more automatic tries: tap Try again.')}</span>
       {m.fresh && by('By hand in a terminal on the mower, the new version:', m.fresh)}
-      {by(m.fresh ? 'or the version before:' : 'By hand in a terminal on the mower, the version before:', m.before)}
+      {by(m.fresh ? 'or the previous version:' : 'By hand in a terminal on the mower, the previous version:', m.before)}
     </>
   );
 }
@@ -452,7 +454,7 @@ function PartCard({
     return (
       <OffCard id={part}>
         {head}
-        {queued && <span className={local.dim}>{tr('Next in line, after the one updating now.')}</span>}
+        {queued && <span className={local.dim}>{tr('Next in line.')}</span>}
       </OffCard>
     );
 
@@ -464,7 +466,7 @@ function PartCard({
       {p.kind === 'image' && info.available === 'local' && (
         <span className={local.dim}>
           {part === 'mowbite'
-            ? tr('This is a version built on its own, not one from GitHub. "Update" swaps it for the {channel} version from GitHub.', {
+            ? tr('This is a custom-built version, not one from GitHub. "Update" replaces it with the {channel} version from GitHub.', {
                 channel: channel === 'stable' ? tr('Stable') : tr('Beta'),
               })
             : tr(FROM_REGISTRY)}
@@ -472,13 +474,13 @@ function PartCard({
       )}
       {releases && channel === 'stable' && (
         <span className={local.dim}>
-          {tr('Stable is the newest release without "beta". It can be older than the beta that runs now, going there leaves out what came since.')}
+          {tr('Stable is the newest release without "beta". It can be older than the beta running now, and switching to it drops what came since.')}
         </span>
       )}
       {p.kind === 'openmower' && lacksPlanner(String(s.conf.openmower ?? 'edge')) && plannerHere && (
         <span className={local.warn}>
           {tr(
-            "With this version the MowBite Planner doesn't work: it needs two changes that came with OpenMower 1.5.0 (OM_PLANNER=external and keeping the planner's settings per area). MowBite also loses the mowing plan from the mower, OpenMower's settings, the ROS log, dropping an interrupted job and areas set to not mow.",
+            "With this version the MowBite Planner doesn't work: it needs two changes that came with OpenMower 1.5.0 (OM_PLANNER=external and keeping the planner's settings per area). MowBite also loses the mowing plan from the mower, OpenMower's settings, the ROS log, dropping an interrupted mow and areas set to not mow.",
           )}
         </span>
       )}
@@ -504,7 +506,7 @@ function PartCard({
 
       {(result?.level === 'ok' || canBack) && (
         <button className={os.more} aria-expanded={open} onClick={() => setOpen(!open)}>
-          {tr('Details and the version before')}
+          {tr('Details and the previous version')}
         </button>
       )}
       {open && (
@@ -512,15 +514,15 @@ function PartCard({
           {result?.level === 'ok' && <LastTime r={result} />}
           {canBack && !ask && (
             <>
-              <span className={local.dim}>{tr('Something is wrong since the last update? Then go back to the version before.')}</span>
+              <span className={local.dim}>{tr('Something is wrong since the last update? Then go back to the previous version.')}</span>
               <button className={local.control} disabled={locked} onClick={() => setAsk(true)}>
-                {tr('Back to the version before')}
+                {tr('Back to the previous version')}
               </button>
             </>
           )}
           {canBack && ask && (
             <Ask
-              title={tr('Take {name} back to the version before?', {name: tr(p.name)})}
+              title={tr('Take {name} back to the previous version?', {name: tr(p.name)})}
               yes={tr('Go back')}
               locked={locked}
               onYes={() => {
@@ -530,7 +532,7 @@ function PartCard({
               onNo={() => setAsk(false)}
             >
               {p.gate !== 'none' && <p>{tr(IN_DOCK)}</p>}
-              <p>{tr("The version that runs now isn't installed by itself afterwards, a newer one is.")}</p>
+              <p>{tr("The version running now won't be installed automatically again, but a newer one will.")}</p>
             </Ask>
           )}
         </>
@@ -544,7 +546,7 @@ const UNLOCKED = "A safety step failed. OpenMower doesn't know MowBite OS's lock
 
 // the switch on the updater's own page: MowBite's container is stopped with OpenMower for it
 const OnItsPage = ({page}: {page: string}) => (
-  <Note look={os.info} title={tr("It goes on on the updater's page")}>
+  <Note look={os.info} title={tr("Continue on the updater's page")}>
     {tr("OpenMower and MowBite on the mower are stopped for the switch, this page can't follow it. The updater's own page shows how it goes on.")}
     <a className={[local.control, local.primary].join(' ')} href={page} target="_blank" rel="noreferrer">
       {tr("The updater's page")}
@@ -632,7 +634,7 @@ function OsModelChoice({s, list, locked, onPick}: {s: UpdateState; list: ReturnT
         </button>
       </div>
       {open && (
-        <Sheet title={tr('Which mower is this?')} sub={tr('MowBite OS starts as the model chosen, only the ones that fit this mower are listed.')} onClose={close}>
+        <Sheet title={tr('Which mower is this?')} sub={tr('MowBite OS starts as the chosen model. Only models that fit this mower are listed.')} onClose={close}>
           <fieldset className={chooser.platforms} disabled={locked} data-models={chosen ?? 'none'}>
             {list.models.map((m) => {
               const w = words(m);
@@ -809,7 +811,7 @@ function OsSwitchCard({
             <p>{tr(IN_DOCK)}</p>
             <p>{tr("MowBite OS hands its map to OpenMower. What OpenMower can't take is lost, the result says so. If that doesn't work, OpenMower gets its map from before the switch.")}</p>
             {!!s.status.os_drop && <p>{tr("OpenMower's version was deleted for the switch, it's downloaded again: that needs the internet and takes a while.")}</p>}
-            <p>{tr("If MowBite OS doesn't run any more, it goes back all the same, with OpenMower's map from before the switch.")}</p>
+            <p>{tr("If MowBite OS doesn't run any more, it still goes back, with OpenMower's map from before the switch.")}</p>
             <p>{tr("MowBite OS's own data stays on the mower for a later switch.")}</p>
           </Ask>
         ) : (
@@ -833,6 +835,25 @@ const OsBackLink = ({page, checkFailed}: {page: string; checkFailed: boolean}) =
   </article>
 );
 
+// the updater's own page outside the app, wherever the updater is shown
+const UpdaterPageLink = ({base, href}: {base: string; href: string}) => (
+  <span className={local.dim}>
+    {tr('More on its own page, like adding apps, their logs and restoring data:')}{' '}
+    <a href={href} target="_blank" rel="noreferrer">
+      {base}
+    </a>
+  </span>
+);
+
+// on MowBite OS that took OpenMower's place through the updater: its page next to the OS's own updates
+export function UpdaterPageNextToOs() {
+  const platform = useOsPlatform();
+  const base = useUpdaterPageUrl();
+  const theme = useThemeChoice();
+  if (platform !== UPDATER_PLATFORM || !base || isDemo()) return null;
+  return <UpdaterPageLink base={base} href={`${base}/?theme=${theme}`} />;
+}
+
 // the updater itself: the commit it runs, whether there's a newer one and updating it
 function UpdaterCard({
   info,
@@ -842,7 +863,10 @@ function UpdaterCard({
   now,
   anyAuto,
   error,
+  page,
+  osCounts,
   onUpdate,
+  onConf,
 }: {
   info: SelfInfo;
   s: UpdateState;
@@ -851,7 +875,11 @@ function UpdaterCard({
   now: number;
   anyAuto: boolean;
   error: string | null;
+  page: {base: string; href: string} | null;
+  // MowBite OS counts the mower itself (OsCount), the updater doesn't then
+  osCounts: boolean;
   onUpdate: () => void;
+  onConf: (patch: Record<string, string | number>) => void;
 }) {
   const tag = info.available ? tagOf(info.available, freshly(s, 'updater', now)) : null;
   const head = (
@@ -859,7 +887,14 @@ function UpdaterCard({
       <Facts running={info.running} channel={TAG_NAMES[info.tag] ?? info.tag} />
     </Head>
   );
-  if (off) return <OffCard id="updater">{head}</OffCard>;
+  const link = page && <UpdaterPageLink {...page} />;
+  if (off)
+    return (
+      <OffCard id="updater">
+        {head}
+        {link}
+      </OffCard>
+    );
   return (
     <article className={local.part} data-part="updater">
       {head}
@@ -868,6 +903,16 @@ function UpdaterCard({
       <Warn text={error} />
       <UpdateAction available={info.available} inDock={false} locked={locked} onUpdate={onUpdate} />
       {anyAuto && <span className={local.dim}>{tr('It updates itself too, at night with the automatic updates.')}</span>}
+      {'count' in s.conf && !osCounts && (
+        <>
+          <label className={local.check}>
+            <input type="checkbox" checked={s.conf.count === 1} onChange={(e) => onConf({count: e.target.checked ? 1 : 0})} />
+            {tr('Count this mower')}
+          </label>
+          <span className={local.dim}>{tr(COUNT_TEXT)}</span>
+        </>
+      )}
+      {link}
     </article>
   );
 }
@@ -949,7 +994,7 @@ function Room({
         {free !== null && <span className={local.badge}>{tr('{gb} GB free', {gb: fmt(free / 1024, 1)})}</span>}
       </div>
       <span className={local.dim}>
-        {tr("What's on the mower that nothing needs: images no container uses and the build cache. Shown is the room each really frees. Nothing is deleted automatically, versions kept for going back only one at a time.")}
+        {tr("What's on the mower that nothing needs: images no container uses and the build cache. Shown is the room each really frees. Nothing is deleted automatically, and versions kept for going back can only be deleted one at a time.")}
       </span>
       {items.map((i) => (
         <div key={i.id} className={local.item}>
@@ -974,7 +1019,7 @@ function Room({
         </div>
       )}
       {!items.length && !cache && <span className={local.dim}>{tr('Nothing to delete right now.')}</span>}
-      {at('room') && busyLine(tr('Looking what can go…'))}
+      {at('room') && busyLine(tr('Checking what can go…'))}
       {/* (all of it, or an image asked for elsewhere: which one the updater doesn't say) */}
       {(at('free:all') || at('free:img')) && busyLine(tr('Deleting…'))}
       <Warn text={error} />
@@ -1023,6 +1068,10 @@ export function AutoUpdate() {
   // this device's clock, by the second while it's on something
   const [clock, setClock] = useState(() => Date.now() / 1000);
   const page = useUpdaterPageUrl();
+  const methods = useRpcMethods();
+  const osCounts = !!methods?.has(RPC.countGet);
+  // the OS hands the way back to the updater itself (OpenMowerBack, api 97)
+  const osBack = !!methods?.has(RPC.openmowerStatus);
   const theme = useThemeChoice();
   const container = useContainer();
   const fast = useRef(false);
@@ -1097,9 +1146,16 @@ export function AutoUpdate() {
   const pageLink = `${base}/?theme=${theme}`;
   if (s === undefined) return null;
   if (!s) {
-    if (platform === UPDATER_PLATFORM) return <OsBackLink page={pageLink} checkFailed={setupFailed} />;
+    if (platform === UPDATER_PLATFORM) return osBack ? null : <OsBackLink page={pageLink} checkFailed={setupFailed} />;
     if (isDemo()) return null;
-    return container ? <AddUpdater /> : om ? <span className={local.dim}>{tr('Only when MowBite runs as its container on the mower.')}</span> : null;
+    if (container) return <AddUpdater />;
+    // (an updater the app can't reach through MowBite's container still has its own page)
+    return (
+      <>
+        {om && <span className={local.dim}>{tr('Only when MowBite runs as a container on the mower.')}</span>}
+        {base && <UpdaterPageLink base={base} href={pageLink} />}
+      </>
+    );
   }
 
   const st = s;
@@ -1201,10 +1257,10 @@ export function AutoUpdate() {
     >
       {current.part === 'updater' && self?.restarting && (
         <Note look={os.info} title={tr('Restarting the updater, this comes back by itself')}>
-          {tr("For a few seconds nothing arrives here. That's no error, the mower drives and mows on as usual.")}
+          {tr("For a few seconds nothing arrives here. That's not an error, the mower drives and mows on as usual.")}
         </Note>
       )}
-      {lost && current.part === 'mowbite' && <span className={local.dim}>{tr('MowBite does not answer for a moment, it may be restarting.')}</span>}
+      {lost && current.part === 'mowbite' && <span className={local.dim}>{tr("MowBite isn't answering right now, it's probably restarting.")}</span>}
     </Running>
   );
   const roomWord = words.find((w) => w === 'room' || w.startsWith('free:'));
@@ -1236,13 +1292,13 @@ export function AutoUpdate() {
       {busy && !current && !roomDoing && !lost && <span className={local.dim}>{tr('asked, within a minute…')}</span>}
       {waited && <Note look={local.warn}>{waited}</Note>}
       {lost && !restarting && current?.part !== 'mowbite' && !way && (
-        <span className={local.warn}>{tr('No connection to the updater, shown is what it said last.')}</span>
+        <span className={local.warn}>{tr('No connection to the updater. Showing its last status.')}</span>
       )}
       {!lost && !updaterAlive(st) && !isDemo() && (
         <span className={local.warn}>
           {since
-            ? tr("The updater hasn't given a sign of life since {t}, it may hang or be restarting. Shown is what it said last.", {t: since})
-            : tr("The updater doesn't give a sign of life, it may hang or be restarting.")}
+            ? tr("The updater hasn't given a sign of life since {t}, it may be stuck or restarting. Showing its last status.", {t: since})
+            : tr("The updater doesn't give a sign of life, it may be stuck or restarting.")}
         </span>
       )}
       <Warn text={errorAt('top')} />
@@ -1302,7 +1358,10 @@ export function AutoUpdate() {
               now={now}
               anyAuto={anyAuto}
               error={errorAt('updater')}
+              page={base && !isDemo() ? {base, href: pageLink} : null}
+              osCounts={osCounts}
               onUpdate={() => ask('self', requestSelf)}
+              onConf={(patch) => set(patch, 'updater')}
             />
           ))}
       </div>
@@ -1348,7 +1407,7 @@ export function AutoUpdate() {
           )}
           <span className={local.dim}>
             {tr(
-              "Only when the mower is idle in the dock, if it isn't, it tries again every 10 minutes for 3 hours. If a new version doesn't start, it goes back to the one before by itself.",
+              "Only when the mower is idle in the dock. If it isn't, the updater tries again every 10 minutes for 3 hours. If a new version doesn't start, the previous one comes back by itself.",
             )}
           </span>
           <Warn text={errorAt('schedule')} />
@@ -1356,15 +1415,8 @@ export function AutoUpdate() {
       )}
 
       <Room s={st} busy={busy} doing={roomDoing} error={errorAt('room')} now={now} onAsk={ask} />
+      {(!self || (current?.part === 'updater' && !all)) && base && !isDemo() && <UpdaterPageLink base={base} href={pageLink} />}
 
-      {base && !isDemo() && (
-        <span className={local.dim}>
-          {tr('More on its own page, like adding apps, their logs and putting data back:')}{' '}
-          <a href={pageLink} target="_blank" rel="noreferrer">
-            {base}
-          </a>
-        </span>
-      )}
       {log && (
         <details>
           <summary className={local.dim}>{tr('Log')}</summary>

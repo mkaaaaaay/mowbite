@@ -3,6 +3,8 @@ import {RPC} from './openmower';
 import {callRpc, rpcMethods} from './rpc';
 import {containerFetch} from './updates';
 
+export const SYSTEM_PATH = '/cgi-bin/system';
+
 // memory, storage, load and temperature of the machine the container runs on (docker/system.cgi), on MowBite OS of
 // the mower itself (system.stats, the same keys). remote: it doesn't run on the mower but on a pc or NAS, the numbers
 // are that machine's then
@@ -71,7 +73,7 @@ export const parseSystemStats = (stats: unknown): SystemInfo | null =>
 export async function loadSystem(stats = false): Promise<SystemInfo | null> {
   if (stats && (await rpcMethods())?.has(RPC.systemStats)) return callRpc(RPC.systemStats).then(parseSystemStats, () => null);
   try {
-    const res = await containerFetch(`${apiBase()}/cgi-bin/system`, {cache: 'no-store'});
+    const res = await containerFetch(apiBase() + SYSTEM_PATH, {cache: 'no-store'});
     if (!res?.ok || !res.headers.get('content-type')?.includes('text/plain')) return null;
     return parseSystem(await res.text());
   } catch {

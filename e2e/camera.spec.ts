@@ -88,9 +88,10 @@ test.describe('cameras', () => {
     await expect(camera.getByRole('button', {name: 'Full screen', exact: true})).toBeVisible();
     await expect.poll(() => picture(page)).toContain('Rear camera');
 
-    // turned down: the reason, and once more
-    await page.evaluate(() => ((window as {mowbiteDemoCameraRefuse?: string}).mowbiteDemoCameraRefuse = 'CAMERA_BUSY'));
+    // turned down: the reason, and once more. two watching already is tried once more quietly first
+    await page.evaluate(() => ((window as {mowbiteDemoCameraRefuse?: string[]}).mowbiteDemoCameraRefuse = ['CAMERA_BUSY', 'CAMERA_BUSY']));
     await camera.getByRole('button', {name: 'Left side camera'}).click();
+    await expect(camera).toContainText('Connecting to the camera');
     await expect(camera).toContainText('Two are watching already, at most two at a time');
     await camera.getByRole('button', {name: 'Try again'}).click();
     await expect.poll(() => picture(page)).toContain('Obstacle camera left');
@@ -102,6 +103,27 @@ test.describe('cameras', () => {
     await expect(onOff).toHaveAttribute('aria-pressed', 'false');
     await onOff.click();
     await expect(camera.locator('img')).toBeVisible();
+  });
+
+  test('switching through quickly asks only for the last camera, one turned down as busy is tried once more quietly', async ({page}) => {
+    await demoWith(page, 'Cameras');
+    await page.goto('/');
+    const camera = await onDashboard(page);
+    await demoDocked(page);
+    await expect.poll(() => picture(page)).toContain('Stereo camera');
+
+    const asked = () => page.evaluate(() => (window as {mowbiteDemoCameraAsked?: number}).mowbiteDemoCameraAsked ?? 0);
+    const before = await asked();
+    await camera.getByRole('button', {name: 'Left side camera'}).click();
+    await camera.getByRole('button', {name: 'Right side camera'}).click();
+    await camera.getByRole('button', {name: 'Rear camera'}).click();
+    await expect.poll(() => picture(page)).toContain('Rear camera');
+    expect(await asked()).toBe(before + 1);
+
+    await page.evaluate(() => ((window as {mowbiteDemoCameraRefuse?: string}).mowbiteDemoCameraRefuse = 'CAMERA_BUSY'));
+    await camera.getByRole('button', {name: 'Front camera'}).click();
+    await expect.poll(() => picture(page)).toContain('Stereo camera');
+    await expect(camera).not.toContainText('No picture');
   });
 
   test('a camera locked after a crash: unlocked with two taps, turned down while the mower works', async ({page}) => {
@@ -194,8 +216,8 @@ test.describe('cameras', () => {
     await page.goto('/record/');
     await demoDocked(page);
     await page.getByRole('button', {name: 'Start recording mode'}).click();
-    await page.getByRole('button', {name: 'Sideways', exact: true}).click();
-    await expect(page.getByRole('button', {name: 'Upright'})).toBeVisible();
+    await page.getByRole('button', {name: 'Landscape', exact: true}).click();
+    await expect(page.getByRole('button', {name: 'Portrait'})).toBeVisible();
     const view = page.getByRole('group', {name: 'View'});
     await view.getByRole('button', {name: 'Front'}).click();
     await expect.poll(() => picture(page)).toContain('Stereo camera');

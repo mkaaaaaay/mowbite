@@ -1,12 +1,25 @@
 import {locale, monthStyle} from './i18n';
 
+// a day as YYYY-MM-DD in local time; the scheduler compares it with its own date in the browser's time zone
+export function localDay(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+// a time in a file name: YYYY-MM-DD-HHMM in local time
+export const fileStamp = (d: Date) => `${localDay(d)}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
 export const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 // today/yesterday in the app's language, like the weekday names. the formatters once per language, making them costs
 // far more than formatting (the map's track picker labels every day while the mower drives)
 const dayFormats = new Map<
   string,
-  {rel: Intl.RelativeTimeFormat; date: Intl.DateTimeFormat; year: Intl.DateTimeFormat; numeric: Intl.DateTimeFormat; short: Intl.DateTimeFormat}
+  {
+    rel: Intl.RelativeTimeFormat;
+    date: Intl.DateTimeFormat;
+    year: Intl.DateTimeFormat;
+    numeric: Intl.DateTimeFormat;
+    short: Intl.DateTimeFormat;
+    month: Intl.DateTimeFormat;
+  }
 >();
 function dayFormat() {
   let f = dayFormats.get(locale());
@@ -17,11 +30,15 @@ function dayFormat() {
       year: new Intl.DateTimeFormat(locale(), {weekday: 'short', day: 'numeric', month: monthStyle(), year: 'numeric'}),
       numeric: new Intl.DateTimeFormat(locale(), {day: '2-digit', month: '2-digit', year: 'numeric'}),
       short: new Intl.DateTimeFormat(locale(), {day: '2-digit', month: '2-digit'}),
+      month: new Intl.DateTimeFormat(locale(), {month: 'long'}),
     };
     dayFormats.set(locale(), f);
   }
   return f;
 }
+
+// a month (YYYY-MM) by its name, "Dezember"
+export const monthName = (month: string) => dayFormat().month.format(new Date(+month.slice(0, 4), +month.slice(5, 7) - 1, 1));
 
 // weekday and date, "Mi., 11.11." or "Wed 11 Nov"
 export const dayDate = (d: Date) => dayFormat().date.format(d);
@@ -79,3 +96,10 @@ export function duration(seconds: number) {
 
 // "20260926" (event history file name) -> Date
 export const parseDay = (d: string) => new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
+
+// [from, to) in pieces of at most a day (unix s): the mower's logs answer a day at a time
+export function dayPieces(from: number, to: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (let a = Math.floor(from); a < to; a += 86400) out.push([a, Math.ceil(Math.min(to, a + 86400))]);
+  return out;
+}

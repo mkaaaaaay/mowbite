@@ -1,6 +1,6 @@
 'use client';
 
-import {GardenDownload} from '@/components/Diagnosis';
+import {GardenDownload, SupportButton} from '@/components/SupportPackage';
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import {flushSettings, forgetOwnSettings, saveSettings, settingsStore, sharedSettings, type OtherMower, type Settings} from '@/lib/settings';
@@ -14,14 +14,16 @@ import {isApp} from '@/lib/native';
 import {leaveFirst} from '@/lib/leaving';
 import {setSwipeEnabled, useSwipeEnabled} from '@/lib/swipe';
 import {OpenMowerNote, ParamGroupRows, summary, useCanSetParams} from '@/components/MowerParamSettings';
-import {AutoUpdate, DockgeUpdateGuide} from '@/components/AutoUpdate';
-import {OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {AutoUpdate, DockgeUpdateGuide, UpdaterPageNextToOs} from '@/components/AutoUpdate';
+import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {HostSsh} from '@/components/HostSsh';
+import {CellularHint, CellularSettings} from '@/components/CellularSettings';
 import {HostWifi} from '@/components/HostWifi';
 import {useHostOffers, useHostSsh, useHostWifiSsid} from '@/lib/hostOs';
 import {DATA_METHODS, MowerData} from '@/components/MowerData';
-import {OsUpdate} from '@/components/OsUpdate';
-import {LegalFooter, UpdateSettings} from '@/components/Updates';
+import {OpenMowerBack} from '@/components/OpenMowerBack';
+import {OsByHand, OsCount, OsUpdate} from '@/components/OsUpdate';
+import {AppVersion, LegalFooter, UpdateSettings} from '@/components/Updates';
 import {slic3rPlans, useAskPlanner, usePlannerSettings, usePlannerWaiting} from '@/lib/mowerBody';
 import {leftoversOn, setLeftoversAuto} from '@/lib/leftovers';
 import PlannerWaiting from '@/components/PlannerWaiting';
@@ -33,10 +35,13 @@ import {offersSetup} from '@/lib/setup';
 import {CALIB_SHOWN, calibrationWay} from '@/lib/calibration';
 import {NotifySettings} from '@/components/NotifySettings';
 import {LightSettings} from '@/components/LightSettings';
-import {SoundSettings} from '@/components/SoundSettings';
+import {QuietHint} from '@/components/QuietTime';
+import {SoundHint, SoundSettings} from '@/components/SoundSettings';
 import {OpenMowerSounds} from '@/components/OpenMowerSounds';
 import {NtripSettings} from '@/components/NtripSettings';
 import {ObstacleSettings} from '@/components/ObstacleSettings';
+import {useObstacleHead} from '@/hooks/useObstacles';
+import {sensitivityActing} from '@/lib/obstacles';
 import {GroupOpen} from '@/hooks/useGroupOpen';
 import {useMowerSounds} from '@/hooks/useMowerSounds';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
@@ -45,11 +50,15 @@ import {useMowbiteOs} from '@/lib/mowerOs';
 import {soundHint} from '@/lib/openMowerSounds';
 import {osUpdatesOffered} from '@/lib/osUpdate';
 import {DashboardItems} from '@/components/DashboardItems';
+import {DockLearned} from '@/components/DockLearned';
+import {DockingTestStart} from '@/components/DockingTest';
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {posixTz} from '@/lib/schedule';
-import {groupFields, PARAM_GROUPS} from '@/lib/mowerParams';
+import {groupFields, PARAM_GROUPS, paramName} from '@/lib/mowerParams';
 import {APP_VERSION} from '@/lib/updates';
 import {answerError} from '@/lib/rpcText';
+import {loginShown, useAuth} from '@/lib/auth/ui';
+import {ConfirmBar, LoginLine, LoginSettings} from '@/components/LoginSettings';
 
 const noop = () => () => {};
 
@@ -99,7 +108,7 @@ function Group({
 }: {
   id: string;
   title: string;
-  hint?: string;
+  hint?: React.ReactNode;
   anchors?: string[];
   children: React.ReactNode;
 }) {
@@ -183,7 +192,7 @@ function MowersSection({settings}: {settings: Settings}) {
     // (another MowBite on the same host answers on another port)
     const port = Number(window.location.port) || 80;
     if (!app && [window.location.hostname, 'localhost', '127.0.0.1'].some((h) => sameMowBite(mower, {host: h, appPort: port}))) {
-      setError(tr("That's this mower, it's already there. Enter the address of another one."));
+      setError(tr("That's this mower, it's already included. Enter the address of another one."));
       return;
     }
     if (others.some((m) => sameMowBite(m, mower))) {
@@ -314,6 +323,7 @@ export default function SettingsPage() {
   // opened
   const planner = usePlannerSettings();
   const params = useMowerParams();
+  const obstacleHead = useObstacleHead();
   const datum = datumFromParams(params);
   // the leftovers setting with a time zone (the one set first, like the schedule's) and the mower's place: the container
   // needs them for "not in the dark" when no schedule is saved
@@ -340,6 +350,7 @@ export default function SettingsPage() {
   const ntrip = !!methods?.has(RPC.ntripGet);
   const obstacles = !!methods?.has(RPC.obstaclesList);
   const setup = offersSetup(methods);
+  const dockTest = !!methods?.has(RPC.dockingTest);
   // MowBite OS keeps the sizes itself, with its planner or without
   const geometry = !!methods?.has(RPC.geometry);
   // the calibration isn't there on MowBite OS, nor is the way to its guide
@@ -349,11 +360,18 @@ export default function SettingsPage() {
   const can = useCanSetParams();
   // MowBite OS updates itself through its host: its own view, and the page from the mower is one of its parts there
   const osUpdates = osUpdatesOffered(methods);
+  // the page from a MowBite OS mower comes with the OS: no card of the app's own, its version beside the OS's updates
+  const appByOs = (osUpdates || os) && pageFromMower();
   // the WLAN, set through MowBite OS's host
   const wifi = useHostOffers(RPC.hostWifiSet);
   const wifiSsid = useHostWifiSsid();
+  // the modem and its eSIM profiles, on a mower that has one
+  const cellular = useHostOffers(RPC.hostCellularGet);
   // root's login over ssh, where the host manages it
   const ssh = useHostSsh();
+  // MowBite OS's login, on one that has it
+  const loginOn = useSyncExternalStore(noop, loginShown, () => false);
+  const login = useAuth().view !== 'none' && loginOn;
   // a planner that sends the mower out for the leftovers itself, else the container's own switch
   const plannerLeftovers = planner?.settings.leftovers_auto;
   const leftoversAuto = plannerLeftovers ? leftoversOn(plannerLeftovers, settings) : !!settings.leftovers?.auto;
@@ -393,10 +411,12 @@ export default function SettingsPage() {
           ))}
         </div>
 
+        <ConfirmBar />
+
         {/* both there, the one not shown hidden: a link finds its part in either, nothing loads again on a switch */}
         <div className={styles.tabPanel} role="tabpanel" id="panel-mower" aria-labelledby="tab-mower" hidden={tab !== 'mower'}>
-            {!demo && <p className={styles.dim}>{tr('Saved on the mower, it counts for everyone who uses it.')}</p>}
-            {(sizes || lights || mowerSounds || wifi || ssh || ntrip || obstacles || setup) && (
+            {!demo && <p className={styles.dim}>{tr('Saved on the mower, it applies to everyone who uses it.')}</p>}
+            {(sizes || lights || mowerSounds || wifi || cellular || ssh || ntrip || obstacles || setup || dockTest || login) && (
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>{tr('The mower itself')}</h2>
                 {setup && (
@@ -406,8 +426,13 @@ export default function SettingsPage() {
                     </Link>
                   </Group>
                 )}
+                {login && (
+                  <Group id="login" title={tr('Login')} hint={<LoginLine />}>
+                    <LoginSettings styles={styles} />
+                  </Group>
+                )}
                 {sizes && (
-                  <Group id="mower" title={calibrate ? tr('Sizes and calibration') : tr('Mower sizes')} hint={tr('Body, blade and antenna')} anchors={['sizes']}>
+                  <Group id="mower" title={calibrate ? tr('Dimensions and calibration') : tr('Mower dimensions')} hint={tr('Body, blade and antenna')} anchors={['sizes']}>
                     {/* set once: with the MowBite Planner kept by it, without it in the app, on MowBite OS by the OS */}
                     <div id="sizes">
                       {planner || geometry ? (
@@ -421,19 +446,35 @@ export default function SettingsPage() {
                     <CalibrationLink styles={styles} />
                   </Group>
                 )}
+                {dockTest && (
+                  <Group id="docktest" title={tr('Test docking by camera')} hint={tr('Without map or GPS')}>
+                    <DockingTestStart styles={styles} />
+                  </Group>
+                )}
                 {lights && (
-                  <Group id="lights" title={tr('Lights')} hint={tr('Color and effect by state')}>
+                  <Group id="lights" title={tr('Lights')} hint={<QuietHint kind="light" plain={tr('Color and effect by state')} />}>
                     <LightSettings styles={styles} />
                   </Group>
                 )}
                 {mowerSounds && (
-                  <Group id="sounds" title={tr('Sounds')} hint={mowerSounds.kind === 'os' ? tr('Volume, listen to each sound') : soundHint(mowerSounds.running)}>
+                  <Group
+                    id="sounds"
+                    title={tr('Sounds')}
+                    hint={
+                      mowerSounds.kind === 'os' ? <SoundHint /> : soundHint(mowerSounds.running)
+                    }
+                  >
                     {mowerSounds.kind === 'os' ? <SoundSettings styles={styles} /> : <OpenMowerSounds styles={styles} running={mowerSounds.running} />}
                   </Group>
                 )}
                 {wifi && (
-                  <Group id="wifi" title={tr('WLAN')} hint={wifiSsid ?? tr('The network the mower is in')}>
+                  <Group id="wifi" title={tr('Wi-Fi')} hint={wifiSsid ?? tr('The network the mower is on')}>
                     <HostWifi styles={styles} />
+                  </Group>
+                )}
+                {cellular && (
+                  <Group id="cellular" title={tr('Mobile data')} hint={<CellularHint />}>
+                    <CellularSettings styles={styles} />
                   </Group>
                 )}
                 {ssh && (
@@ -442,12 +483,12 @@ export default function SettingsPage() {
                   </Group>
                 )}
                 {ntrip && (
-                  <Group id="ntrip" title={tr('Corrections (NTRIP)')} hint={tr('Access to the service for RTK')}>
+                  <Group id="ntrip" title={tr('Correction data (NTRIP)')} hint={tr('Access to the service for RTK')}>
                     <NtripSettings styles={styles} />
                   </Group>
                 )}
                 {obstacles && (
-                  <Group id="obstacles" title={tr('Obstacles')} hint={summary('obstacles', params, os)}>
+                  <Group id="obstacles" title={tr('Obstacles')} hint={summary('obstacles', {...params, [paramName('obstacle_sensitivity')]: sensitivityActing(params[paramName('obstacle_sensitivity')], obstacleHead)}, os)}>
                     <ObstacleSettings styles={styles} />
                   </Group>
                 )}
@@ -462,6 +503,7 @@ export default function SettingsPage() {
                   PARAM_GROUPS.filter((g) => g.key !== 'mowing' && groupFields(g.key, params, os).length).map((g) => (
                     <Group key={g.key} id={g.key} title={tr(g.title)} hint={summary(g.key, params, os)}>
                       <ParamGroupRows group={g.key} params={params} os={os} />
+                      {g.key === 'docking' && <DockLearned styles={styles} />}
                     </Group>
                   ))}
                 {can && <OpenMowerNote styles={styles} params={params} os={os} />}
@@ -470,7 +512,7 @@ export default function SettingsPage() {
                     <section className={styles.card}>
                       <p className={styles.dim}>
                         {tr(
-                          'After a finished mow the planner looks at the real track for pieces the mower missed, e.g. where it drifted or went round something. They can be mowed from the dashboard, or by themselves once the mower is back in the dock.',
+                          "After a finished mow the planner looks at the real track for pieces the mower missed, e.g. where it drifted or went around something. You can have them mowed from the dashboard, or the mower goes out again by itself once it's back in the dock.",
                         )}
                       </p>
                       {plannerLeftovers ? (
@@ -494,7 +536,7 @@ export default function SettingsPage() {
                           {plannerLeftovers.settable === false && <p className={styles.dim}>{tr("Set by the mower, it can't be changed here.")}</p>}
                           {plannerLeftovers.value !== true && plannerLeftovers.settable !== false && settings.leftovers?.auto && (
                             <p className={styles.dim}>
-                              {tr("Still done by MowBite on the mower as set before, from {m} m² and after charging, home again at the run's end time or at sunset. Switch it off and on to let the planner do it.", {
+                              {tr("Still done by MowBite on the mower as set before, from {m} m² and after charging, home again at the run's end time or at sunset. Turn it off and on to let the planner do it.", {
                                 m: dec(settings.leftovers.min ?? 0.5),
                               })}
                             </p>
@@ -543,20 +585,28 @@ export default function SettingsPage() {
 
             <section className={styles.section}>
               <h2 className={styles.sectionTitle}>{tr('Software and data')}</h2>
-              <Group id="update" title={tr('Updates')} hint={osUpdates ? 'MowBite OS' : 'MowBite Updater'}>
+              <Group id="update" title={tr('Updates')} hint={osUpdates || os ? 'MowBite OS' : 'MowBite Updater'}>
                 <section className={styles.card}>
                   <h2>{tr('On the mower')}</h2>
                   <TrialConfirm />
+                  <HardwareOff />
                   <OsRestart />
                   <UsbMode />
                   {osUpdates ? (
-                    <OsUpdate />
+                    <>
+                      <OsUpdate />
+                      <UpdaterPageNextToOs />
+                    </>
                   ) : (
                     <>
+                      {os && methods && <OsByHand />}
                       <AutoUpdate />
                       <DockgeUpdateGuide />
                     </>
                   )}
+                  <OpenMowerBack />
+                  <OsCount />
+                  {appByOs && <AppVersion />}
                 </section>
               </Group>
               {methods && DATA_METHODS.some((m) => methods.has(m)) && (
@@ -566,13 +616,18 @@ export default function SettingsPage() {
                   </section>
                 </Group>
               )}
+              <Group id="support" title={tr('Support package')} hint={tr('One file to look into a problem')}>
+                <section className={styles.card}>
+                  <SupportButton className={styles.pillButton} label={tr('Make a support package')} />
+                </section>
+              </Group>
               {/* everything to plan and drive this garden again elsewhere, for sharing: one file */}
               {sizes && (
                 <Group id="garden" title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
                   <section className={styles.card}>
                     <p className={styles.dim}>
                       {tr(
-                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the diagnosis file of that run under Activity, it has this in it too.",
+                        "The map, the planner's settings and the mower's settings for mowing and driving, in one file, to share for a look at a plan or to improve the planner. No logins and not where the garden is. For a mow that went wrong take the support package of that mow under Activity, it has this in it too.",
                       )}
                     </p>
                     <GardenDownload className={styles.pillButton} />
@@ -599,7 +654,7 @@ export default function SettingsPage() {
         </div>
         <div className={styles.tabPanel} role="tabpanel" id="panel-app" aria-labelledby="tab-app" hidden={tab !== 'app'}>
             {!demo && <p className={styles.dim}>{shared ? tr('Saved on the mower, the same on all your devices.') : tr('Saved on this device only.')}</p>}
-            <Group id="notify" title={tr('Push messages')} hint={tr('On the phone when the mower needs you')}>
+            <Group id="notify" title={tr('Notifications')} hint={tr('On your phone when the mower needs you')}>
               <NotifySettings settings={settings} styles={styles} />
             </Group>
 
@@ -684,7 +739,7 @@ export default function SettingsPage() {
                 </label>
                 <p className={styles.dim}>
                   {tr(
-                    "Shows the current weather and whether rain is coming on the dashboard. The data comes from Open-Meteo, for that the garden's position is sent there, rounded to about a kilometer.",
+                    "Shows the current weather on the dashboard and whether rain is coming. The data comes from Open-Meteo, so the garden's position is sent there, rounded to about a kilometer.",
                   )}
                 </p>
               </section>
@@ -695,7 +750,7 @@ export default function SettingsPage() {
               </section>
             </Group>
 
-            {!(osUpdates && pageFromMower()) && (
+            {!appByOs && (
               <Group id="updates" title={tr('This app')} hint={`MowBite ${APP_VERSION}`}>
                 <UpdateSettings cardClass={styles.card} />
               </Group>

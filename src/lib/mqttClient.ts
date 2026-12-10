@@ -1,4 +1,6 @@
-import mqtt, {type MqttClient} from 'mqtt';
+import mqtt, {type IClientOptions, type MqttClient} from 'mqtt';
+import {accessConnected, accessTurnedDown, connectAccess, dropAllAccess} from './auth/access';
+import {toB64url} from './base64';
 import {demoClient} from './demo/client';
 import {isDemo, selectedMower, writeStored, WS_PORT} from './mowers';
 import type {OtherMower} from './settings';
@@ -57,11 +59,12 @@ export function getMqttClient(): MqttClient {
     client.on('connect', () => {
       if (handlers.size) client!.subscribe([...handlers.keys()].map(withPrefix));
     });
-    client.on('message', (full, payload) => {
+    client.on('message', (full, payload, packet) => {
       const topic = unprefix(full);
       if (topic === null) return;
-      if (held && !NEVER_HELD.some((t) => topic.startsWith(t))) held.list.push([topic, payload]);
-      else deliver(topic, payload);
+      const retained = !!packet?.retain;
+      if (held && !NEVER_HELD.some((t) => topic.startsWith(t))) held.list.push([topic, payload, retained]);
+      else deliver(topic, payload, retained);
     });
   }
   return client;
@@ -71,10 +74,14 @@ export function getMqttClient(): MqttClient {
 // OpenMower. then each answer comes to rpc/response/<the client id> alone instead of to everyone on rpc/response
 const mqtt5KeyOf = (url: string, prefix: string) => `mowbite.mqtt5.${url}|${prefix}`;
 const mqtt5Key = () => mqtt5KeyOf(mqttUrl(), topicPrefix());
+// the broker and prefix this app talks to, what's kept for the connection goes by it
+export const brokerKey = () => `${mqttUrl()}|${topicPrefix()}`;
 // a mower taken out of the list (rest: the ones left): what's kept for its broker goes, unless one left talks to it too
 export function forgetMqtt5(m: OtherMower, rest: OtherMower[]) {
-  const key = (o: OtherMower) => mqtt5KeyOf(brokerOf(o), o.prefix ?? '');
-  if (!rest.some((o) => key(o) === key(m))) writeStored(key(m), null);
+  const broker = (o: OtherMower) => `${brokerOf(o)}|${o.prefix ?? ''}`;
+  if (rest.some((o) => broker(o) === broker(m))) return;
+  writeStored(mqtt5KeyOf(brokerOf(m), m.prefix ?? ''), null);
+  dropAllAccess(broker(m));
 }
 function mqtt5Stored(): boolean {
   try {
@@ -115,10 +122,31 @@ export function noteMqtt(said: 'openmower' | {mqtt?: number}) {
   if (said === 'openmower' && connectedVersion === 5 && client.connected) client.stream.destroy();
 }
 
+// what the broker says to a login it doesn't take: 3.1.1 5, MQTT 5 0x86 or 0x87
+const REFUSED = [5, 0x86, 0x87];
+
+// the access kept for the mower this broker showed last (logged in on MowBite OS), read anew for every try: another tab
+// may have logged in or out meanwhile
+function takeAccess(o: Pick<IClientOptions, 'username' | 'password'>) {
+  const a = connectAccess(brokerKey());
+  o.username = a?.user;
+  o.password = a?.key;
+}
+// connects again with the access kept now (logged in or out)
+export function connectAgain() {
+  if (!client || isDemo()) return;
+  takeAccess(client.options);
+  if (client.connected) client.stream.destroy();
+}
+
 function connect(): MqttClient {
   nextVersion = mqtt5Stored() ? 5 : 4;
+  const access = connectAccess(brokerKey());
   const c = mqtt.connect(mqttUrl(), {
     protocolVersion: nextVersion,
+    // MowBite OS answers a login only to this id (1 to 64 of A-Za-z0-9._-), so nobody can guess it
+    clientId: `mb_${toB64url(crypto.getRandomValues(new Uint8Array(16)))}`,
+    ...(access && {username: access.user, password: access.key}),
     // mqtt.js tries one connection after the other, the next only once the last is gone
     reconnectPeriod: 1000,
     // a broker turning the connection down (CONNACK with an error, e.g. while it starts) is tried again like a lost one,
@@ -153,6 +181,7 @@ function connect(): MqttClient {
   watchSocket();
   c.on('reconnect', () => {
     c.options.protocolVersion = nextVersion;
+    takeAccess(c.options);
     queueMicrotask(watchSocket);
   });
   const back = () => {
@@ -164,8 +193,15 @@ function connect(): MqttClient {
     connectedVersion = c.options.protocolVersion ?? 4;
     acked = true;
     shut = 0;
+    accessConnected(c.options.password ? String(c.options.password) : null);
   });
   c.on('error', (e) => {
+    // turned down with this device's access: the next tries go without it, the status then tells whose (lib/auth/access)
+    if (!acked && c.options.password && 'code' in e && REFUSED.includes(e.code as number)) {
+      accessTurnedDown(String(c.options.password));
+      c.options.username = c.options.password = undefined;
+      return;
+    }
     if (c.options.protocolVersion !== 5 || nextVersion !== 5 || acked || !('code' in e) || typeof e.code !== 'number' || e.code <= 0) return;
     // (mqtt.js tries again a second later, with 3.1.1 then)
     back();
@@ -185,19 +221,20 @@ function connect(): MqttClient {
 // One listener for the whole app hands each message to whoever asked for its topic (without the prefix, + for one
 // level). Every topic is subscribed once, and again after a reconnect. The subscriptions stay when the last one
 // stops listening, retained topics like the map wouldn't come again otherwise.
-export type TopicHandler = (payload: Buffer, topic: string) => void;
+// retained: the one the broker kept, sent after subscribing, not one sent now
+export type TopicHandler = (payload: Buffer, topic: string, retained: boolean) => void;
 const handlers = new Map<string, Set<TopicHandler>>();
 
-function deliver(topic: string, payload: Buffer) {
-  for (const [t, set] of handlers) if (t === topic || matches(t, topic)) set.forEach((h) => h(payload, topic));
+function deliver(topic: string, payload: Buffer, retained: boolean) {
+  for (const [t, set] of handlers) if (t === topic || matches(t, topic)) set.forEach((h) => h(payload, topic, retained));
 }
 
 // While another page is being drawn the messages wait, at most ms, and come in one go once it's there (passMessages).
 // Each one draws what's open again at once, and react starts the new page over then: a page with the garden's map
 // would only be drawn once its time ran out. An rpc's answer doesn't wait, its call would time out meanwhile; the
 // state, the actions and the events don't either, buttons and the emergency stop go by them
-const NEVER_HELD = [TOPIC.rpcResponse, TOPIC.robotState, TOPIC.actions, TOPIC.events];
-let held: {list: [string, Buffer][]; timer: ReturnType<typeof setTimeout>} | null = null;
+const NEVER_HELD = [TOPIC.rpcResponse, TOPIC.robotState, TOPIC.actions, TOPIC.events, TOPIC.authStatus, TOPIC.authResponse];
+let held: {list: [string, Buffer, boolean][]; timer: ReturnType<typeof setTimeout>} | null = null;
 
 export function holdMessages(ms = 10000) {
   if (held) clearTimeout(held.timer);
@@ -209,7 +246,7 @@ export function passMessages() {
   if (!h) return;
   clearTimeout(h.timer);
   held = null;
-  for (const [topic, payload] of h.list) deliver(topic, payload);
+  for (const [topic, payload, retained] of h.list) deliver(topic, payload, retained);
 }
 
 const matches = (pattern: string, topic: string) => {
@@ -238,19 +275,24 @@ export function topicStore<T>(topic: string, initial: T, parse: (payload: Buffer
   let value = initial;
   let started = false;
   const listeners = new Set<() => void>();
-  return {
-    subscribe(listener: () => void) {
-      if (!started) {
-        started = true;
-        onTopic(topic, (payload, t) => {
-          try {
-            value = parse(payload, value, t);
-          } catch {
-            return; // malformed payload
-          }
-          listeners.forEach((l) => l());
-        });
+  // keeps from here on, before a page reads it: for a retained topic something else listens for too, the one message
+  // goes to those listening when the topic is first asked for
+  const start = () => {
+    if (started) return;
+    started = true;
+    onTopic(topic, (payload, t) => {
+      try {
+        value = parse(payload, value, t);
+      } catch {
+        return; // malformed payload
       }
+      listeners.forEach((l) => l());
+    });
+  };
+  return {
+    start,
+    subscribe(listener: () => void) {
+      start();
       listeners.add(listener);
       return () => listeners.delete(listener);
     },

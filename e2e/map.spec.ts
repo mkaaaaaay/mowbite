@@ -112,6 +112,21 @@ test('saving over a map that was changed on another phone asks first', async ({p
   await expect(page.getByText('The map on the mower was changed since you started editing here')).toHaveCount(0);
 });
 
+// a hint about the map (an obstacle outside every area the mower drives on) in a card of its own with a title
+test('hints about the map stand in a card with a title', async ({page}) => {
+  await openMap(page);
+  await demoDocked(page);
+  await demoAction(page, 'mower_logic:idle/reset_job');
+  const map = await demoHas<MowerMap>(page, 'map/json');
+  const far = Math.max(...map.areas.flatMap((a) => a.outline.map((p) => p.x))) + 50;
+  const square = [0, 1, 1, 0].map((dx, i) => ({x: far + dx, y: i < 2 ? 0 : 1}));
+  map.areas.push({id: 'far-stone', properties: {name: 'Far stone', type: 'obstacle'}, outline: square});
+  await demoCall(page, 'map.replace', map);
+  const card = page.locator('section', {has: page.getByRole('heading', {name: 'Notes on the map', exact: true})});
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Far stone: lies outside every active mowing and navigation area and has no effect there.');
+});
+
 // a job the mower interrupted keeps the lanes of the old map: saving asks first and drops it, without one it doesn't ask
 test('saving with an interrupted job asks first and drops the job', async ({page}) => {
   await openMap(page);
@@ -130,7 +145,7 @@ test('saving with an interrupted job asks first and drops the job', async ({page
   await name.fill('Changed here');
   // (its label also says whether the map has warnings)
   const save = page.locator('[class*="changesBar"] [class*="saveButton"]');
-  const ask = page.getByText('The interrupted job was planned on the old map, saving ends it.');
+  const ask = page.getByText('The interrupted mow was planned on the old map, saving ends it.');
   await save.click();
   await expect(ask).toBeVisible();
   await expect(save).toHaveText('Save anyway');

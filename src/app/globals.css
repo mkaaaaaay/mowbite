@@ -240,11 +240,11 @@ body {
 :root[data-theme='aurora'] {
   --background: #4a5e82;
   --foreground: #f3f5f9;
-  --card: rgba(255, 255, 255, 0.1);
+  --card: rgba(22, 26, 62, 0.4);
   --card-border: rgba(255, 255, 255, 0.22);
   --card-blur: blur(18px) saturate(140%);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 22px rgba(20, 24, 60, 0.18);
-  --text-secondary: #bec9c6;
+  --text-secondary: #d5dedb;
   --accent: #82d5c8;
   --accent-foreground: #0b0b0b;
   /* the dark theme's are for near-black cards, these for the light text on violet and petrol */
@@ -255,7 +255,7 @@ body {
   --soft-warn: #ffe0a0;
   --soft-bad: #ffbcc2;
   --soft-muted: #d3dbe6;
-  --bubble: #44507a;
+  --bubble: #323a60;
   --well: rgba(0, 0, 0, 0.14);
   --nav-bg: rgba(20, 24, 60, 0.3);
 }
@@ -269,33 +269,33 @@ body {
 /* sunny: a summer sky with a few clouds going down over teal to a meadow, mid-tone so it doesn't glare, milky glass
    cards, light text, mint, the bar at the bottom like grass */
 :root[data-theme='sunny'] {
-  --background: #4b8fb8;
+  --background: #3c7293;
   --foreground: #f7faf5;
-  --card: rgba(255, 255, 255, 0.13);
+  --card: rgba(8, 44, 66, 0.42);
   --card-border: rgba(255, 255, 255, 0.26);
   --card-blur: blur(18px) saturate(140%);
   --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 22px rgba(10, 40, 50, 0.18);
-  --text-secondary: #d0e2dc;
+  --text-secondary: #e3efe9;
   --accent: #9ff0bf;
   --accent-foreground: #0b0b0b;
   /* light enough for the sky and the meadow, the green apart from the mint */
   --warning: #ffe27a;
-  --error: #ffb1ab;
+  --error: #ffc2bc;
   --success: #d9ff9f;
   --soft-good: #e4ffc0;
   --soft-warn: #fff0b0;
   --soft-bad: #ffd2cd;
   --soft-muted: #e6eef0;
-  --bubble: #3f7899;
+  --bubble: #215068;
   --well: rgba(0, 0, 0, 0.13);
-  --nav-bg: rgba(10, 40, 50, 0.3);
+  --nav-bg: rgba(10, 40, 50, 0.5);
 }
 
 :root[data-theme='sunny'] body {
   background-image:
     radial-gradient(ellipse 36% 6% at 20% 12%, rgba(255, 255, 255, 0.2), transparent 70%),
     radial-gradient(ellipse 24% 4% at 32% 17%, rgba(255, 255, 255, 0.16), transparent 70%),
-    linear-gradient(180deg, #3f86c4 0%, #4a8fc6 20%, #5698c0 36%, #5b9eb0 50%, #57a092 64%, #4c946f 82%, #427f55 100%);
+    linear-gradient(180deg, #326b9d 0%, #3b729e 20%, #457a9a 36%, #497e8d 50%, #468075 64%, #3d7659 82%, #356644 100%);
   background-attachment: fixed;
   background-color: var(--background);
 }
@@ -371,6 +371,38 @@ textarea {
   --c-vertex: #2196f3;
   --c-stripes: #ff1fa3;
   --c-seen: #ff8a00;
+}
+
+/* a locked button: sunk in and edged in dashes instead of dimmed, its words stay readable in every theme */
+:root {
+  --locked-edge: dashed;
+  --locked-ground: var(--well);
+  --locked-ink: var(--text-secondary);
+}
+
+/* the stop button (RemoteStop): bottom right above the tab bar on a phone, in the corner on a wide screen. a layer over
+   the page brings its own at the same place, where the layer reaches down there its content ends above it (--stop-clear) */
+:root {
+  --stop-size: 48px;
+  --stop-right: max(16px, env(safe-area-inset-right));
+  --stop-bottom: calc(76px + env(safe-area-inset-bottom));
+  --stop-clear: calc(var(--stop-bottom) + var(--stop-size) + 8px);
+  /* its red, in every theme: also the button that stops the blade while it turns */
+  --stop-red: #b3261e;
+}
+
+@media (min-width: 900px) {
+  :root {
+    --stop-right: 24px;
+    --stop-bottom: 24px;
+  }
+}
+
+/* on a phone the stop button sits bottom right over the page: what is kept at the bottom of the screen leaves it room */
+@media (max-width: 899px) {
+  :root:has([data-remote-stop]) {
+    --stop-room: calc(var(--stop-size) + 8px);
+  }
 }
 
 /* buttons give way under the finger like a real one */

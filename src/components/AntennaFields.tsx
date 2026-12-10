@@ -42,9 +42,9 @@ export function useAntennaFields(
       <>
         <p className={styles.dim}>
           {own ? tr(
-            "Important: the GPS antenna's position has to be exact. MowBite OS works out the mower's position from it, the green dot. Measure it to the centimetre: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings. It is saved with the sizes.",
+            "Important: the GPS antenna's position has to be exact. MowBite OS works out the mower's position (the green dot) from it. Measure it to the centimeter: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings. It is saved with the dimensions.",
           ) : tr(
-            "Important: the GPS antenna's position has to be exact. OpenMower works out the mower's position from it with antenna_offset_x {x} cm (ahead of the middle of the rear wheels, behind is minus) and antenna_offset_y {y} cm (to the left) in mower_params.yaml, the green dot. Measure it to the centimetre: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings.",
+            "Important: the GPS antenna's position has to be exact. OpenMower works out the mower's position (the green dot) from it with antenna_offset_x {x} cm (ahead of the middle of the rear wheels, behind is minus) and antenna_offset_y {y} cm (to the left) in mower_params.yaml. Measure it to the centimeter: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings.",
             {x: Math.round(mowerAntenna.x * 1000) / 10, y: Math.round(mowerAntenna.y * 1000) / 10},
           )}
         </p>

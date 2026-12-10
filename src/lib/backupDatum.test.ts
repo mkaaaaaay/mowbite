@@ -65,10 +65,10 @@ describe('datumWarning', () => {
 
   it('warns of another datum with how far off it is', () => {
     // about 11 m north
-    expect(datumWarning({lat: here.lat + 0.0001, lon: here.lon}, here)).toMatch(/another reference point.* 11 m away/);
+    expect(datumWarning({lat: here.lat + 0.0001, lon: here.lon}, here)).toMatch(/a different reference point.* 11 m from/);
   });
 
   it('warns of a map without one', () => {
-    expect(datumWarning(undefined, here)).toMatch(/no reference point/);
+    expect(datumWarning(undefined, here)).toMatch(/without a reference point/);
   });
 });

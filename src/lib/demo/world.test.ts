@@ -1,4 +1,7 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {MANUAL, MANUAL_MOWING} from '../manualMowing';
 import {ACTION, RPC, TOPIC} from '../openmower';
 import {parseBattery} from '../battery';
 import {parseKept} from '../mowerParams';
@@ -9,16 +12,23 @@ import {areaPaths, buildRoute, createWorld, demoMows, poseIndex, twistOf} from '
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 
-function world() {
+function world(liveEvents = false) {
   const got: Record<string, string> = {};
+  // with liveEvents every event as it happens
+  const events: {type: string; [k: string]: unknown}[] = [];
   let now = NOW;
-  const w = createWorld((topic, text) => (got[topic] = text), {now, timer: false});
+  const heard = (topic: string, text: string) => {
+    got[topic] = text;
+    if (topic === TOPIC.events) events.push(JSON.parse(text));
+  };
+  const w = createWorld(heard, {now, timer: false, liveEvents});
   const state = () => JSON.parse(w.retained(TOPIC.robotState)[0][1]);
   const actions = (): Record<string, number> =>
     Object.fromEntries(JSON.parse(w.retained(TOPIC.actions)[0][1]).map((a: {action_id: string; enabled: number}) => [a.action_id, a.enabled]));
   return {
     w,
     got,
+    events,
     state,
     actions,
     // in steps, like the timer would
@@ -31,7 +41,7 @@ function world() {
       w.published(TOPIC.rpcRequest, JSON.stringify({jsonrpc: '2.0', id: 'x', method, params}));
       await new Promise((r) => setTimeout(r, 60));
       const answer = JSON.parse(got[TOPIC.rpcResponse]);
-      if (answer.error) throw new Error(answer.error.message);
+      if (answer.error) throw Object.assign(new Error(answer.error.message), {code: answer.error.code, data: answer.error.data});
       return answer.result;
     },
   };
@@ -415,7 +425,11 @@ describe("the demo mower's container", () => {
     expect(lines.some((l) => l[0] === 'om_mow_motor_rpm' && Number(l[4]) > 2000)).toBe(true);
     const cycles = parseBattery(await (await demoFetch('/cgi-bin/battery')).text());
     expect(cycles.filter((c) => c.kind === 'charge').length).toBeGreaterThan(20);
-    expect((await demoFetch('/cgi-bin/roslog?oldest')).ok).toBe(false);
+    // the last week of the logs and the gps
+    const oldest = Number(await (await demoFetch('/cgi-bin/roslog?oldest')).text());
+    expect(Date.now() / 1000 - oldest).toBeCloseTo(7 * 86400, -2);
+    const t = Date.now() / 1000;
+    expect((await (await demoFetch(`/cgi-bin/gpslog?from=${Math.round(t - 3600)}&to=${Math.round(t)}`)).text()).split('\n').length).toBeGreaterThanOrEqual(720);
     await demoFetch('/cgi-bin/params', {method: 'POST', body: 'enabled 1\n/mower_logic/gps_timeout 20\n'});
     expect(parseKept(await (await demoFetch('/cgi-bin/params')).text())).toEqual({enabled: true, values: {gps_timeout: 20}});
     expect(await (await demoFetch('/version.json')).json()).toHaveProperty('version');
@@ -821,5 +835,191 @@ describe("the demo mower's calibration", () => {
       await d.rpc(RPC.plannerCalibStart, {mode});
       expect(JSON.parse(d.got[TOPIC.plannerCalib])).toMatchObject({phase: 'recording', mode});
     }
+  });
+});
+
+describe('the demo mower mowing by hand as a mode, MowBite OS on a Tron', () => {
+  // idle in the station, or idle out on the lawn
+  const idle = (platform = 'airseekers_tron') => {
+    vi.stubGlobal('window', {mowbiteDemoOs: true, mowbiteDemoPlatform: platform});
+    const d = world(true);
+    d.act(ACTION.goHome);
+    d.pass(120);
+    return d;
+  };
+  const out = async () => {
+    const d = idle();
+    await d.rpc(MANUAL.start);
+    d.w.published(TOPIC.teleop, twist(-0.5, 0));
+    d.pass(2, 1);
+    return d;
+  };
+  const refusal = (d: ReturnType<typeof world>, method: string, params: unknown = {}) =>
+    d.rpc(method, params).then(
+      () => null,
+      (e: {code: number; data: Record<string, unknown>}) => ({code: e.code, ...e.data}),
+    );
+  const offs = (d: ReturnType<typeof world>) => d.events.filter((e) => e.type === 'MANUAL_BLADE_OFF').map((e) => e.reason);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('lists its calls on a Tron only', async () => {
+    expect(await idle().rpc<string[]>(RPC.methods)).toEqual(expect.arrayContaining(Object.values(MANUAL)));
+    const other = await idle('nx60i').rpc<string[]>(RPC.methods);
+    for (const m of Object.values(MANUAL)) expect(other).not.toContain(m);
+  });
+
+  it('reports its state in the types MowBite OS gives it (the pinned schema): the blade as a number, like every flag', async () => {
+    const schema = JSON.parse(readFileSync(join(__dirname, '../os-api.schema.json'), 'utf8')) as {$defs: {robot_state: {properties: Record<string, {type: string}>}}};
+    const state = (await out()).state() as unknown as Record<string, unknown>;
+    expect(state).toHaveProperty('blade_running');
+    for (const [key, {type}] of Object.entries(schema.$defs.robot_state.properties))
+      if (key in state) expect([key, typeof state[key]]).toEqual([key, type === 'integer' ? 'number' : type]);
+  });
+
+  it('is entered from idle, measures its blade and offers nothing that sets the mower off', async () => {
+    const d = await out();
+    expect(d.state()).toMatchObject({current_state: MANUAL_MOWING, blade_running: 0});
+    expect(d.actions()).toMatchObject({[ACTION.startMowing]: 0, [ACTION.startRecording]: 0, [ACTION.resume]: 0, [ACTION.goHome]: 0});
+    const lease = await d.rpc<Record<string, unknown>>(MANUAL.bladeOn);
+    expect(lease).toEqual({token: expect.any(String), lease_s: 2, idle_s: 30, max_forward: 0.55, max_reverse: 0.12});
+    expect(d.state().blade_running).toBe(1);
+    // (an action it doesn't offer does nothing)
+    d.act(ACTION.goHome);
+    expect(d.state()).toMatchObject({current_state: MANUAL_MOWING, blade_running: 1});
+    expect(await d.rpc(MANUAL.bladeOff)).toEqual({blade_wanted: false});
+    expect(d.state().blade_running).toBe(0);
+    await d.rpc(MANUAL.stop);
+    expect(d.state()).toMatchObject({current_state: 'IDLE', blade_running: 0});
+    expect(offs(d)).toEqual(['REQUESTED']);
+  });
+
+  it('turns down what does not fit, the way MowBite OS does', async () => {
+    const d = idle();
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({code: -32600, event: 'MANUAL_MOWING_REFUSED', reason: 'NOT_MANUAL'});
+    expect(await refusal(d, MANUAL.stop)).toMatchObject({reason: 'NOT_MANUAL'});
+    await d.rpc(MANUAL.start);
+    expect(await refusal(d, MANUAL.start)).toMatchObject({reason: 'ALREADY_THERE', state: MANUAL_MOWING});
+    // (in the station the blade isn't allowed)
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({reason: 'BLADE_NOT_ALLOWED', cause: 'dock_contact'});
+    d.w.emergency();
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({reason: 'EMERGENCY'});
+  });
+
+  it('is not entered while the mower does something else, and has no blade outside the mode', async () => {
+    vi.stubGlobal('window', {mowbiteDemoOs: true, mowbiteDemoPlatform: 'airseekers_tron'});
+    const d = world();
+    expect(d.state().current_state).toBe('MOWING');
+    expect(await refusal(d, MANUAL.start)).toMatchObject({reason: 'BUSY', state: 'MOWING'});
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({reason: 'NOT_MANUAL'});
+    expect(d.state().current_state).toBe('MOWING');
+  });
+
+  it('takes blade off in any state, it ends nothing', async () => {
+    const d = idle();
+    expect(await d.rpc(MANUAL.bladeOff)).toEqual({blade_wanted: false});
+    expect(d.state().current_state).toBe('IDLE');
+  });
+
+  it("keeps the blade only while its device says it's there, and only for that one's token", async () => {
+    const d = await out();
+    const {token} = await d.rpc<{token: string}>(MANUAL.bladeOn);
+    for (let i = 0; i < 4; i++) {
+      d.pass(1, 1);
+      await d.rpc(MANUAL.alive, {token});
+    }
+    expect(d.state().blade_running).toBe(1);
+    expect(await refusal(d, MANUAL.alive, {token: 'someone else'})).toMatchObject({reason: 'BLADE_TOKEN_EXPIRED'});
+    d.pass(3, 1);
+    expect(d.state().blade_running).toBe(0);
+    expect(offs(d)).toEqual(['ALIVE_TIMEOUT']);
+    // gone for good: a late one does nothing
+    expect(await refusal(d, MANUAL.alive, {token})).toMatchObject({reason: 'BLADE_TOKEN_EXPIRED'});
+    expect(d.state().blade_running).toBe(0);
+  });
+
+  it('switches the blade off after its idle time without a drive, a zero keeps nothing going', async () => {
+    const d = await out();
+    const {token} = await d.rpc<{token: string}>(MANUAL.bladeOn);
+    const keep = async (seconds: number, vx = 0) => {
+      for (let i = 0; i < seconds; i++) {
+        d.w.published(TOPIC.teleop, twist(vx, 0));
+        d.pass(1, 1);
+        await d.rpc(MANUAL.alive, {token}).catch(() => {});
+      }
+    };
+    await keep(25, 0);
+    await keep(1, 0.1);
+    await keep(25, 0);
+    expect(d.state().blade_running).toBe(1);
+    await keep(10, 0);
+    expect(d.state().blade_running).toBe(0);
+    expect(offs(d)).toEqual(['IDLE_TIMEOUT']);
+  });
+
+  it('holds the blade for the device that switched it on, a second one is turned down until it is free', async () => {
+    const d = await out();
+    await d.rpc(MANUAL.bladeOn);
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({reason: 'BLADE_HELD'});
+    await d.rpc(MANUAL.bladeOff);
+    expect(await d.rpc<{token: string}>(MANUAL.bladeOn)).toMatchObject({token: expect.any(String)});
+  });
+
+  it('drives back slower while the blade turns, forward up to the top speed, as its configuration says', async () => {
+    const d = await out();
+    const at = () => ({...d.state().pose});
+    const {token} = await d.rpc<{token: string}>(MANUAL.bladeOn);
+    let from = at();
+    d.w.published(TOPIC.teleop, twist(-0.5, 0));
+    d.pass(1, 1);
+    await d.rpc(MANUAL.alive, {token});
+    expect(Math.hypot(at().x - from.x, at().y - from.y)).toBeCloseTo(0.12, 2);
+    from = at();
+    d.w.published(TOPIC.teleop, twist(0.7, 0));
+    d.pass(1, 1);
+    expect(Math.hypot(at().x - from.x, at().y - from.y)).toBeCloseTo(0.55, 2);
+  });
+
+  it('lets go of the blade on an emergency stop, it stays off after the reset', async () => {
+    const d = await out();
+    await d.rpc(MANUAL.bladeOn);
+    d.w.emergency();
+    expect(d.state()).toMatchObject({current_state: MANUAL_MOWING, emergency: 1, blade_running: 0});
+    expect(offs(d)).toEqual(['EMERGENCY']);
+    expect(await refusal(d, MANUAL.bladeOn)).toMatchObject({reason: 'EMERGENCY'});
+    d.act(ACTION.resetEmergency);
+    expect(d.state()).toMatchObject({current_state: MANUAL_MOWING, emergency: 0, blade_running: 0});
+  });
+
+  it('switches the blade off on the station and stops idle where it is', async () => {
+    const d = await out();
+    const {token} = await d.rpc<{token: string}>(MANUAL.bladeOn);
+    // (half a metre out: back the same way)
+    for (const vx of [0.3, 0.2]) {
+      d.w.published(TOPIC.teleop, twist(vx, 0));
+      d.pass(1, 1);
+      await d.rpc(MANUAL.alive, {token}).catch(() => {});
+    }
+    expect(d.state().blade_running).toBe(0);
+    expect(offs(d)).toEqual(['DOCK_CONTACT']);
+    d.w.published(TOPIC.teleop, twist(-0.5, 0));
+    d.pass(2, 1);
+    await d.rpc(MANUAL.stop);
+    expect(d.state()).toMatchObject({current_state: 'IDLE', emergency: 0});
+  });
+});
+
+describe('demo obstacles', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives each entry the job it was seen on, a bird comes on no job once the job is over', async () => {
+    vi.stubGlobal('window', {mowbiteDemoOs: true, mowbiteDemoObstacles: true});
+    const d = world();
+    type Seen = {obstacles: {id: number; job_id: string | null}[]};
+    const job = (await d.rpc<{job_id: string}[]>(RPC.jobs))[0].job_id;
+    expect((await d.rpc<Seen>(RPC.obstaclesList, {})).obstacles.map((o) => [o.id, o.job_id])).toEqual([[3, job], [2, job], [1, job], [4, null]]);
+    d.act(ACTION.goHome);
+    d.pass(60);
+    expect((await d.rpc<Seen>(RPC.obstaclesList, {})).obstacles.map((o) => [o.id, o.job_id])[0]).toEqual([5, null]);
+    expect(d.events.filter((e) => e.type === 'OBSTACLE_SEEN')).toMatchObject([{obstacle_id: 5, kind: 'ANIMAL'}]);
   });
 });

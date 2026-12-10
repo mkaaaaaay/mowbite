@@ -14,7 +14,7 @@ import {useMowerSensors, type SensorInfo} from '@/hooks/useMowerSensors';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
 import {keptOnMower, useSensorHistory, type Sample} from '@/hooks/useSensorHistory';
 import {useState, useSyncExternalStore} from 'react';
-import {bladeSpin, outOfRange} from '@/lib/sensorLimits';
+import {bladeSpin, outOfRange, passedLimit} from '@/lib/sensorLimits';
 import {sharedSettings} from '@/lib/settings';
 import {batteryColor, chargeOf, chargeStateText, dockText, GPS_QUALITY_LABEL, gpsQuality, isDocked, onCharger, staleText, stateColor, statusText} from '@/lib/status';
 import {useChargeConfirmed} from '@/hooks/useChargeConfirmed';
@@ -114,6 +114,17 @@ export default function SensorsPage() {
   const criticalCount = infos.filter((i) => out(i, values[i.sensor_id])).length;
 
   const batteryCritical = ['om_v_battery', 'om_v_charge', 'om_charge_current'].some((id) => out(info(id), values[id]));
+  // a value of the battery past its limit: red, with the limit OpenMower set for it under it
+  const batteryValue = (id: string, label: string, digits: number, unit: string) => {
+    const limit = passedLimit(info(id), values[id], currentState, charging);
+    return (
+      <div className={limit === undefined ? undefined : styles['text-error']} data-out={limit === undefined ? undefined : id}>
+        <span className={styles.dim}>{label}</span>
+        {fmt(num(id)!, digits)} {unit}
+        {limit !== undefined && <span className={styles.dim}>{tr('limit {limit} {unit}', {limit: fmt(limit, digits), unit})}</span>}
+      </div>
+    );
+  };
   const batteryTone = batteryCritical ? 'error' : batteryColor(battery ?? 0);
 
   // as on the dashboard: the blade side first, then the wheels, the rest as they come
@@ -204,25 +215,10 @@ export default function SensorsPage() {
                   {values['om_charge_state'] && docked && <span className={styles.pill}>{chargeStateText(values['om_charge_state'])}</span>}
                 </div>
                 <div className={styles.details}>
-                  {num('om_v_battery') !== undefined && (
-                    <div>
-                      <span className={styles.dim}>{tr('Voltage')}</span>
-                      {fmt(num('om_v_battery')!, 2)} V
-                    </div>
-                  )}
+                  {num('om_v_battery') !== undefined && batteryValue('om_v_battery', tr('Voltage'), 2, 'V')}
                   {/* MowBite OS measures none, it tells its setting while on the contacts */}
-                  {num('om_v_charge') !== undefined && docked && !os && (
-                    <div>
-                      <span className={styles.dim}>{tr('Charge voltage')}</span>
-                      {fmt(num('om_v_charge')!, 1)} V
-                    </div>
-                  )}
-                  {num('om_charge_current') !== undefined && (
-                    <div>
-                      <span className={styles.dim}>{tr('Charge current')}</span>
-                      {fmt(num('om_charge_current')!, 2)} A
-                    </div>
-                  )}
+                  {num('om_v_charge') !== undefined && docked && !os && batteryValue('om_v_charge', tr('Charge voltage'), 1, 'V')}
+                  {num('om_charge_current') !== undefined && batteryValue('om_charge_current', tr('Charge current'), 2, 'A')}
                 </div>
                 <Sparkline samples={history['om_v_battery']} digits={2} unit="V" minSpan={0.5} />
               </Card>
@@ -234,7 +230,7 @@ export default function SensorsPage() {
                       {Math.abs(rpm).toFixed(0)} {tr('rpm')} <TurnIcon reverse={rpm < 0} />
                     </strong>
                     <span className={styles.dim}>
-                      {rpm < 0 ? tr('turning the other way round') : tr('turning the normal way round')}
+                      {rpm < 0 ? tr('turning the other way') : tr('turning the normal way')}
                       {params[PARAM.mowerLogic('randomize_mow_motor_direction')] === true && ` · ${tr('changes with every start')}`}
                     </span>
                     {rpmInfo && <RadialGauge value={Math.abs(rpm)} info={rpmInfo} spin={rpm} />}
@@ -258,7 +254,7 @@ export default function SensorsPage() {
                         : tr(
                             "How far off the position might be, as estimated by the receiver. With an RTK fix it's usually a few cm. The receiver doesn't report fix or float, so MowBite goes by the accuracy: up to 5 cm is an RTK fix, up to the mower's limit (max_position_accuracy) float, which is still usable. Above that the mower ignores the position.",
                           )}
-                      {!os && ` ${tr("The mower switches GPS off while it's idle, docking or leaving the dock.")}`}
+                      {!os && ` ${tr("The mower turns GPS off while it's idle, docking or leaving the dock.")}`}
                     </InfoTip>
                   </>
                 }
