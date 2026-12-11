@@ -1,4 +1,4 @@
-import {expect, SIM, tab, test} from './app';
+import {demoFlag, demoWith, expect, SIM, tab, test} from './app';
 
 // what the dashboard's status card shows is set in the settings, one switched off is gone from it. the demo keeps its
 // settings until it's left, so the pages change through the tabs
@@ -20,5 +20,57 @@ test.describe('dashboard', () => {
     await tab(page, '/').click();
     await expect(status).toContainText('Left ESC');
     await expect(status).not.toContainText('Mow motor');
+  });
+});
+
+// api 94: the theft alarm of MowBite OS on the dashboard while it's on, cleared with a second tap; its push in the
+// notifications, with a line once it's off
+test.describe('theft alarm', () => {
+  test.skip(SIM, 'the demo mower only');
+
+  test('taken: where it was, the map link, cleared with a second tap', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoAlarm', 'taken');
+    await page.goto('/');
+    const card = page.locator('[data-alarm="taken"]');
+    await expect(card).toContainText('Alarm: mower no longer in its place');
+    // (the reason and its limit as the mower says them)
+    await expect(card).toContainText('More than 30 m from the dock, maybe carried off.');
+    await expect(card).toContainText('Last known position: 52.520000, 13.405000');
+    await expect(card).toContainText('accurate to 0.1 m');
+    await expect(card.getByRole('link', {name: 'Open in Google Maps'})).toHaveAttribute('href', /google\.com\/maps.*52\.520000,13\.405000/);
+    const clear = card.locator('[data-alarm-clear]');
+    await clear.click();
+    await expect(clear).toHaveText('Tap again to clear the alarm');
+    await expect(card).toContainText('Only clear it once the mower is back.');
+    // (a second tap right away counts as one)
+    await page.waitForTimeout(700);
+    await clear.click();
+    await expect(page.locator('[data-alarm]')).toHaveCount(0);
+  });
+
+  test('moved: said so; none on a mower without one', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoAlarm', 'moved');
+    await page.goto('/');
+    await expect(page.locator('[data-alarm="moved"]')).toContainText('It was lifted in the dock or left its charging contacts without a command.');
+  });
+
+  test('its push is picked from the start, a line says what is left without it', async ({page}) => {
+    await demoWith(page, 'Os');
+    await page.goto('/settings/#notify');
+    await page.getByRole('tab', {name: 'App'}).click();
+    const box = page.locator('#notify').getByRole('checkbox', {name: 'Alarm: mower lifted or taken from the dock'});
+    await expect(box).toBeChecked();
+    const line = page.locator('#notify').getByText('Without it, only the app shows an alarm');
+    await expect(line).toHaveCount(0);
+    await box.uncheck();
+    await expect(line).toBeVisible();
+  });
+
+  test('no card while there is none, and none on OpenMower', async ({page}) => {
+    await page.goto('/');
+    await expect(page.locator('main section').first()).toContainText('Mow motor');
+    await expect(page.locator('[data-alarm]')).toHaveCount(0);
   });
 });

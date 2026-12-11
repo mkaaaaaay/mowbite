@@ -2,8 +2,45 @@ import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {describe, expect, it, vi} from 'vitest';
-import {defaultNotify, fromOs, parseNotify, randomTopic, serializeNotify, signedUp, toOs, validServer, validToken, validTopic, withMowerUrl, type OsNotify} from './notify';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {
+  addPush,
+  defaultNotify,
+  fromOs,
+  loadNotify,
+  parseNotify,
+  randomTopic,
+  saveNotify,
+  serializeNotify,
+  signedUp,
+  testPush,
+  toOs,
+  validServer,
+  validToken,
+  validTopic,
+  withMowerUrl,
+  type NotifyEvent,
+  type OsNotify,
+} from './notify';
+
+// a mower with MowBite OS, its login set: the confirmation and the calls in and outside the box
+let until: number | null = null;
+let on = false;
+let methods: Set<string> | null = new Set(['notify.get']);
+const inBox = vi.fn();
+const outside = vi.fn();
+vi.mock('./auth/login', async (orig) => ({
+  ...(await orig<typeof import('./auth/login')>()),
+  confirmedUntil: () => until,
+  confirmed: (...a: unknown[]) => inBox(...a),
+  loginOn: () => on,
+}));
+vi.mock('./rpc', async (orig) => ({
+  ...(await orig<typeof import('./rpc')>()),
+  callRpc: (...a: unknown[]) => outside(...a),
+  rpcMethods: async () => methods,
+  methodsUnknown: () => methods === null,
+}));
 
 const fallback = defaultNotify('de', 'http://openmower:8082', 'Steve');
 
@@ -25,7 +62,7 @@ describe('push message settings', () => {
     expect(c.token).toBe('');
     expect(c.snooze).toBe(1700000000);
     // not saved yet: the problems and maintenance by default
-    expect(parseNotify('', fallback).events).toEqual(['emergency', 'dock_failed', 'undock_failed', 'nav_error', 'spinup', 'standstill', 'refused', 'maintenance']);
+    expect(parseNotify('', fallback).events).toEqual(['emergency', 'alarm', 'dock_failed', 'undock_failed', 'nav_error', 'spinup', 'standstill', 'refused', 'maintenance', 'data_limit']);
     // saved with none picked
     expect(parseNotify('topic t\n', fallback).events).toEqual([]);
   });
@@ -50,8 +87,71 @@ describe('push message settings', () => {
     expect(c).toMatchObject({enabled: false, server: 'https://push.example', topic: 'mine', lang: 'en', name: 'Tron', remind: 15, emergencyWait: 30});
     expect(c).toMatchObject({hasToken: true, token: '', pushes: ['https://up.example/a'], snooze: 1700000000, stored: true});
     expect(c.events).toEqual(['emergency', 'schedule_skipped']);
+    // one the app doesn't know goes back with a save, also before anything was saved
+    expect(toOs(c).events).toEqual(['emergency', 'schedule_skipped', 'bogus']);
     const never = fromOs({...os, stored: false}, fallback);
-    expect(never).toEqual({...fallback, hasToken: true, pushes: ['https://up.example/a'], snooze: 1700000000, stored: false});
+    expect(never).toEqual({...fallback, hasToken: true, pushes: ['https://up.example/a'], snooze: 1700000000, stored: false, more: ['bogus']});
+    expect(toOs(never).events).toEqual([...fallback.events, 'bogus']);
+  });
+
+  it('shows what MowBite OS with its login set holds back as there, without it', () => {
+    const rest = {enabled: true, server: 'https://ntfy.sh', lang: 'de' as const, name: '', url: '', events: [], remind: 0, emergency_wait: 0, has_token: false, snooze: 0, stored: true};
+    const c = fromOs({...rest, has_topic: true, push_count: 2}, fallback);
+    expect(c).toMatchObject({topic: '', pushes: [], hidden: {topic: true, pushes: 2}});
+    expect(fromOs({...rest, topic: 'x', pushes: ['y']}, fallback).hidden).toBeUndefined();
+    // never saved, shown from what the page had: not held back any more once the answer has it all
+    expect(fromOs({...rest, topic: 'x', pushes: ['y'], stored: false}, c).hidden).toBeUndefined();
+    // the SMS numbers too from api 98, only how many
+    const sms = fromOs({...rest, has_topic: false, push_count: 0, sms_count: 2}, fallback);
+    expect(sms.hidden).toEqual({topic: false, pushes: 0, sms: 2});
+    expect(sms.sms).toBeUndefined();
+  });
+
+  describe('with the login set', () => {
+    const rest = {enabled: true, server: 'https://ntfy.sh', lang: 'de' as const, name: '', url: '', events: [], remind: 0, emergency_wait: 0, has_token: false, snooze: 0, stored: true};
+    afterEach(() => {
+      until = null;
+      inBox.mockReset();
+      outside.mockReset();
+    });
+
+    it('reads topic and phones in the box while a confirmation runs, else only whether there are', async () => {
+      outside.mockResolvedValue({...rest, has_topic: true, push_count: 1});
+      inBox.mockResolvedValue({...rest, topic: 'mine', pushes: ['https://up.example/a']});
+      expect(await loadNotify(fallback)).toMatchObject({topic: '', pushes: [], hidden: {topic: true, pushes: 1}});
+      expect(inBox).not.toHaveBeenCalled();
+      until = 1e12;
+      const c = await loadNotify(fallback);
+      expect(c).toMatchObject({topic: 'mine', pushes: ['https://up.example/a']});
+      expect(c!.hidden).toBeUndefined();
+      expect(inBox).toHaveBeenCalledWith('notify.get', {});
+      // ran out on the way: held back again, not a mower that didn't answer
+      inBox.mockRejectedValue(new Error('AUTH_CONFIRM_NEEDED'));
+      expect(await loadNotify(fallback)).toMatchObject({hidden: {topic: true, pushes: 1}});
+    });
+
+    it("sends a test to this phone with its address only in the box", async () => {
+      on = true;
+      until = 1e12;
+      inBox.mockResolvedValue({result: 'sent'});
+      expect(await testPush('https://up.example/a')).toBe('sent');
+      expect(inBox).toHaveBeenCalledWith('notify.test', {address: 'https://up.example/a'});
+      expect(outside).not.toHaveBeenCalled();
+      on = false;
+    });
+
+    it("sends nothing with a secret the container's way before rpc.methods answered", async () => {
+      methods = null;
+      const sent = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok'));
+      for (const call of [() => saveNotify({...fallback, topic: 'mine'}), () => addPush('https://up.example/a'), () => testPush('https://up.example/a')])
+        await call().then(
+          () => expect.unreachable(),
+          (e) => expect(e.code).toBe('timeout'),
+        );
+      expect(sent).not.toHaveBeenCalled();
+      sent.mockRestore();
+      methods = new Set(['notify.get']);
+    });
   });
 
   it('changes MowBite OS\'s settings, the token only when one was typed', () => {
@@ -69,12 +169,20 @@ describe('push message settings', () => {
     });
     expect(toOs({...c, token: ' new '}).token).toBe('new');
     expect(toOs({...c, token: '-'}).token).toBe('');
+    // from api 95 with the events the app offers, the others keep their choice on the mower
+    expect(toOs(c, 98).offered).toContain('data_limit');
+    expect(toOs(c)).not.toHaveProperty('offered');
+    // an older OS gets only the events it has: the alarm from api 94, the data limit from 98
+    const all = {...c, events: ['emergency', 'alarm', 'data_limit'] as NotifyEvent[]};
+    expect([toOs(all, 97).events, toOs(all, 97).offered]).toEqual([['emergency', 'alarm'], expect.not.arrayContaining(['data_limit'])]);
+    expect(toOs(all, 93)).toMatchObject({events: ['emergency']});
+    expect(toOs(all, 93)).not.toHaveProperty('offered');
   });
 
   it('writes lines the cgi keeps, a token only when one was typed or is to go', () => {
     const c = {...fallback, topic: 'mowbite-abc', name: 'Ste"ve\\', server: 'https://ntfy.example.org/'};
     expect(serializeNotify(c)).toBe(
-      'enabled 1\nserver https://ntfy.example.org\ntopic mowbite-abc\nlang de\nname Steve\nurl http://openmower:8082\nevents emergency,dock_failed,undock_failed,nav_error,spinup,standstill,refused,maintenance\nremind 30\nemergency_wait 10',
+      'enabled 1\nserver https://ntfy.example.org\ntopic mowbite-abc\nlang de\nname Steve\nurl http://openmower:8082\nevents emergency,alarm,dock_failed,undock_failed,nav_error,spinup,standstill,refused,maintenance,data_limit\nremind 30\nemergency_wait 10',
     );
     expect(serializeNotify({...c, token: 'tk_secret'})).toContain('\ntoken tk_secret\n');
     expect(serializeNotify({...c, token: '-'})).toContain('\ntoken -\n');
@@ -378,6 +486,14 @@ describe('what the container sends', {timeout: 30_000}, () => {
       "Steve didn't start mowing: position accurate to 0.12 m.",
     );
     expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"NO_HEADING"}'), os)[0].message).toBe("Steve didn't start mowing: heading not known yet.");
+    // api 79
+    const de = os.replace('lang en', 'lang de');
+    expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"BLADE_NOT_RELEASED","message":"Blade not released"}'), de)[0].message).toBe(
+      'Steve hat nicht mit dem Mähen begonnen: das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen.',
+    );
+    expect(run(event(100, '{"type":"STATE","state":"PAUSED","reason":"NO_WAY_AROUND","resume":"user","message":"No way around"}'), de)[0].message).toBe(
+      'Steve hat pausiert: kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist. Wartet, bis du fortsetzt.',
+    );
     expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"NO_SAFETY_MEASUREMENT"}'), os)[0].message).toBe(
       "Steve didn't start mowing: safety not yet verified on this platform, mowing and driving are blocked.",
     );

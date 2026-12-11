@@ -90,12 +90,12 @@ export function datumWarning(recorded: Datum | undefined, current: Datum | undef
   if (!current) return null;
   if (!recorded)
     return tr(
-      "This map has no reference point (datum) with it, an older backup or file. If the mower's reference point changed since, all areas and the docking station lie off by that much. Check in the preview that they lie where they belong.",
+      "This map is an older backup or file without a reference point (datum). If the mower's reference point has changed since, all areas and the dock are off by that much. Check in the preview that they're where they belong.",
     );
   const m = datumDistance(recorded, current);
   if (m <= SAME_DATUM_M) return null;
   return tr(
-    "This map was made with another reference point (datum), {m} m away from the mower's. Put on the mower, all areas and the docking station lie {m} m off and it mows beside the lawn.",
+    "This map was made with a different reference point (datum), {m} m from the mower's. On the mower, all areas and the dock would be {m} m off and it would mow beside the lawn.",
     {m: fmt(m, m < 10 ? 2 : 0)},
   );
 }
@@ -116,8 +116,8 @@ export async function saveBackup(map: MowerMap, name: string, auto: boolean): Pr
     const n = (await listBackups().catch(() => undefined))?.keep?.hand;
     throw new Error(
       n
-        ? tr('{n} backups made by hand are kept at most. Delete one you no longer need first.', {n})
-        : tr('The mower keeps no more backups made by hand. Delete one you no longer need first.'),
+        ? tr('At most {n} backups you made yourself are kept. Delete one you no longer need first.', {n})
+        : tr('The mower keeps no more backups you made yourself. Delete one you no longer need first.'),
     );
   }
   if (!res.ok) throw httpError(res.status);
@@ -146,8 +146,8 @@ export function useBackupFirst(fail: (text: string) => void, again: 'save' | 're
       const why = rpcErrorText(e);
       fail(
         again === 'restore'
-          ? tr("The map on the mower couldn't be backed up first ({why}). Restore again to go on without that backup.", {why})
-          : tr("The map on the mower couldn't be backed up first ({why}). Tap save again to save without that backup.", {why}),
+          ? tr("The map on the mower couldn't be backed up first ({why}). Tap Restore again to continue without that backup.", {why})
+          : tr("The map on the mower couldn't be backed up first ({why}). Tap Save again to save without that backup.", {why}),
       );
       return 'failed';
     }
@@ -197,7 +197,7 @@ export function parseMapFile(text: string): DatedMap & {left: string[]} {
   const odd = m.areas.find((a: MapArea) => !Array.isArray(a.outline) || !a.outline.every(isPoint));
   if (odd) throw new MapFileError("Area {id} in the file has points that aren't numbers.", odd.id);
   if (Array.isArray(m.docking_stations) && !m.docking_stations.every(isDock))
-    throw new MapFileError('A docking station in the file has no position or heading.');
+    throw new MapFileError('A dock in the file has no position or heading.');
   const twice = m.areas.find((a: MapArea, i: number) => m.areas.findIndex((b: MapArea) => b.id === a.id) !== i);
   if (twice) throw new MapFileError('Two areas in the file have the same id ({id}).', twice.id);
   const left: string[] = [];

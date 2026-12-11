@@ -1,5 +1,6 @@
 import {Buffer} from 'buffer';
 import type {MqttClient} from 'mqtt';
+import {demoOn} from './flags';
 import type {World} from './world';
 
 // Stands in for the connection to a broker while the demo mower is picked: what the app subscribes to and publishes
@@ -22,10 +23,11 @@ export function demoClient(): MqttClient {
   let world: World | null = null;
 
   const emit = (event: string, ...args: unknown[]) => [...(listeners.get(event) ?? [])].forEach((l) => l(...args));
-  const deliver = (topic: string, text: string) => {
+  const deliver = (topic: string, text: string, retain = false) => {
+    if (!client.connected) return;
     for (const s of subscribed) {
       if (matches(s, topic)) {
-        emit('message', topic, Buffer.from(text));
+        emit('message', topic, Buffer.from(text), {retain});
         return;
       }
     }
@@ -33,6 +35,8 @@ export function demoClient(): MqttClient {
 
   const client = {
     connected: false,
+    // MowBite OS answers its login to the client's own id (lib/auth/login), only the demo with it (lib/demo/auth) has one
+    options: demoOn('Login') ? {clientId: `mb_demo${Math.random().toString(36).slice(2, 12)}`} : {},
     on(event: string, l: Listener) {
       let set = listeners.get(event);
       if (!set) listeners.set(event, (set = new Set()));
@@ -52,14 +56,19 @@ export function demoClient(): MqttClient {
       wrapped.delete(l);
       return client;
     },
-    subscribe(topics: string | string[], done?: unknown) {
+    subscribe(topics: string | string[], opts?: unknown, cb?: unknown) {
+      const done = typeof opts === 'function' ? opts : cb;
       for (const t of Array.isArray(topics) ? topics : [topics]) {
         if (subscribed.has(t)) continue;
         subscribed.add(t);
         // like retained messages, right after subscribing. as the mower is by then, so none comes after a newer one
-        setTimeout(() => (world?.retained(t) ?? []).forEach(([topic, text]) => deliver(topic, text)), 0);
+        setTimeout(() => (world?.retained(t) ?? []).forEach(([topic, text]) => deliver(topic, text, true)), 0);
       }
       if (typeof done === 'function') setTimeout(() => done(null), 0);
+      return client;
+    },
+    unsubscribe(topics: string | string[]) {
+      for (const t of Array.isArray(topics) ? topics : [topics]) subscribed.delete(t);
       return client;
     },
     publish(topic: string, message: string | Buffer) {
@@ -69,13 +78,18 @@ export function demoClient(): MqttClient {
     },
   };
 
-  void import('./world').then(({createWorld}) => {
-    world = createWorld(deliver);
+  void Promise.all([import('./world'), demoOn('Login') ? import('./auth') : null]).then(([{createWorld}, auth]) => {
+    world = createWorld((topic, text) => deliver(topic, text), {login: auth?.demoLogin});
     // the click tests (e2e/) reach the demo mower with this, like another phone would, and set what goes on around it
     // (the gps's accuracy and the like)
-    const {retained, published, tick, ahead, emergency, refuseReset, cameras, set} = world;
+    const {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, login} = world;
+    // drop: the connection lost, as when the wifi goes, it doesn't come back
+    const drop = () => {
+      client.connected = false;
+      emit('close');
+    };
     if (typeof window !== 'undefined')
-      (window as {mowbiteDemo?: Partial<World>}).mowbiteDemo = {retained, published, tick, ahead, emergency, refuseReset, cameras, set};
+      (window as {mowbiteDemo?: Partial<World> & {drop: () => void}}).mowbiteDemo = {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, drop, login};
     client.connected = true;
     emit('connect');
   });

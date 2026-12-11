@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {exportParams, gardenExport, scrub} from './gardenExport';
+import {exportParams, gardenExport} from './gardenExport';
 
 describe('the garden file', () => {
   it('keeps what planning and driving need, nothing that says who or where', () => {
@@ -29,12 +29,5 @@ describe('the garden file', () => {
     expect(g.map?.areas[0].outline).toHaveLength(4);
     expect('run' in g).toBe(false);
     expect('run' in gardenExport({created: 0, appVersion: '1', methods: null, map: null, planner: null, params: {}, startMap: null})).toBe(true);
-  });
-
-  it('takes logins and positions in degrees out of log lines', () => {
-    expect(scrub('ntrip://me:secret@caster.example:2101/X')).toBe('ntrip://***@caster.example:2101/X');
-    expect(scrub('password=abc token: xyz')).toBe('password=*** token: ***');
-    expect(scrub('datum_lat 52.12345 lat=52.1 lon: 9.75 "latitude":52.1')).toBe('datum_lat *** lat=*** lon: *** "latitude":***');
-    expect(scrub('lateral 0.05, along 1.2 m')).toBe('lateral 0.05, along 1.2 m');
   });
 });

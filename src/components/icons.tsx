@@ -1,3 +1,5 @@
+import {useId} from 'react';
+
 interface IconProps {
   size?: number;
 }
@@ -243,6 +245,21 @@ export function BladeIcon({size = 20}: IconProps) {
   );
 }
 
+// struck through, a gap around the stroke: what switches it off
+export function BladeOffIcon({size = 20}: IconProps) {
+  const gap = useId();
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line}>
+      <mask id={gap}>
+        <rect width="24" height="24" fill="#fff" stroke="none" />
+        <path d="M2 2l20 20" stroke="#000" strokeWidth={5} />
+      </mask>
+      <g mask={`url(#${gap})`}>{BLADE}</g>
+      <path d="M2 2l20 20" />
+    </svg>
+  );
+}
+
 export function CloseIcon({size = 20}: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...line}>
@@ -398,10 +415,39 @@ export function LockIcon({open, size}: IconProps & {open: boolean}) {
   );
 }
 
+// an eye, struck through while what it shows is hidden
+export function EyeIcon({size = 20, shut}: IconProps & {shut: boolean}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
+      {shut && <path d="M4 4l16 16" />}
+    </svg>
+  );
+}
+
 export function BackIcon({size = 20}: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...line}>
       <path d="m15 6-6 6 6 6" />
+    </svg>
+  );
+}
+
+// a crescent moon, for a quiet time
+export function MoonIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M20.2 15.3A9 9 0 0 1 8.7 3.8a9 9 0 1 0 11.5 11.5z" />
+    </svg>
+  );
+}
+
+// a light bulb, in front of showing a light on the mower
+export function BulbIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M12 2.5a6.5 6.5 0 0 0-3.8 11.8V17h7.6v-2.7A6.5 6.5 0 0 0 12 2.5zM9 21h6" />
     </svg>
   );
 }

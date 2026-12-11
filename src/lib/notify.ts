@@ -1,6 +1,9 @@
+import {withPassword} from './auth/ask';
+import {confirmed, confirmedUntil, loginOn} from './auth/login';
+import {systemInfo} from './mowerOs';
 import {apiBase, mowerFetch} from './mowers';
-import {RPC} from './openmower';
-import {callRpc, rpcMethods} from './rpc';
+import {NOTIFY_OFFERED_API, RPC} from './openmower';
+import {callRpc, methodsUnknown, rpcMethods, RpcError} from './rpc';
 import {sha256Js} from './sha256';
 import {containerFetch} from './updates';
 
@@ -8,22 +11,27 @@ import {containerFetch} from './updates';
 // MowBite's app (their UnifiedPush address, lib/push.ts). The container (docker/notify.sh) keeps the settings as lines
 // (notify.cgi), MowBite OS over notify.*. The token is never handed back, only that there is one.
 
+// on: picked from the start; since: the api of MowBite OS that has it
 export const NOTIFY_EVENTS = [
-  {key: 'emergency', label: 'Emergency stop', problem: true},
-  {key: 'dock_failed', label: 'Docking given up', problem: true},
-  {key: 'undock_failed', label: "Didn't get out of the dock", problem: true},
-  {key: 'nav_error', label: 'Navigation error, waiting', problem: true},
-  {key: 'spinup', label: "Mow motor didn't start", problem: true},
-  {key: 'standstill', label: "Standing still for 10 min, not charging", problem: true},
+  {key: 'emergency', label: 'Emergency stop', on: true},
+  // MowBite OS from api 94: the theft alarm, at any hour
+  {key: 'alarm', label: 'Alarm: mower lifted or taken from the dock', on: true, since: 94},
+  {key: 'dock_failed', label: 'Docking given up', on: true},
+  {key: 'undock_failed', label: "Didn't get out of the dock", on: true},
+  {key: 'nav_error', label: 'Navigation error, waiting', on: true},
+  {key: 'spinup', label: "Mow motor didn't start", on: true},
+  {key: 'standstill', label: "Standing still for 10 min, not charging", on: true},
   // MowBite OS only: it says why it doesn't mow
-  {key: 'refused', label: "Mowing refused, the map doesn't fit", problem: true},
-  {key: 'done', label: 'Done mowing', problem: false},
-  {key: 'rain', label: 'Going home for rain', problem: false},
-  {key: 'battery', label: 'Going home to charge', problem: false},
+  {key: 'refused', label: "Mowing refused, the map doesn't fit", on: true},
+  {key: 'done', label: 'Done mowing', on: false},
+  {key: 'rain', label: 'Going home because of rain', on: false},
+  {key: 'battery', label: 'Going home to charge', on: false},
   // MowBite OS only
-  {key: 'dark', label: 'Going home at sunset', problem: false},
-  {key: 'maintenance', label: 'Maintenance due (blades, cleaning)', problem: false},
-  {key: 'schedule_skipped', label: "A start of the schedule didn't go", problem: false},
+  {key: 'dark', label: 'Going home at sunset', on: false},
+  {key: 'maintenance', label: 'Maintenance due (blades, cleaning)', on: true},
+  {key: 'schedule_skipped', label: "A scheduled start didn't happen", on: false},
+  // MowBite OS with a modem (api 98), on from the start
+  {key: 'data_limit', label: 'Data limit almost or fully used', on: true, since: 98},
 ] as const;
 export type NotifyEvent = (typeof NOTIFY_EVENTS)[number]['key'];
 
@@ -57,7 +65,28 @@ export interface NotifyConfig {
   pushes: string[];
   // saved on the mower before: without, it sends nothing (no events picked), also to a phone signed up
   stored: boolean;
+  // what MowBite OS with its login set holds back without a confirmation: whether there's a topic, how many phones and,
+  // from api 98, SMS numbers
+  hidden?: {topic: boolean; pushes: number; sms?: number};
+  // the events of MowBite OS the app doesn't offer (a newer OS's), sent back as they are so a save keeps them
+  more?: string[];
+  // the numbers MowBite OS sends SMS to, kept apart like the phones (notify.sms_add/_remove)
+  sms?: SmsNumber[];
 }
+
+// a number for SMS through the modem of a mower with MowBite OS; quiet: no SMS then, but of an emergency or alarm
+export interface SmsNumber {
+  number: string;
+  name: string;
+  events: string[];
+  quiet: {from: string; to: string} | null;
+  // gets the position of an alarm
+  owner: boolean;
+}
+// at most this many, + and the country code with 7 to 15 digits
+export const SMS_MAX = 5;
+export const smsNumber = (typed: string) => typed.replace(/[\s()/-]/g, '');
+export const validSmsNumber = (n: string) => /^\+[1-9][0-9]{6,14}$/.test(n);
 
 export const defaultNotify = (lang: 'de' | 'en', url: string, name = ''): NotifyConfig => ({
   enabled: true,
@@ -68,7 +97,7 @@ export const defaultNotify = (lang: 'de' | 'en', url: string, name = ''): Notify
   lang,
   name,
   url,
-  events: NOTIFY_EVENTS.filter((e) => e.problem || e.key === 'maintenance').map((e) => e.key),
+  events: NOTIFY_EVENTS.filter((e) => e.on).map((e) => e.key),
   remind: 30,
   emergencyWait: 10,
   snooze: 0,
@@ -155,12 +184,20 @@ const endpoint = (base = apiBase()) => base + '/cgi-bin/notify';
 
 // MowBite OS from api 26 (notify.get), the selected mower only (base undefined or its own): rpc goes to that one
 export const notifyOnOs = async (base?: string) => (base === undefined || base === apiBase()) && !!(await rpcMethods())?.has(RPC.notifyGet);
+// the same for a call with a secret: before rpc.methods answered it isn't known, and the container's way would send it
+// in the clear to a mower that may have the login
+async function notifyOnOsSure(base?: string) {
+  if (await notifyOnOs(base)) return true;
+  if ((base === undefined || base === apiBase()) && methodsUnknown()) throw new RpcError(RPC.methods, 'timeout', 'rpc.methods unanswered');
+  return false;
+}
 
 // what notify.get and the other notify.* answer
 export interface OsNotify {
   enabled: boolean;
   server: string;
-  topic: string;
+  // both only with the login open or in the box of a confirmation, else has_topic and push_count
+  topic?: string;
   lang: 'de' | 'en';
   name: string;
   url: string;
@@ -168,20 +205,38 @@ export interface OsNotify {
   remind: number;
   emergency_wait: number;
   has_token: boolean;
-  pushes: string[];
+  pushes?: string[];
+  sms?: SmsNumber[];
+  has_topic?: boolean;
+  push_count?: number;
+  sms_count?: number;
   snooze: number;
   stored: boolean;
 }
 
 // never saved: what's shown is the fallback, with what the OS keeps apart from the settings
 export function fromOs(r: OsNotify, fallback: NotifyConfig): NotifyConfig {
-  const kept = {token: '', hasToken: r.has_token, snooze: r.snooze, pushes: r.pushes, stored: r.stored};
+  const hidden =
+    r.topic === undefined || r.pushes === undefined
+      ? {topic: !!r.has_topic, pushes: r.push_count ?? 0, ...(r.sms_count === undefined ? {} : {sms: r.sms_count})}
+      : undefined;
+  const more = r.events.filter((e) => !KNOWN.has(e));
+  const kept = {
+    token: '',
+    hasToken: r.has_token,
+    snooze: r.snooze,
+    pushes: r.pushes ?? [],
+    stored: r.stored,
+    hidden,
+    ...(more.length ? {more} : {}),
+    ...(Array.isArray(r.sms) ? {sms: r.sms} : {}),
+  };
   if (!r.stored) return {...fallback, ...kept};
   return {
     ...kept,
     enabled: r.enabled,
     server: r.server,
-    topic: r.topic,
+    topic: r.topic ?? '',
     lang: r.lang,
     name: r.name,
     url: r.url,
@@ -191,8 +246,10 @@ export function fromOs(r: OsNotify, fallback: NotifyConfig): NotifyConfig {
   };
 }
 
-// notify.set's change: the token only when one was typed, '' drops it. the name without quotes and backslashes
-export function toOs(c: NotifyConfig) {
+// notify.set's change: the token only when one was typed, '' drops it. the name without quotes and backslashes.
+// api: MowBite OS's, it takes only the events it has, and from NOTIFY_OFFERED_API the list of those the app offers
+export function toOs(c: NotifyConfig, api?: number) {
+  const has = (key: string) => api === undefined || !NOTIFY_EVENTS.some((e) => e.key === key && 'since' in e && e.since > api);
   return {
     enabled: c.enabled,
     server: c.server.trim().replace(/\/+$/, '') || DEFAULT_SERVER,
@@ -200,17 +257,24 @@ export function toOs(c: NotifyConfig) {
     lang: c.lang,
     name: c.name.replace(/["\\\n\r]/g, '').trim().slice(0, 40),
     url: c.url.trim().replace(/\/+$/, ''),
-    events: c.events,
+    events: [...c.events.filter(has), ...(c.more ?? [])],
     remind: Math.max(0, Math.round(c.remind)),
     emergency_wait: Math.max(0, Math.round(c.emergencyWait)),
     ...(c.token ? {token: c.token === '-' ? '' : c.token.trim()} : {}),
+    ...(api !== undefined && api >= NOTIFY_OFFERED_API ? {offered: NOTIFY_EVENTS.map((e) => e.key).filter(has)} : {}),
   };
+}
+
+// with the login set the topic and the phones come only in the box: read there while a confirmation runs
+async function osNotify(): Promise<OsNotify> {
+  const inBox = confirmedUntil() ? await confirmed<OsNotify>(RPC.notifyGet, {}).catch(() => null) : null;
+  return inBox ?? callRpc<OsNotify>(RPC.notifyGet);
 }
 
 // null: not served by the container (the dev server, an older container) nor by MowBite OS, no push messages then.
 // undefined: the mower didn't answer
 export async function loadNotify(fallback: NotifyConfig): Promise<NotifyConfig | null | undefined> {
-  if (await notifyOnOs()) return callRpc<OsNotify>(RPC.notifyGet).then((r) => fromOs(r, fallback), () => undefined);
+  if (await notifyOnOs()) return osNotify().then((r) => fromOs(r, fallback), () => undefined);
   let res: Response | null;
   try {
     res = await containerFetch(endpoint(), {cache: 'no-store'});
@@ -224,16 +288,23 @@ export async function loadNotify(fallback: NotifyConfig): Promise<NotifyConfig |
 }
 
 export async function saveNotify(c: NotifyConfig): Promise<NotifyConfig> {
-  if (await notifyOnOs()) return fromOs(await callRpc<OsNotify>(RPC.notifySet, toOs(c)), c);
+  if (await notifyOnOsSure()) {
+    // a topic held back stays: read in the box (the save needs the confirmation anyway) instead of sent empty
+    const topic = c.hidden?.topic && !c.topic.trim() ? (await withPassword(RPC.notifySet, () => confirmed<OsNotify>(RPC.notifyGet, {}))).topic : undefined;
+    return fromOs(await callRpc<OsNotify>(RPC.notifySet, toOs({...c, topic: topic ?? c.topic}, (await systemInfo())?.api)), c);
+  }
   const res = await mowerFetch(endpoint(), {method: 'POST', body: serializeNotify(c)});
   if (res.status === 400) throw new NotifyRejected((await res.text()).trim().replace(/^bad /, ''));
   if (!res.ok) throw new Error(`notify ${res.status}`);
   return parseNotify(await res.text(), c);
 }
 
-// notify.test, to all or to one phone, with the container's word for nowhere to send it
+// notify.test, to all or to one phone (its address in the box while the login is on), with the container's word for
+// nowhere to send it
 async function osTest(params: {address?: string}, none: string): Promise<string> {
-  const {result} = await callRpc<{result: string}>(RPC.notifyTest, params);
+  const {result} = await (params.address && loginOn()
+    ? withPassword(RPC.notifyTest, () => confirmed<{result: string}>(RPC.notifyTest, params))
+    : callRpc<{result: string}>(RPC.notifyTest, params));
   return result === 'no_target' ? none : result;
 }
 
@@ -247,20 +318,24 @@ export async function testNotify(): Promise<string> {
 // a phone's UnifiedPush address on the mower, it sends there too from now on (a few per mower, the oldest goes)
 // to the selected mower, or the one at base
 export async function addPush(address: string, base?: string): Promise<void> {
-  if (await notifyOnOs(base)) return void (await callRpc(RPC.notifyPushAdd, {address}));
+  if (await notifyOnOsSure(base)) return void (await callRpc(RPC.notifyPushAdd, {address}));
   const res = await mowerFetch(`${endpoint(base)}?push-add`, {method: 'POST', body: address});
   const r = (await res.text()).trim();
   if (!res.ok || r !== 'ok') throw new Error(r || `notify ${res.status}`);
 }
 
 export async function removePush(address: string, base?: string): Promise<void> {
-  if (await notifyOnOs(base)) return void (await callRpc(RPC.notifyPushRemove, {address}));
+  if (await notifyOnOsSure(base)) return void (await callRpc(RPC.notifyPushRemove, {address}));
   await mowerFetch(`${endpoint(base)}?push-remove`, {method: 'POST', body: address});
 }
 
+// an SMS number with its settings, a number already there gets them
+export const addSms = (n: SmsNumber) => callRpc(RPC.notifySmsAdd, n);
+export const removeSms = (number: string) => callRpc(RPC.notifySmsRemove, {number});
+
 // a test to one phone signed up: 'sent', 'failed' or 'not signed up'
 export async function testPush(address: string): Promise<string> {
-  if (await notifyOnOs()) return osTest({address}, 'not signed up');
+  if (await notifyOnOsSure()) return osTest({address}, 'not signed up');
   const res = await mowerFetch(`${endpoint()}?push-test`, {method: 'POST', body: address});
   return (await res.text()).trim();
 }

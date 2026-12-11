@@ -449,11 +449,11 @@ function AreaCard({a}: {a: MapArea}) {
         </button>
         <button className={tool} tabIndex={-1}>
           <SubtractIcon size={16} />
-          {tr('Take out')}
+          {tr('Subtract')}
         </button>
         <button className={tool} tabIndex={-1}>
           <MagnetIcon size={16} />
-          {tr('Lay against')}
+          {tr('Align')}
         </button>
         <button className={[tool, mapPage.toolWide].join(' ')} tabIndex={-1}>
           <SimplifyIcon size={16} />
@@ -791,12 +791,12 @@ function Subtract() {
       hand={{
         moves: [
           [0, 'off'],
-          [0.1, {button: tr('Take out')}],
-          [0.16, {button: tr('Take out')}],
+          [0.1, {button: tr('Subtract')}],
+          [0.16, {button: tr('Subtract')}],
           [0.3, {map: NAV_SPOT}],
           [0.34, {map: NAV_SPOT}],
-          [0.5, {button: tr('Take out')}],
-          [0.62, {button: tr('Take out')}],
+          [0.5, {button: tr('Subtract')}],
+          [0.62, {button: tr('Subtract')}],
         ],
         press: tap(0.12, 0.32, 0.52),
         taps: [0.12, 0.32, 0.52],
@@ -832,12 +832,12 @@ function Lay() {
       hand={{
         moves: [
           [0, 'off'],
-          [0.1, {button: tr('Lay against')}],
-          [0.16, {button: tr('Lay against')}],
+          [0.1, {button: tr('Align')}],
+          [0.16, {button: tr('Align')}],
           [0.3, {map: pt(3, 5)}],
           [0.34, {map: pt(3, 5)}],
-          [0.5, {button: tr('Lay against')}],
-          [0.62, {button: tr('Lay against')}],
+          [0.5, {button: tr('Align')}],
+          [0.62, {button: tr('Align')}],
         ],
         press: tap(0.12, 0.32, 0.52),
         taps: [0.12, 0.32, 0.52],
@@ -1101,7 +1101,7 @@ function Simulate() {
           <summary>
             <span className={mapPage.foldTitle}>
               {tr('Mowing settings')}
-              <small>{tr('Direction, plan and more for this area')}</small>
+              <small>{tr('Mowing direction, plan and more for this area')}</small>
             </span>
           </summary>
           <div className={mapPage.foldBody}>

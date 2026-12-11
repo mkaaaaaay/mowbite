@@ -27,18 +27,18 @@ test('on MowBite OS the sizes and the antenna go to robot.geometry', async ({pag
   await page.getByLabel('Antenna ahead of the rear axle (cm)').fill('5');
   await expect(page.getByText('antenna_offset_x:')).toHaveCount(0);
   await page.getByRole('button', {name: 'Save', exact: true}).click();
-  await expect(page.getByText('Saved. It counts from the next plan')).toBeVisible();
+  await expect(page.getByText('Saved. It applies from the next plan')).toBeVisible();
   await expect(page.getByLabel('Antenna ahead of the rear axle (cm)')).toHaveValue('5');
   // another phone changed them meanwhile: shown anew, saved again with the new version
   await demoCall(page, 'robot.geometry.set', {version: 2, settings: {blade_ahead: 0.25}});
   await front.fill('63');
   await page.getByRole('button', {name: 'Save', exact: true}).click();
-  await expect(page.getByText('The sizes were changed elsewhere in the meantime')).toBeVisible();
+  await expect(page.getByText('The dimensions were changed elsewhere in the meantime')).toBeVisible();
   await expect(page.getByLabel('Blade ahead of the rear axle (cm)')).toHaveValue('25');
   await expect(front).toHaveValue('63');
   await page.screenshot({path: test.info().outputPath('geometry.png'), fullPage: true});
   await page.getByRole('button', {name: 'Save', exact: true}).click();
-  await expect(page.getByText('Saved. It counts from the next plan')).toBeVisible();
+  await expect(page.getByText('Saved. It applies from the next plan')).toBeVisible();
 });
 
 // the drive wheels' tread is the platform's, a body that leaves the wheels out is turned down with what they need

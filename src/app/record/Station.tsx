@@ -57,7 +57,7 @@ export default function StationGuide({
   drive: Driving;
   // the heading running away while it stands, a line from the page
   drift?: React.ReactNode;
-  remoteRef?: React.Ref<HTMLDivElement>;
+  remoteRef?: (el: HTMLDivElement | null) => void;
   onSaved: (s: {station: Station; before: DockingStation | null}) => void;
   // end recording mode, close the guide in it
   onExit: () => void;
@@ -173,7 +173,7 @@ export default function StationGuide({
     setError(null);
     const station = stationFrom(inside, outside, o);
     try {
-      const backup = await backupFirst.first(map, 'before recording the docking station');
+      const backup = await backupFirst.first(map, 'before recording the dock');
       if (backup === 'failed') return;
       const was = map.docking_stations[0];
       await saveMap({...map, docking_stations: [{...was, id: was?.id ?? generateId(), position: station.position, heading: station.heading}, ...map.docking_stations.slice(1)]});
@@ -210,7 +210,7 @@ export default function StationGuide({
   if (step === 'in') {
     say = (
       <>
-        <b>{tr('Drive it into the docking station until it charges')}</b>
+        <b>{tr('Drive it into the dock until it charges')}</b>
       </>
     );
   } else if ((step === 'dock' || step === 'end') && !inUse) {
@@ -230,7 +230,7 @@ export default function StationGuide({
     say =
       out < OUT_MIN ? (
         <>
-          <b>{tr('Back it out straight')}</b> · {tr('{m} m to go', {m: fmt(Math.max(0.1, OUT_MIN - out), 1)})}
+          <b>{tr('Back it straight out')}</b> · {tr('{m} m to go', {m: fmt(Math.max(0.1, OUT_MIN - out), 1)})}
         </>
       ) : (
         <>
@@ -248,41 +248,49 @@ export default function StationGuide({
   } else if (step === 'ready') {
     say = (
       <>
-        <b>{tr('Measured.')}</b> {tr('Now save the docking station.')}
+        <b>{tr('Measured.')}</b> {tr('Now save the dock.')}
       </>
     );
   } else {
     say =
       charging || (toTarget !== null && toTarget < 0.1) ? (
-        <b>{tr('On the station. Now end recording mode.')}</b>
+        <b>{tr('In the dock. Now end recording mode.')}</b>
       ) : (
         <>
-          <b>{tr('Back into the station')}</b>
+          <b>{tr('Back into the dock')}</b>
           {toTarget !== null && <> · {tr('{m} m to go', {m: fmt(toTarget, 1)})}</>}
         </>
       );
   }
-  if (saving) say = <b>{tr('Saving the docking station…')}</b>;
+  if (saving) say = <b>{tr('Saving the dock…')}</b>;
   if (step === 'ready' && check?.bent && !saving)
     say = (
       <>
         <b>{tr('Not quite straight.')}</b> {tr('Better back in and out once more, or save it like this.')}
       </>
     );
+  // waiting for an rtk fix holds; the gps jumping goes with what to do now, a way out that wasn't straight stays until the
+  // next try or move
+  const waiting = (step === 'dock' || step === 'end') && !inUse;
   const jumps = seen.point && (step === 'dock' || step === 'end') && seen.point.used / seen.point.of < STEADY;
-  const missed = (
+  const bent = step === 'ready' && !!check?.bent && !saving;
+  const tips = (jumps || bent) && (
     <>
-      {error && <em className={ds.missed}>{error}</em>}
       {jumps && <em className={ds.missed}>{tr('The GPS jumps here, it leaves the jumps out.')}</em>}
-      {slow && <em className={ds.missed}>{tr('No answer from the mower yet. If nothing happens, tap save once more.')}</em>}
-      {step === 'ready' && check?.bent && (
+      {bent && (
         <em className={ds.missed}>
-          {tr("It didn't stay quite on its line, about {cm} cm beside it at the end: the direction may be about {n}° off.", {
+          {tr("The mower didn't quite stay on its line, ending about {cm} cm off: the direction may be about {n}° off.", {
             cm: fmt(Math.abs(seen.side) * 100, 0),
-            n: fmt(deg(check.err), 0),
+            n: fmt(deg(check!.err), 0),
           })}
         </em>
       )}
+    </>
+  );
+  const missed = (error || slow || drift) && (
+    <>
+      {error && <em className={ds.missed}>{error}</em>}
+      {slow && <em className={ds.missed}>{tr('No answer from the mower yet. If nothing happens, tap Save again.')}</em>}
       {drift}
     </>
   );
@@ -344,7 +352,7 @@ export default function StationGuide({
       <g className={ds.station}>
         <circle cx={sx} cy={sy} r={14 * k} strokeWidth={3 * k} />
         <text x={sx} y={sy - 22 * k} fontSize={12 * k} textAnchor="middle">
-          {tr('Station before')}
+          {tr('Previous dock')}
         </text>
       </g>
     );
@@ -362,7 +370,7 @@ export default function StationGuide({
       {(step === 'ready' || saving) && (
         <button className={main} disabled={!live || (saving && !slow)} onClick={() => void save()}>
           <HomeIcon size={18} />
-          {tr('Save docking station')}
+          {tr('Save dock')}
         </button>
       )}
       {step === 'home' && (
@@ -392,14 +400,18 @@ export default function StationGuide({
     <DriveView
       drive={drive}
       say={say}
+      step={[step, waiting && 'waiting', saving && 'saving', jumps && 'jumps', bent && 'bent', step === 'out' && out >= OUT_MIN && 'far', step === 'home' && charging && 'on'].filter(Boolean).join('-')}
+      keep={waiting}
+      tips={tips}
+      redo={bent}
       missed={missed}
       bar={saving ? null : bar}
-      ok={step === 'ready' || (step === 'home' && charging)}
-      status={step === 'home' ? tr('Docking station saved') : tr('Docking station · {n} of 3', {n: step === 'in' || step === 'dock' ? 1 : step === 'ready' ? 3 : 2})}
+      ok={(step === 'ready' && !bent) || (step === 'home' && charging)}
+      status={step === 'home' ? tr('Dock saved') : tr('Dock · {n} of 3', {n: step === 'in' || step === 'dock' ? 1 : step === 'ready' ? 3 : 2})}
       span={span}
       draw={draw}
       line={inside && !saved && <span>{tr('{m} m out', {m: fmt(out, 2)})}</span>}
-      note={step === 'home' && sure && !charging ? tr("It isn't on the station yet, after this the stick doesn't drive it any more.") : undefined}
+      note={step === 'home' && sure && !charging ? tr("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.") : undefined}
       close={{label: step === 'home' ? tr('Close') : tr('Cancel'), onClick: onClose}}
       remoteRef={remoteRef}
       bottom={<div className={ds.remoteButtons}>{buttons(ds.primary, ds.warnButton, ds.danger)}</div>}
@@ -408,32 +420,32 @@ export default function StationGuide({
         <div className={styles.saved}>
           <CheckIcon size={18} />
           <span>
-            <b>{tr('Docking station saved')}</b>{' '}
+            <b>{tr('Dock saved')}</b>{' '}
             {!change
               ? tr('New in the map.')
               : change.moved < 0.005 && deg(change.turned) < 0.5
                 ? tr('In the same place as before.')
-                : tr('{cm} cm and {deg}° from the one before.', {cm: fmt(change.moved * 100, 0), deg: fmt(deg(change.turned), 1)})}
+                : tr('{cm} cm and {deg}° from the previous one.', {cm: fmt(change.moved * 100, 0), deg: fmt(deg(change.turned), 1)})}
           </span>
         </div>
       )}
-      {step === 'home' && sure && !charging && <p className={ds.warn}>{tr("It isn't on the station yet, after this the stick doesn't drive it any more.")}</p>}
+      {step === 'home' && sure && !charging && <p className={ds.warn}>{tr("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.")}</p>}
       {/* OpenMower takes its heading from the station in the map when it docks: a wrong one shows the mower turned */}
       {check && Math.abs(check.off) > (20 * Math.PI) / 180 && (step === 'ready' || step === 'home') && (
         <p className={ds.dim}>
-          {tr("OpenMower's heading was {n}° off in the station, so the mower was shown turned until it drove a bit. It takes the heading from the station saved here when it docks next.", {
+          {tr("OpenMower's heading was {n}° off in the dock, so the mower was shown turned until it drove a bit. It takes the heading from the dock saved here when it docks next.", {
             n: fmt(deg(check.off), 0),
           })}
         </p>
       )}
       <p className={ds.dim}>
         {step === 'in' || step === 'dock'
-          ? tr('First it stands in the station a few seconds, then you back it out straight 1 to 1½ m and it stands there a few seconds too. The way between becomes its docking direction.')
+          ? tr('First the mower stands in the dock for a few seconds, then you back it straight out 1 to 1½ m and let it stand there for a few seconds too. The way between becomes its docking direction.')
           : step === 'home'
             ? backedUp
-              ? tr('Saved in the map, the map before is in the backups. Drive it back into the station and end recording mode, or record areas first.')
-              : tr('Saved in the map. Drive it back into the station and end recording mode, or record areas first.')
-            : tr('Back it out straight, steer a little where the ground pushes it aside. Further out makes the direction more accurate.')}
+              ? tr('Saved in the map, the previous map is in the backups. Drive it back into the dock and end recording mode, or record areas first.')
+              : tr('Saved in the map. Drive it back into the dock and end recording mode, or record areas first.')
+            : tr('Back it straight out, and steer a little against it where the ground pushes it aside. Further out makes the direction more accurate.')}
       </p>
       <div className={styles.buttons}>{buttons(ds.primary, ds.warnButton, ds.danger)}</div>
     </DriveView>

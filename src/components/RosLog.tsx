@@ -39,8 +39,8 @@ export function RosLogAround({t}: {t: number}) {
           {Array.isArray(lines) && lines.length === 0 && (
             <span>
               {om
-                ? tr('ROS reported nothing around that time, or it was before the log was kept (the last 14 days).')
-                : tr('The mower reported nothing around that time, or it was before the log was kept (the last 14 days).')}
+                ? tr('ROS reported nothing around that time, or that time is before the log starts (it goes back 14 days).')
+                : tr('The mower reported nothing around that time, or that time is before the log starts (it goes back 14 days).')}
             </span>
           )}
           {Array.isArray(lines) &&

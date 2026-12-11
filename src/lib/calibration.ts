@@ -25,6 +25,8 @@ export interface CalibValue {
   // within the fixed bounds and not poor: offered to take
   ok: boolean;
   warning: string | null;
+  // left out of this drive on purpose: fixed on the mower, or not measurable there; the warning says which
+  skipped: boolean;
 }
 
 export interface CalibResult {
@@ -75,7 +77,7 @@ export function readValue(v: Record<string, unknown> | null | undefined): CalibV
   const name = str(v?.name);
   if (!v || !name) return null;
   const quality = v.quality === 'good' || v.quality === 'fair' || v.quality === 'poor' ? v.quality : null;
-  return {name, value: num(v.value), unit: str(v.unit) ?? '', old: num(v.old), sigma: num(v.sigma), quality, ok: v.ok === true && num(v.value) !== null, warning: str(v.warning)};
+  return {name, value: num(v.value), unit: str(v.unit) ?? '', old: num(v.old), sigma: num(v.sigma), quality, ok: v.ok === true && num(v.value) !== null, warning: str(v.warning), skipped: v.skipped === true};
 }
 
 export function readResult(answer: unknown): CalibResult | null {
@@ -112,7 +114,7 @@ export function calibrationWay(methods: Set<string> | null | undefined, os: bool
 export const calibMissing = (methods: Set<string> | null | undefined, os: boolean) =>
   os ? 'os' : !CALIB_SHOWN ? 'build' : methods === undefined ? 'connecting' : calibrationWay(methods, os) ? null : 'planner';
 export const calibMissingText = (missing: 'build' | 'planner') =>
-  missing === 'build' ? tr("Calibrating isn't in this version of MowBite yet.") : tr('Calibrating needs the MowBite Planner on the mower, from version 0.3.0.');
+  missing === 'build' ? tr("Calibrating isn't in this version of MowBite yet.") : tr('Calibrating needs the MowBite Planner on the mower, version 0.3.0 or later.');
 
 export function readProgress(payload: string): CalibProgress | null {
   let p: Record<string, unknown>;
@@ -152,7 +154,7 @@ export function readPaths(s: string | undefined): Record<string, CalibPath> {
 
 // why only a calibration is turned down, in words
 export const calibRefused = (why: string) =>
-  why === 'changed_since' ? tr('Not set back: sound settings were written since, the copy from before would take them back.') : null;
+  why === 'changed_since' ? tr('Not reset: sound settings were written since then, the earlier copy would undo them.') : null;
 
 // what it wrote last (calib_last "<unix> <path> <old> <new> ..."), for "last calibration"
 export interface CalibLast {
@@ -240,7 +242,7 @@ const local = (s: string) => fmt(+s, (s.split('.')[1] ?? '').length);
 const ONE_VALUE = 'OpenMower has one value for both, nothing to set for it.';
 // one wheel smaller than the other, said the same with or without its ticks/m
 const smallerWheel = ([, b]: string[], m: RegExpMatchArray) =>
-  tr(m[1] === 'left' ? 'Left and right: the left wheel is in effect {b} % smaller (tire, wear, dirt), the mower pulls to the left.' : 'Left and right: the right wheel is in effect {b} % smaller (tire, wear, dirt), the mower pulls to the right.', {b}) +
+  tr(m[1] === 'left' ? 'Left and right: the left wheel is effectively {b} % smaller (tire, wear, dirt), the mower pulls to the left.' : 'Left and right: the right wheel is effectively {b} % smaller (tire, wear, dirt), the mower pulls to the right.', {b}) +
   ' ' +
   tr(ONE_VALUE);
 // the planner's answer to planner.calib.stop without a recording
@@ -249,23 +251,23 @@ export const noneRecorded = (message: string) => NONE_RECORDED.test(message);
 const SAYS: [RegExp, (n: string[], m: RegExpMatchArray) => string][] = [
   [/^no estimate$/, () => tr('Not enough data for it.')],
   [re(`too uncertain: ${N} \\+- ${N} (\\S*), needs \\+- ${N}`), ([a, b, , c], m) => tr('Too inaccurate: {a} ± {b} {u}, ± {c} needed.', {a, b, c, u: m[3]})],
-  [re(`out of range: ${N} (\\S*), plausible ${N} to ${N}`), ([a, , b, c], m) => tr('Not plausible: {a} {u}, it should be between {b} and {c}.', {a, b, c, u: m[2]})],
+  [re(`out of range: ${N} (\\S*), plausible ${N} to ${N}`), ([a, , b, c], m) => tr('Not plausible: {a} {u}, expected between {b} and {c}.', {a, b, c, u: m[2]})],
   [re(`large change from ${N}: ${N} (%|\\S+)`), ([a, b], m) => tr('Big change from {a}: {b} {u}.', {a, b, u: m[3]})],
   [
     re(`too few straight runs: ${N} of ${N} \\(${N} m at least\\), ${N} of ${N} m`),
-    ([a, b, c, d, e]) => tr('Too few straight runs: {a} of {b} (each {c} m at least), {d} of {e} m.', {a, b, c, d, e}),
+    ([a, b, c, d, e]) => tr('Too few straight stretches: {a} of {b} (each {c} m at least), {d} of {e} m.', {a, b, c, d, e}),
   ],
-  [re(`too few turns between runs: ${N} left, ${N} right, of ${N} each way`), ([a, b, c]) => tr('Too few turns between the runs: {a} left, {b} right, {c} needed each way.', {a, b, c})],
+  [re(`too few turns between runs: ${N} left, ${N} right, of ${N} each way`), ([a, b, c]) => tr('Too few turns between the stretches: {a} left, {b} right, {c} needed each way.', {a, b, c})],
   [
     re(`too few tight turns: ${N} left, ${N} right \\(full turns, ${N} each way and two turns at least\\)`),
-    ([a, b, c]) => tr('Too few turns on the spot: {a} rounds left, {b} right, {c} needed each way (in two turns at least).', {a, b, c}),
+    ([a, b, c]) => tr('Too few turns on the spot: {a} full turns left, {b} right, {c} needed each way (in two turns at least).', {a, b, c}),
   ],
-  [re(`too little standing: ${N} of ${N} s`), ([a, b]) => tr('Too little standing still: {a} of {b} s.', {a, b})],
+  [re(`too little standing: ${N} of ${N} s`), ([a, b]) => tr('Stood still too briefly: {a} of {b} s.', {a, b})],
   [re(`no place stood on in two headings \\(${N} stands with a heading\\)`), ([a]) => tr('It never stood on the same spot facing two ways ({a} stops).', {a})],
   [/^IMU data not in base_link \((.*)\)$/, (_, m) => tr("The IMU's data isn't in base_link ({x}).", {x: m[1]})],
   [
     re(`the IMU sits tilted: roll ${N} deg, pitch ${N} deg \\(OpenMower has no setting for it\\)`),
-    ([a, b]) => tr('The IMU sits tilted: {a}° to the side, {b}° forward. Just a note, OpenMower has no setting for it.', {a, b}),
+    ([a, b]) => tr('The IMU sits tilted: {a}° to the side, {b}° forward. Only a note, OpenMower has no setting for it.', {a, b}),
   ],
   [/^the recording stops in the middle \(no end line\): evaluated up to there$/, () => tr('The recording stopped partway, evaluated up to that point.')],
   [/^the recording ended with an error: (.*)$/, (_, m) => tr('The recording ended with an error: {x}', {x: m[1]})],
@@ -281,7 +283,9 @@ const SAYS: [RegExp, (n: string[], m: RegExpMatchArray) => string][] = [
     re(`left/right: the (left|right) wheel is in effect ${N} % smaller \\(diameter, wear, dirt\\): ${N} and ${N} ticks/m left and right; OpenMower has one ticks_per_m for both`),
     smallerWheel,
   ],
-  [/^no wheel ticks recorded: the wheel distance comes only from them$/, () => tr('No wheel ticks recorded: the wheel distance comes only from them.')],
+  [/^fixed on this mower: not changed by the calibration$/, () => tr('Fixed on this mower: the calibration drive leaves it as it is.')],
+  [/^not measured on this platform \(no wheel ticks\)$/, () => tr('Not measured on this mower: it has no wheel ticks.')],
+  [/^no wheel ticks recorded: the wheel distance comes only from them$/, () => tr('No wheel ticks recorded: only they can give the wheel distance.')],
   [
     re(`left/right: the (left|right) wheel turns ${N} % faster than asked \\(motor, gearbox, control\\)`),
     ([, b], m) =>
@@ -291,19 +295,33 @@ const SAYS: [RegExp, (n: string[], m: RegExpMatchArray) => string][] = [
     re(`only ${N} % of the driving was straight \\(a radius of 3 m or more\\): the mower pulls to one side or was steered`),
     ([a]) => tr('Only {a} % of the driving was straight (a radius of 3 m or more): the mower pulls to one side or was steered.', {a}),
   ],
-  [re(`RTK fixed only ${N} % of the time moving`), ([a]) => tr('RTK fix only {a} % of the time it moved.', {a})],
+  [re(`RTK fixed only ${N} % of the time moving`), ([a]) => tr('RTK fix only {a} % of the driving time.', {a})],
   [re(`wheel distance on the spot ${N} m, in arcs ${N} m \\(${N} % apart\\), proposed: .*`), ([a, b, c]) => tr('Wheel distance turning on the spot {a} m, in curves {b} m ({c} % apart).', {a, b, c})],
-  [/^no RTK fixed$/, () => tr('No RTK fix: the recording only starts with one.')],
+  [/^no RTK fixed$/, () => tr('No RTK fix: the recording only starts with a fix.')],
   [re(`RTK fixed, but ${N} m accuracy \\(${N} m at most\\)`), ([a, b]) => tr('RTK fix, but only accurate to {a} m ({b} m at most).', {a, b})],
-  [/^nothing on (.*)$/, (_, m) => tr('Nothing comes on {x}: is OpenMower running?', {x: m[1]})],
+  [/^nothing on (.*)$/, (_, m) => tr('Nothing arrives on {x}: is OpenMower running?', {x: m[1]})],
   [/^OpenMower's parameter (.*) isn't set$/, (_, m) => tr("OpenMower's parameter {x} isn't set.", {x: m[1]})],
   [re(`only ${N} MB free on the mower, ${N} MB needed`), ([a, b]) => tr('Only {a} MB free on the mower, {b} MB needed for the recording.', {a, b})],
   [/^a calibration is recorded already/, () => tr('A calibration is being recorded already.')],
-  [/^the last calibration is being evaluated$/, () => tr('The last calibration is still being worked out.')],
+  [/^the last calibration is being evaluated$/, () => tr('The last calibration is still being evaluated.')],
   [/^the calibration is still recorded$/, () => tr('The calibration is still being recorded.')],
-  [/^the calibration is being evaluated$/, () => tr('The calibration is being worked out.')],
+  [/^the calibration is being evaluated$/, () => tr('The calibration is being evaluated.')],
   [NONE_RECORDED, () => tr('No calibration recorded.')],
 ];
+
+// a value fixed on the mower that the drive measured clearly otherwise (more than 2 sigma off), by its name
+export interface Apart {
+  name: string;
+  fixed: number;
+  measured: number;
+  sigma: number;
+}
+const APART = re(`(\\w+) is fixed at (-?[\\d.]+(?:e[-+]?\\d+)?), but the drive says ${N} \\+- ${N} \\S+: is it set right\\?`);
+export function readApart(warning: string): Apart | null {
+  const m = warning.match(APART);
+  return m ? {name: m[1], fixed: +m[2], measured: +m[3], sigma: +m[4]} : null;
+}
+
 export function calibText(said: string): string {
   for (const [pattern, say] of SAYS) {
     const m = said.match(pattern);

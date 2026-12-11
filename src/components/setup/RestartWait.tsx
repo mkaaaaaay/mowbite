@@ -9,8 +9,8 @@ export function RestartWait() {
       <span className={styles.sign}>
         <TurnIcon size={28} />
       </span>
-      <h3>{tr('MowBite OS is starting again')}</h3>
-      <p>{tr('The setup goes on by itself afterwards, you can leave this page open.')}</p>
+      <h3>{tr('MowBite OS is restarting')}</h3>
+      <p>{tr('The setup continues by itself afterwards, you can leave this page open.')}</p>
     </div>
   );
 }

@@ -37,18 +37,24 @@ export function tempLimits(info: SensorInfo): {warn?: number; crit?: number} {
 // this far past it
 const CHARGE_END_SLACK = 0.2;
 
-// a value at or past one of the sensor's critical limits. revolutions count only while mowing with the blade turning
-export function outOfRange(info: SensorInfo | undefined, raw: string | undefined, state: string | undefined, charging = false): boolean {
-  if (!info || raw === undefined || info.value_type !== 'DOUBLE') return false;
+// the critical limit a value is at or past, none while it's within them. revolutions count only while mowing with the
+// blade turning
+export function passedLimit(info: SensorInfo | undefined, raw: string | undefined, state: string | undefined, charging = false): number | undefined {
+  if (!info || raw === undefined || info.value_type !== 'DOUBLE') return undefined;
   const revolutions = info.value_description === 'REVOLUTIONS';
-  if (revolutions && state !== 'MOWING') return false;
+  if (revolutions && state !== 'MOWING') return undefined;
   // a mow motor turning the other way round reports negative rpm, it's as fast either way
   const v = revolutions ? Math.abs(Number(raw)) : Number(raw);
-  if (Number.isNaN(v) || (revolutions && v < STANDING_RPM)) return false;
+  if (Number.isNaN(v) || (revolutions && v < STANDING_RPM)) return undefined;
   const {low, high} = sensorLimits(info);
   const top = high !== undefined && charging && info.sensor_id === 'om_v_battery' ? high + CHARGE_END_SLACK : high;
-  return (low !== undefined && v <= low) || (top !== undefined && v >= top);
+  if (low !== undefined && v <= low) return low;
+  if (top !== undefined && v >= top) return high;
+  return undefined;
 }
+
+export const outOfRange = (info: SensorInfo | undefined, raw: string | undefined, state: string | undefined, charging = false): boolean =>
+  passedLimit(info, raw, state, charging) !== undefined;
 
 export type Tone = 'ok' | 'warn' | 'crit';
 

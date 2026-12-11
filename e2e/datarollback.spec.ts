@@ -11,8 +11,8 @@ test.describe('after the way back to an older backup', () => {
     await demoDocked(page);
     const card = page.locator('[data-card="rollback"]');
     const start = page.getByRole('button', {name: 'Start', exact: true});
-    await expect(card).toContainText('MowBite OS took its data back to the backup of');
-    await expect(card).toContainText("Until it's confirmed the mower doesn't mow by itself.");
+    await expect(card).toContainText('MowBite OS reset its data to the backup from');
+    await expect(card).toContainText("Until it's confirmed, the mower won't mow by itself.");
     await expect(card.getByRole('link', {name: 'Open the map'})).toBeVisible();
     await expect(start).toHaveCount(0);
 

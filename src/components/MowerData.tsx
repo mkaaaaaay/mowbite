@@ -34,7 +34,7 @@ export function MowerData({methods}: {methods: Set<string>}) {
   return (
     <>
       <span className={shared.dim}>
-        {tr('Where the mower drove and what happened when is kept on the mower only. Deleted here it is gone for good, the track of a job still running stays.')}
+        {tr("Tracks and events are kept on the mower only. What you delete here is gone for good. The track of a mow that's still running stays.")}
       </span>
       <div className={shared.row}>
         {KINDS.filter((k) => methods.has(k.method)).map((k) => (

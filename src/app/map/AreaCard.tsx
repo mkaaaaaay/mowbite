@@ -7,12 +7,12 @@ import {fmt, tr} from '@/lib/i18n';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {useAreaProperties} from '@/lib/areaProps';
 import {useBladeHeight, useOsApi} from '@/lib/mowerOs';
-import {HEIGHT_AT_ONCE_API} from '@/lib/openmower';
+import {HEIGHT_AT_ONCE_API, OBSTACLE_EDGE_API} from '@/lib/openmower';
 import {paramName} from '@/lib/mowerParams';
-import {realInsides, useMowerBody, usePlannerSettings} from '@/lib/mowerBody';
+import {realInsides, slic3rPlans, useMowerBody, usePlannerSettings} from '@/lib/mowerBody';
 import {settingsStore} from '@/lib/settings';
 import {useMemo, useState, useSyncExternalStore} from 'react';
-import {AREA_TYPES, obstacleLost, type Area, type UpdateArea} from './editing';
+import {AREA_TYPES, drawnEdge, edgeChoice, obstacleLost, withEdge, type Area, type UpdateArea} from './editing';
 import {OwnValue} from './OwnValue';
 import PictureRows, {keepLook} from './PictureRows';
 import styles from './page.module.css';
@@ -40,9 +40,14 @@ export default function AreaCard({
   const planner = usePlannerSettings();
   const keepOff = planner?.settings.obstacle_margin;
   const marginShown = !!keepOff && type !== 'decor' && (type === 'obstacle' || area.properties.active === false || area.properties.mowable === false);
+  // what its drawn line is to a planner that checks the mower's body: its own value, else what the planner takes it for
+  const api = useOsApi();
+  const obstacles = api >= OBSTACLE_EDGE_API;
+  const edgeShown = !!planner && !slic3rPlans(planner) && edgeChoice(area.properties, obstacles);
+  const centre = drawnEdge(area.properties, planner?.drawn_edge_default) === 'centre';
   // its own cutting height, MowBite OS with a height it sets (empty: the one for all areas, 0 there is the platform's)
   const blade = useBladeHeight();
-  const heightAtOnce = useOsApi() >= HEIGHT_AT_ONCE_API;
+  const heightAtOnce = api >= HEIGHT_AT_ONCE_API;
   const params = useMowerParams();
   const heightShown =
     !!blade && type === 'mow' && area.properties.active !== false && area.properties.mowable !== false && supported.has('mow_height_mm');
@@ -117,7 +122,7 @@ export default function AreaCard({
         <select
           className={styles.typeSelect}
           value={type}
-          onChange={(e) => (obstacleLost(area, e.target.value) ? setAskType({id: area.id, type: e.target.value}) : update({type: e.target.value}))}
+          onChange={(e) => (obstacleLost(area, e.target.value) ? setAskType({id: area.id, type: e.target.value}) : update(withEdge(area, {type: e.target.value}, obstacles)))}
           aria-label={tr('Area type')}
         >
           {AREA_TYPES.map((t) => (
@@ -135,7 +140,7 @@ export default function AreaCard({
               className={[styles.pillButton, styles.danger].join(' ')}
               onClick={() => {
                 setAskType(null);
-                update({type: typeAsked});
+                update(withEdge(area, {type: typeAsked}, obstacles));
               }}
             >
               {tr('Change type')}
@@ -156,7 +161,7 @@ export default function AreaCard({
           {tr('active')}
           <InfoTip>
             {type === 'obstacle'
-              ? tr("Off: the mower ignores the obstacle and mows over the spot as if it wasn't there.")
+              ? tr("Off: the mower ignores the obstacle and mows over the spot as if it weren't there.")
               : type === 'decor'
                 ? tr('Off: drawn faded. The mower ignores decoration either way.')
                 : tr('Ignored by the mower and not drivable. Careful: if the mower stands on an inactive area, it gets stuck.')}
@@ -180,7 +185,7 @@ export default function AreaCard({
             <input
               type="checkbox"
               checked={area.properties.mow_around === true}
-              onChange={() => update({mow_around: area.properties.mow_around ? undefined : true})}
+              onChange={() => update(withEdge(area, {mow_around: area.properties.mow_around ? undefined : true}, obstacles))}
             />
             {tr('mow around it')}
             <InfoTip>
@@ -203,12 +208,43 @@ export default function AreaCard({
             range={tr('{min} to {max} mm', {min: blade!.min_mm, max: blade!.max_mm})}
             info={`${tr(
               heightAtOnce
-                ? 'Counts in this area once the map is saved, also while the blade runs there, {min} to {max} mm.'
-                : 'Counts from the blade start in this area on, {min} to {max} mm. It counts once the map is saved.',
+                ? 'Applies in this area once the map is saved, also while the blade runs there, {min} to {max} mm.'
+                : 'Applies from the blade start in this area on, {min} to {max} mm. It takes effect once the map is saved.',
               {min: blade!.min_mm, max: blade!.max_mm},
-            )} ${tr('The one for all areas is in the settings under Mow motor.')}`}
+            )} ${tr('The cutting height for all areas is in the settings under Mow motor.')}`}
             onSet={setHeight}
           />
+        )}
+        {edgeShown && (
+          <div className={[styles.ownValue, styles.ownValueApart].join(' ')} data-drawn-edge={centre ? 'centre' : 'hard'}>
+            <span className={styles.ownLabel}>
+              {tr('Drawn line')}
+              <InfoTip>
+                {type === 'obstacle'
+                  ? tr(
+                      "What the line you drew around the obstacle stands for. Hard edge: no part of the mower goes past it. Mower's middle: as with a recorded obstacle, the mower keeps its middle outside the line, its body may reach a little past it. It applies once the map is saved.",
+                    )
+                  : tr(
+                      "What the line you drew stands for. Hard edge: no part of the mower goes past it, a strip along it stays unmowed. Mower's middle: the mower drives with its middle on the line and mows up to it, its body reaches past it. It applies once the map is saved.",
+                    )}
+              </InfoTip>
+            </span>
+            <div className={[styles.ownChoice, styles.ownChoiceEven].join(' ')} role="group" aria-label={tr('Drawn line')}>
+              <button type="button" aria-pressed={!centre} onClick={() => update({drawn_edge: 'hard'})}>
+                {tr('Hard edge')}
+              </button>
+              <button type="button" aria-pressed={centre} onClick={() => update({drawn_edge: 'centre'})}>
+                {tr("Mower's middle")}
+              </button>
+            </div>
+            <span className={styles.dim} data-edge-note>
+              {!centre
+                ? tr('No part of the mower goes past the line.')
+                : type === 'obstacle'
+                  ? tr('Like a recorded obstacle: the mower keeps its middle outside the line.')
+                  : tr('Like a recorded area: the mower drives with its middle on the line.')}
+            </span>
+          </div>
         )}
         {marginShown && (
           <OwnValue
@@ -221,7 +257,7 @@ export default function AreaCard({
             value={marginCm}
             unit="cm"
             decimal
-            info={`${tr('How far the mower keeps its body off this one. It counts once the map is saved.')} ${tr('The one for all obstacles is in the planner menu under Obstacles.')}`}
+            info={`${tr('How far the mower keeps its body away from this one. It applies once the map is saved.')} ${tr('The distance for all obstacles is in Planner for all areas under Obstacles.')}`}
             onSet={setMargin}
           />
         )}
@@ -290,14 +326,14 @@ export function AreaTools({
         {tr('Change the shape')}
         <InfoTip>
           <b>{tr('Split area')}:</b>{' '}
-          {tr('Cuts the area in two along a line, or cuts a shape out of it. All parts keep type and settings.')}
+          {tr('Cuts the area in two along a line, or cuts a shape out of it. All parts keep their type and settings.')}
           <br />
           <b>{tr('Merge')}:</b> {tr('Joins this area with another one you tap. They need to overlap or touch.')}
           <br />
-          <b>{tr('Take out')}:</b>{' '}
-          {tr('Cuts another area you tap out of this one, e.g. a path lying over the lawn. The other one stays as it is.')}
+          <b>{tr('Subtract')}:</b>{' '}
+          {tr('Cuts another area you tap out of this one, for example a path lying over the lawn. The other one stays as it is.')}
           <br />
-          <b>{tr('Lay against')}:</b>{' '}
+          <b>{tr('Align')}:</b>{' '}
           {tr('Tap another area: the corners of this area that lie close to it move onto its edge, so the two meet without a gap. A mowing area stays as it is, unless both are.')}
           <br />
           <b>{tr('Reduce points')}:</b>{' '}
@@ -315,11 +351,11 @@ export function AreaTools({
         </button>
         <button className={tool} onClick={onSubtract}>
           <SubtractIcon size={16} />
-          {tr('Take out')}
+          {tr('Subtract')}
         </button>
         <button className={tool} onClick={onSnap}>
           <MagnetIcon size={16} />
-          {tr('Lay against')}
+          {tr('Align')}
         </button>
         <button className={[tool, styles.toolWide].join(' ')} onClick={onSimplify}>
           <SimplifyIcon size={16} />

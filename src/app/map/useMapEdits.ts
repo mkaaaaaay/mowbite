@@ -83,7 +83,7 @@ export function useMapEdits(liveMap: MowerMap | null) {
     const changed = conflicts.filter(here);
     const deleted = conflicts.filter((id) => !here(id));
     const note = [
-      changed.length ? tr('Changed on both sides: {names}. Your version is kept there.', {names: changed.map(name).join(', ')}) : '',
+      changed.length ? tr('Changed on both sides: {names}. Your version applies there.', {names: changed.map(name).join(', ')}) : '',
       deleted.length ? tr('Deleted here, changed on the other side: {names}. They stay deleted.', {names: deleted.map(name).join(', ')}) : '',
     ].filter(Boolean);
     setMergeNote(note.length ? note.join(' ') : null);

@@ -112,8 +112,8 @@ export const Busy = ({label, pct = null, detail}: {label: string; pct?: number |
 export const HOUR = 3600;
 
 // what an update asks of the mower
-export const IN_DOCK = 'The mower has to stand ready in the dock for this.';
-export const RIGHT_AWAY = 'Works right away, also while the mower mows.';
+export const IN_DOCK = 'The mower has to be ready in the dock for this.';
+export const RIGHT_AWAY = 'Works right away, even while the mower is mowing.';
 
 export type Tag = {text: string; look: string};
 
@@ -177,7 +177,7 @@ export function Summary({
 }
 
 // the heading of an update going on
-export const runTitle = (name: string, back: boolean) => (back ? tr('{name} goes back', {name}) : tr('{name} is being updated', {name}));
+export const runTitle = (name: string, back: boolean) => (back ? tr('{name} is going back', {name}) : tr('{name} is being updated', {name}));
 // the heading of the update going on (or its own title), and a line under it
 export const RunHead = ({name, back, sub, title}: {name: string; back: boolean; sub?: string | null; title?: string}) => (
   <div>
@@ -189,9 +189,9 @@ export const RunHead = ({name, back, sub, title}: {name: string; back: boolean; 
 // MowBite on the mower is another version than this page: after its update, the page needs loading again
 export const ReloadNote = ({v, page}: {v: string; page: string}) => (
   <Note look={styles.info}>
-    {tr('MowBite {v} runs on the mower now, this page is still {page}.', {v, page})}
+    {tr('The mower now runs MowBite {v}, this page is still {page}.', {v, page})}
     <button className={[shared.control, shared.primary].join(' ')} onClick={() => window.location.reload()}>
-      {tr('Load again')}
+      {tr('Reload')}
     </button>
   </Note>
 );

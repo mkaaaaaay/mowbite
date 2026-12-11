@@ -1,3 +1,5 @@
+import {withPassword} from './auth/ask';
+import {boxNeeded, confirmed} from './auth/login';
 import {getMqttClient, mqtt5, onTopic, responseTopic, withPrefix} from './mqttClient';
 import {RPC, TOPIC} from './openmower';
 
@@ -154,6 +156,7 @@ let reasked = 0;
 
 // params by position (array) or by name (object), json-rpc allows both
 export async function callRpc<T = unknown>(method: string, params: unknown[] | object = [], timeoutMs = 10000): Promise<T> {
+  if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
   if (unavailable(await rpcMethods(), method)) throw new RpcError(method, -32601, 'Method not found');
   return send<T>(method, params, timeoutMs).catch((e) => {
     if (e instanceof RpcError && e.listed && Date.now() - reasked >= REASK_MS) {
@@ -179,7 +182,9 @@ const AGAIN = new Set<string>([RPC.replaceMap, RPC.setParams, RPC.plannerAngleRe
 // late for a minute (accepted after all, or why not), the call has failed by then
 export const LATE_MS = 60000;
 
+// with MowBite OS's login set, the calls that carry secrets go only in the box of a confirmation (lib/auth/login)
 export function callCommand<T = unknown>(method: string, params: object, timeoutMs: number, late?: (answer: T | RpcError) => void): Promise<T> {
+  if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
   if (!getMqttClient().connected) return Promise.reject(new RpcError(method, 'timeout', 'offline'));
   return send<T>(method, params, timeoutMs, late);
 }

@@ -181,7 +181,7 @@ export default function MowingStats() {
             {tr('Mowing hours and maintenance')}
             <InfoTip>
               {tr(
-                "Counted by MowBite on the mower: how long the mow motor turned, how far the mower drove with and without it and how often it set off to mow. It counts from when MowBite got this, older runs aren't in it.",
+                "Counted by MowBite on the mower: how long the mow motor turned, how far the mower drove with and without it and how often it set off to mow. It only counts since the update that brought this count, older mows aren't in it.",
               )}
             </InfoTip>
           </h2>
@@ -203,7 +203,7 @@ export default function MowingStats() {
           </div>
           <div>
             <strong>{a.runs}</strong>
-            <span>{a.runs === 1 ? tr('run') : tr('runs')}</span>
+            <span>{a.runs === 1 ? tr('mow') : tr('mows')}</span>
           </div>
           <div>
             <strong>{distance(a.mowed)}</strong>
@@ -218,7 +218,7 @@ export default function MowingStats() {
           <span className={styles.dim}>
             {since
               ? tr('Counted since {date}.', {date: date(since)})
-              : tr("Counting started before the mower's clock was set, so when isn't known.")}
+              : tr("Counting started before the mower's clock was set, so the start date isn't known.")}
           </span>
         )}
 
@@ -228,7 +228,7 @@ export default function MowingStats() {
               {tr('Maintenance')}
               <InfoTip>
                 {tr(
-                  'By the hours the blade turned since you last did it. When one is due, MowBite sends a push message if they are set up and "Maintenance due" is ticked there.',
+                  'By the hours the blade has turned since the last maintenance. When something is due, MowBite sends a push message if push messages are set up and "Maintenance due" is checked there.',
                 )}
               </InfoTip>
             </h3>

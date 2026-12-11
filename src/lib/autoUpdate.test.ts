@@ -219,9 +219,9 @@ describe('the updater on the mower', () => {
     expect(partResult(state({mowbite: 'error back'}), 'mowbite')!.level).toBe('warn');
     expect(partResult(state({mowbite: 'error rollback'}), 'mowbite')!.level).toBe('error');
     // rolled back with its data, data put back by hand
-    expect(partResult(state({mowbite: 'rolled_back data'}), 'mowbite')).toMatchObject({level: 'warn', text: expect.stringContaining('format of its data')});
-    expect(partResult(state({openmower: 'data_back 1792831337 1792800000'}), 'openmower')).toMatchObject({level: 'ok', text: expect.stringContaining('put back')});
-    expect(partResult(state({mowbite: 'error data'}), 'mowbite')!.text).toContain("couldn't be kept");
+    expect(partResult(state({mowbite: 'rolled_back data'}), 'mowbite')).toMatchObject({level: 'warn', text: expect.stringContaining('data format')});
+    expect(partResult(state({openmower: 'data_back 1792831337 1792800000'}), 'openmower')).toMatchObject({level: 'ok', text: expect.stringContaining('restored')});
+    expect(partResult(state({mowbite: 'error data'}), 'mowbite')!.text).toContain("couldn't be backed up first");
     expect(partResult(state({mowbite: 'error data_put'}), 'mowbite')!.level).toBe('error');
     expect(runResult(state({result: 'interrupted'}))).toContain('halfway');
   });
@@ -278,7 +278,7 @@ describe('the updater on the mower', () => {
     expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'updated 1792831337 70cb346'}))!.result!.text).toContain('70cb346');
     expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'rolled_back 1792831337'}))!.result!.text).toContain("didn't start");
     // asked and nothing new: said once
-    expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'current', updater_at: '1792831337'}))!.result).toMatchObject({level: 'ok', text: 'nothing new, it was up to date'});
+    expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'current', updater_at: '1792831337'}))!.result).toMatchObject({level: 'ok', text: 'nothing new, it was already up to date'});
     const run = state({result: 'running', run_parts: 'updater', progress: 'updater download 40 1000'});
     expect(runResult(run)).toBe('Updating MowBite Updater…');
   });
@@ -298,8 +298,8 @@ describe('the updater on the mower', () => {
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-updater',
   path: 'test/contract.txt',
-  commit: 'a12a888b12a0ec327b028773bc987af0a61400bc',
-  sha256: 'a198f6282f4ff6886180c2ced584196db8771d462ee31b9dd8f6a627abbcae73',
+  commit: '1a3ae7519730ccee23d26939b3f1d2c18114c35c',
+  sha256: 'a8a0c526cdf506c4e1b8252a64c2203760db52885cee6a56f6149fc6d6752cf4',
 };
 const contract = readFileSync(join(__dirname, 'updater-contract.txt'));
 const form = (key: string) => contract.toString().split('\n').filter((l) => l.startsWith(`form status ${key} `)).map((l) => l.slice(`form status ${key} `.length));
@@ -329,7 +329,7 @@ describe("MowBite OS in OpenMower's place", () => {
     expect(osSwitchOf(state({os_switch: 'yes 230 keep import'}))).toEqual({state: 'yes', size: '241 MB', drop: false, kept: false});
     expect(osSwitchOf(state({os_switch: 'yes 0 drop kept'}))).toEqual({state: 'yes', size: null, drop: true, kept: true});
     expect(osSwitchOf(state({os_switch: 'no datum'}))).toEqual({state: 'no', code: 'datum', why: OS_TEXTS.no.datum});
-    expect(osSwitchOf(state({os_switch: 'no room 2300 1400'}))).toMatchObject({why: expect.stringContaining('needs about 2.4 GB, 1.5 GB there')});
+    expect(osSwitchOf(state({os_switch: 'no room 2300 1400'}))).toMatchObject({why: expect.stringContaining('needs about 2.4 GB, 1.5 GB free')});
     expect(osSwitchOf(state({os_switch: 'on 1792831337'}))!.state).toBe('on');
     expect(osBackLeft(state({switch_os: 'openmower stop old'}))).toBe(true);
     expect(osBackLeft(state({switch_os: 'openmower stop old', result: 'running'}))).toBe(false);
@@ -407,12 +407,16 @@ describe("MowBite OS in OpenMower's place", () => {
   it('says what came of a switch', () => {
     const r = (os: string) => osResult(state({os, os_at: '1792831337'}))!;
     expect(osResult(state({}))).toBeNull();
-    expect(r('switched 1792831337 import')).toMatchObject({level: 'ok', text: expect.stringContaining("It took OpenMower's map")});
+    expect(r('switched 1792831337 import')).toMatchObject({level: 'ok', text: expect.stringContaining("It took over OpenMower's map")});
     expect(r('back 1792831337 map')).toMatchObject({level: 'ok', text: expect.stringContaining('with the map from MowBite OS.')});
     expect(r('back 1792831337 map lost').level).toBe('warn');
-    expect(r('back 1792831337 map lost').text).toContain('some of the map is missing');
+    expect(r('back 1792831337 map lost').text).toContain('part of the map is missing');
     expect(r('back 1792831337 old').text).toContain('what was changed in MowBite OS is lost');
-    expect(r('rolled_back health').text).toContain("its health check didn't pass");
+    // its map kept back because the OS's would have OpenMower mow an area it shouldn't (updater 1.6.0)
+    expect(r('back 1792831337 old unsafe')).toMatchObject({level: 'warn', text: expect.stringContaining('would have made an area mowed')});
+    // the board's own sounds not handed back by the OS
+    expect(osResult(state({os: 'back 1792831337 map', os_at: '1792831337', os_sounds: 'quiet'}))).toMatchObject({level: 'warn', text: expect.stringContaining("own sounds stay off")});
+    expect(r('rolled_back health').text).toContain("its health check failed");
     expect(r('error busy')).toMatchObject({level: 'warn', text: "Not done: MowBite OS isn't idle, it stays."});
     expect(r('error back').level).toBe('error');
     expect(r('error schedule 1792831337').text).not.toContain('{when}');

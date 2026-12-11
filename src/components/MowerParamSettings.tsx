@@ -8,6 +8,7 @@ import {
   loadKept,
   mowsIntoNight,
   choiceQuestion,
+  choiceShown,
   onOs,
   PARAM_FIELDS,
   paramField,
@@ -123,7 +124,7 @@ async function apply(f: ParamField, value: number | boolean, os = false) {
   }
   if (kept?.enabled)
     await storeKept((k) => ({...k, values: {...k.values, [f.key]: took}})).catch(() => {
-      throw new NotKept(tr("Set on the mower, but MowBite couldn't keep it for after a restart."));
+      throw new NotKept(tr("Set on the mower, but MowBite couldn't save it past a restart."));
     });
 }
 
@@ -183,11 +184,13 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
     else void set(v);
   };
   const isKept = !!k?.enabled && f.key in k.values;
+  const above = f.under && paramField(f.under);
+  const locked = !!above && !paramValue(params, above);
   const label = tr(f.label);
   const help = f.help;
 
   return (
-    <div className={local.row}>
+    <div className={[local.row, above ? local.under : '', locked ? local.locked : ''].join(' ')}>
       <div className={local.line}>
         <span className={local.label}>
           {label}
@@ -198,17 +201,20 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
             type="checkbox"
             className={local.check}
             checked={(value as boolean) && !asking}
-            disabled={busy}
+            disabled={busy || locked}
             onChange={(e) => (!e.target.checked && f.confirmOff ? setAsking(true) : void set(e.target.checked))}
             aria-label={label}
           />
         ) : f.type === 'choice' ? (
           <select className={local.select} value={String(value)} disabled={busy} onChange={(e) => choose(Number(e.target.value))} aria-label={label}>
-            {f.choices!.slice(0, Math.max(f.max ?? Infinity, value as number) + 1).map((c, i) => (
-              <option key={c} value={i}>
-                {tr(c)}
-              </option>
-            ))}
+            {f.choices!.map(
+              (c, i) =>
+                choiceShown(f, i, value as number) && (
+                  <option key={c} value={i}>
+                    {tr(c)}
+                  </option>
+                ),
+            )}
           </select>
         ) : (
           <span className={local.number}>
@@ -237,7 +243,7 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
         <span className={local.ask}>
           {tr(f.confirmOff!)}
           <button className={local.askOff} onClick={() => void set(false)}>
-            {tr('Switch off')}
+            {tr('Turn off')}
           </button>
           <button onClick={() => setAsking(false)}>{tr('Keep on')}</button>
         </span>
@@ -313,15 +319,21 @@ export function summary(group: ParamGroup, params: Record<string, unknown>, os: 
     case 'docking':
       return [tr('approach from {n} m', {n: n('docking_approach_distance')}), v('docking_retry_count') === 1 ? tr('1 retry') : tr('{n} retries', {n: n('docking_retry_count')})].join(' · ');
     case 'motor':
-      return tr('pauses at {hot} °C, on again at {cold} °C', {hot: n('motor_hot_temperature'), cold: n('motor_cold_temperature')});
+      return tr('pauses at {hot} °C, resumes at {cold} °C', {hot: n('motor_hot_temperature'), cold: n('motor_cold_temperature')});
     case 'journal':
       return tr(v('journal_enabled') ? 'kept' : 'off');
     case 'obstacles':
-      return [tr(OBSTACLE_SHORT[v('obstacle_mode') as number] ?? 'on the map'), ...(v('obstacle_mode') && v('obstacle_photos') ? [tr('with photos')] : [])].join(', ');
+      return [
+        tr(OBSTACLE_SHORT[v('obstacle_mode') as number] ?? 'on the map'),
+        // obstacle_sensitivity as it acts (sensitivityActing), normal unnamed
+        ...(v('obstacle_mode') && SENSITIVITY_SHORT[v('obstacle_sensitivity') as number] ? [tr(SENSITIVITY_SHORT[v('obstacle_sensitivity') as number])] : []),
+        ...(v('obstacle_mode') && v('obstacle_photos') ? [tr('with photos')] : []),
+      ].join(', ');
   }
 }
 const AUTOMATIC_SHORT = ['starts by hand', 'semi-automatic', 'automatic'];
 const OBSTACLE_SHORT = ['off', 'on the map', 'stops for them', 'drives around them'];
+const SENSITIVITY_SHORT = ['careful', '', 'relaxed'];
 
 // OpenMower's own values for mowing every area (mower_params.yaml), with the map where an area can have its own
 export function OpenMowerMowing({styles}: {styles: Styles}) {
@@ -330,7 +342,7 @@ export function OpenMowerMowing({styles}: {styles: Styles}) {
   const os = useMowbiteOs();
   return (
     <div className={local.rows}>
-      <p className={styles.dim}>{tr("OpenMower's own values from mower_params.yaml, for every area without its own. A change counts right away.")}</p>
+      <p className={styles.dim}>{tr("OpenMower's own values from mower_params.yaml, for every area without its own. A change applies right away.")}</p>
       {k && !k.enabled && (
         <label className={styles.check}>
           <input type="checkbox" checked={false} onChange={() => switchKeeping(true, params).catch(() => {})} />
@@ -351,8 +363,8 @@ export function OpenMowerNote({styles, params, os}: {styles: Styles; params: Rec
     <>
       <p className={styles.dim}>
         {os
-          ? tr('Settings of the mower itself, kept on it. A change counts right away, it takes one only while the mower is idle.')
-          : tr("These values are in mower_params.yaml. A change counts right away, after a restart the file's values are back.")}
+          ? tr("Settings of the mower itself, saved on it. It only accepts a change while it's idle, then the change applies right away.")
+          : tr("These values are in mower_params.yaml. A change applies right away, after a restart the file's values are back.")}
       </p>
       {k && (
         <label className={styles.check}>
@@ -365,13 +377,28 @@ export function OpenMowerNote({styles, params, os}: {styles: Styles; params: Rec
 }
 
 // the values of one of OpenMower's groups that this mower has
-// max: the highest value this mower can do, where it says so itself
-export function ParamGroupRows({group, params, os, max}: {group: ParamGroup; params: Record<string, unknown>; os: boolean; max?: Record<string, number>}) {
+// max: the highest value this mower can do, offered: the values of a choice it offers, where it says so itself; a
+// choice with fewer than two isn't shown
+export function ParamGroupRows({
+  group,
+  params,
+  os,
+  max,
+  offered,
+}: {
+  group: ParamGroup;
+  params: Record<string, unknown>;
+  os: boolean;
+  max?: Record<string, number>;
+  offered?: Record<string, number[]>;
+}) {
   return (
     <div className={`${local.rows} ${local.inGroup}`}>
-      {groupFields(group, params, os).map((f) => (
-        <ParamRow key={f.key} field={max?.[f.key] === undefined ? f : {...f, max: max[f.key], osMax: max[f.key]}} os={os} />
-      ))}
+      {groupFields(group, params, os).map((f) => {
+        const m = max?.[f.key];
+        const o = offered?.[f.key];
+        return o && o.length < 2 ? null : <ParamRow key={f.key} field={{...f, ...(m !== undefined && {max: m, osMax: m}), offered: o}} os={os} />;
+      })}
     </div>
   );
 }

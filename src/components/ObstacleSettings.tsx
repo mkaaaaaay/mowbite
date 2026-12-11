@@ -5,7 +5,7 @@ import {useMowerParams} from '@/hooks/useMowerParams';
 import {useSure} from '@/hooks/useSure';
 import {describe} from '@/lib/events';
 import {tr} from '@/lib/i18n';
-import {clearObstacles, modeMax, wouldStop} from '@/lib/obstacles';
+import {clearObstacles, modeMax, sensitivitiesOffered, wouldStop} from '@/lib/obstacles';
 import {answerError} from '@/lib/rpcText';
 import {useState} from 'react';
 import {ParamGroupRows} from './MowerParamSettings';
@@ -34,9 +34,11 @@ export function ObstacleSettings({styles}: {styles: Record<string, string>}) {
   };
   return (
     <>
-      <ParamGroupRows group="obstacles" params={params} os max={{obstacle_mode: modeMax(head)}} />
+      <ParamGroupRows group="obstacles" params={params} os max={{obstacle_mode: modeMax(head)}} offered={{obstacle_sensitivity: sensitivitiesOffered(head)}} />
       <p className={styles.dim}>
-        {tr('The camera only looks ahead. What it sees is a help, no replacement for keeping an eye on the mower.')}
+        {tr(
+          "The camera looks ahead. On a mower with a camera behind, that one looks back while it backs into the dock; near the dock the mower then only stops for people and animals. If the rear camera can't see, the mower waits a few seconds, docks anyway and says so. The cameras are a help, not a replacement for keeping an eye on the mower.",
+        )}
       </p>
       {head && !head.sight.ok && (
         <p className={styles.dim}>{describe({id: '', t: 0, type: 'OBSTACLE_SIGHT', ok: false, reason: head.sight.reason ?? undefined}).text}</p>
