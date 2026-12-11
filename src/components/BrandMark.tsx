@@ -5,11 +5,10 @@ import {tr} from '@/lib/i18n';
 import {useState} from 'react';
 import LogoMark from './Logo';
 import styles from './BrandMark.module.css';
-import {Towel, Umbrella, WitchHat} from './Costumes';
+import {Umbrella, WitchHat} from './Costumes';
 
-// the eater in the dashboard's title, dressed for the moment: a witch's hat on halloween, a towel at 42 % of a mow,
-// an umbrella while it sits out the rain in the dock. all drawn in the eater's 64 box, the hat and the umbrella stick
-// out over the top
+// the eater in the dashboard's title, dressed for the moment: a witch's hat on halloween, an umbrella while it sits out
+// the rain in the dock. all drawn in the eater's 64 box, the hat and the umbrella stick out over the top
 
 const DROPS = [
   // left in px of the 40 px eater, how far down it falls, the delay; the ones over the umbrella end on it
@@ -23,10 +22,10 @@ const DROPS = [
   {x: 52, to: 46, d: 0.15},
 ];
 
-export function BrandMark({hat, towel, umbrella}: {hat?: boolean; towel?: boolean; umbrella?: boolean}) {
+export function BrandMark({hat, umbrella}: {hat?: boolean; umbrella?: boolean}) {
   const [shaking, setShaking] = useState(false);
   const still = stillPreferred();
-  const dressed = hat || towel || umbrella;
+  const dressed = hat || umbrella;
   const shake = () => {
     if (!umbrella || shaking || still) return;
     setShaking(true);
@@ -36,10 +35,9 @@ export function BrandMark({hat, towel, umbrella}: {hat?: boolean; towel?: boolea
     <span
       className={[styles.mark, umbrella ? styles.rainy : '', shaking ? styles.shaking : ''].join(' ')}
       onClick={shake}
-      title={umbrella ? tr('Waiting for the rain to stop') : towel ? tr("Don't panic.") : undefined}
+      title={umbrella ? tr('Waiting for the rain to stop') : undefined}
     >
       <LogoMark size={40} className={dressed ? styles.dressed : undefined}>
-        {towel && <Towel />}
         {hat && <WitchHat />}
         {umbrella && <Umbrella />}
       </LogoMark>

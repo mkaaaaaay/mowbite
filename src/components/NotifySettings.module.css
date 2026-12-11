@@ -26,6 +26,44 @@
   gap: 4px 12px;
 }
 
+/* a number for SMS with its buttons, or its form */
+.smsNumber {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.smsForm {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  align-self: stretch;
+}
+
+.smsForm > label:not(.apart),
+.smsForm > p {
+  align-self: stretch;
+  margin: 0;
+}
+
+.apart {
+  margin-top: 8px;
+}
+
+/* the headlines inside the section stay below its own */
+.smsHead {
+  margin-bottom: 6px;
+}
+
+.smsForm > strong,
+.editing {
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

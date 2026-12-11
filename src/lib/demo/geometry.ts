@@ -1,11 +1,12 @@
 import type {Geometry} from '../mowerBody';
-import {RPC} from '../openmower';
+import {CALIBRATED_KEYS, RPC} from '../openmower';
+import {demoFlags} from './flags';
 import type {ShapePart} from '../robotShape';
 import {TRON_SHAPE, TRON_WHEELS} from '../tronShape';
 
 // The sizes of a mower with MowBite OS for the click tests (robot.geometry.*), like mowbite_logic answers them, with the
 // Tron's platform values. The demo is an OpenMower and keeps none, a test switches them on before the page loads
-// (window.mowbiteDemoGeometry)
+// (window.mowbiteDemoGeometry). window.mowbiteDemoCalibFixed: the platform's calibration_fixed, none without it
 
 type Key = {value: number | number[][] | ShapePart[]; type?: string; unit?: string; min?: number; max?: number; settable?: boolean};
 const PLATFORM: Record<string, Key> = {
@@ -38,14 +39,18 @@ export const platformSizes = (): Record<string, number> =>
   Object.fromEntries(Object.entries(PLATFORM).flatMap(([k, p]) => (typeof p.value === 'number' ? [[k, p.value]] : [])));
 
 // methods: robot.geometry.*; values: the number sizes as they count now
-export function demoGeometry(): {methods: Record<string, (params: unknown) => unknown>; values: () => Record<string, number>} {
+export function demoGeometry(): {methods: Record<string, (params: unknown) => unknown>; values: () => Record<string, number>; fixed: () => string[]} {
   let entries: Record<string, number | number[][]> = {};
   // when the user set or confirmed a key (unix s), the setup program asks for each
   const confirmed: Record<string, number> = {};
   let version = 1;
+  const flagged = demoFlags().mowbiteDemoCalibFixed;
+  const fixedDefault = Array.isArray(flagged) ? (flagged as string[]) : [];
+  let fixed: string[] | null = null;
   const get = (): Geometry => ({
     platform: 'airseekers_tron',
     version,
+    calibration_fixed: {value: fixed ?? fixedDefault, default: fixedDefault, stored: fixed !== null},
     settings: Object.fromEntries(
       Object.entries(PLATFORM).map(([k, p]) => [
         k,
@@ -65,15 +70,19 @@ export function demoGeometry(): {methods: Record<string, (params: unknown) => un
   const methods: Record<string, (params: unknown) => unknown> = {
     [RPC.geometry]: get,
     [RPC.geometrySet]: (params) => {
-      const {version: v, settings = {}, reset = [], confirm = []} = (params ?? {}) as {
+      const {version: v, settings = {}, reset = [], confirm = [], calibration_fixed: fixing} = (params ?? {}) as {
         version?: number;
         settings?: Record<string, unknown>;
         reset?: string[];
         confirm?: string[];
+        calibration_fixed?: unknown;
       };
       if (v !== version) throw refuse('VERSION', `The geometry is at version ${version} now, not ${v}: read it again`, {key: 'version', version});
+      if (fixing !== undefined && (!Array.isArray(fixing) || fixing.some((k) => !CALIBRATED_KEYS.includes(k))))
+        throw refuse('INVALID_VALUE', 'calibration_fixed names calibrated keys only', {key: 'calibration_fixed'});
+      const fixedNext = reset.includes('calibration_fixed') ? null : fixing !== undefined ? CALIBRATED_KEYS.filter((k) => (fixing as string[]).includes(k)) : fixed;
       const next = {...entries};
-      for (const k of reset) delete next[k];
+      for (const k of reset) if (k !== 'calibration_fixed') delete next[k];
       for (const [k, value] of Object.entries(settings)) {
         const p = PLATFORM[k];
         if (!p) throw refuse('UNKNOWN_KEY', `${k} is no key of the geometry`, {key: k});
@@ -90,12 +99,15 @@ export function demoGeometry(): {methods: Record<string, (params: unknown) => un
       const left = now('robot_width') < wheels.track + wheels.wheel_width ? 'robot_width' : ['robot_rear', 'robot_front'].find((k) => now(k) < wheels.wheel_radius);
       if (left) throw refuse('WHEELS_OUTSIDE', 'The body leaves out the drive wheels', {key: left, ...wheels});
       const asked = [...confirm, ...Object.keys(settings)].filter((k) => PLATFORM[k]?.settable !== false && PLATFORM[k] && !confirmed[k]);
-      if (JSON.stringify(next) !== JSON.stringify(entries) || asked.length) version++;
+      // another list counts as a change of the sizes
+      const listChanged = JSON.stringify(fixedNext ?? fixedDefault) !== JSON.stringify(fixed ?? fixedDefault);
+      if (JSON.stringify(next) !== JSON.stringify(entries) || asked.length || listChanged) version++;
       for (const k of asked) confirmed[k] = Math.floor(Date.now() / 1000);
       entries = next;
+      fixed = fixedNext;
       return get();
     },
   };
   const values = () => ({...platformSizes(), ...Object.fromEntries(Object.entries(entries).flatMap(([k, v]) => (typeof v === 'number' ? [[k, v]] : [])))});
-  return {methods, values};
+  return {methods, values, fixed: () => fixed ?? fixedDefault};
 }

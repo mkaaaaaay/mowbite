@@ -58,7 +58,7 @@ const LABELS: Record<BodySetting, string> = {
 };
 
 // the other sizes MowBite OS may name in a refusal
-const GEOMETRY_LABELS: Record<string, string> = {...LABELS, robot_outline: 'Outline of the body', track: 'Track of the drive wheels', ...ANTENNA_LABELS};
+const GEOMETRY_LABELS: Record<string, string> = {...LABELS, robot_outline: 'Outline of the body', track: 'Track width of the drive wheels', ...ANTENNA_LABELS};
 
 // why MowBite OS didn't take the sizes (robot.geometry.set's reasons), in words; anything else as for any card
 export function geometryError(e: unknown): string {
@@ -69,15 +69,15 @@ export function geometryError(e: unknown): string {
   const range = {what, min: cmText(d.min), max: cmText(d.max)};
   switch (d.reason) {
     case 'BUSY':
-      return tr('The sizes change only while the mower is idle, not while it records, drives or mows.');
+      return tr('The dimensions change only while the mower is idle, not while it records, drives or mows.');
     case 'VERSION':
-      return tr('The sizes were changed elsewhere in the meantime, they are shown as they are now. Save again to keep yours.');
+      return tr('The dimensions were changed elsewhere in the meantime, this shows the current values. Save again to keep yours.');
     case 'OUT_OF_RANGE':
       return tr('{what} has to be between {min} and {max} cm.', range);
     case 'OUTSIDE_BODY':
       return tr('{what} has to be inside the body, between {min} and {max} cm.', range);
     case 'NOT_SETTABLE':
-      return tr("{what} comes with the mower's platform, it can't be changed here.", {what});
+      return tr("{what} is set by the mower's platform and can't be changed here.", {what});
     case 'INVALID_VALUE':
       return tr('{what} is not a valid value.', {what});
     case 'WHEELS_OUTSIDE': {
@@ -90,7 +90,7 @@ export function geometryError(e: unknown): string {
     }
   }
   // UNKNOWN_KEY, INVALID_REQUEST: a mistake of the app, in the OS's words
-  return tr('The mower did not take the sizes: {why}', {why: (e as RpcError).message});
+  return tr("The mower didn't accept the dimensions: {why}", {why: (e as RpcError).message});
 }
 
 type Styles = Record<string, string>;
@@ -156,19 +156,19 @@ export function NoSizesWarning() {
     <div className={local.warning}>
       <span>
         {tr(
-          'The planner has no mower sizes. It plans without checking the body: the collision check does nothing, and the front can swing out past the edge in turns.',
+          'The planner has no mower dimensions. It plans without checking the body: the collision check does nothing, and the front can swing out past the edge in turns.',
         )}
       </span>
       {own && (
         <>
           <span>
-            {tr('The sizes set in this app ({w} cm wide, {l} cm long) only draw the mower on the map, the planner does not have them.', {
+            {tr('The dimensions set in this app ({w} cm wide, {l} cm long) only draw the mower on the map, the planner does not have them.', {
               w: Math.round(own.width * 100),
               l: Math.round((own.front + own.rear) * 100),
             })}
           </span>
           <button type="button" disabled={state.busy} onClick={() => void take()}>
-            {state.busy ? tr('Saving…') : tr('Give these sizes to the planner')}
+            {state.busy ? tr('Saving…') : tr('Give these dimensions to the planner')}
           </button>
         </>
       )}
@@ -418,17 +418,17 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
 
   return (
     <section className={styles.card}>
-      <h2>{tr('Mower sizes')}</h2>
+      <h2>{tr('Mower dimensions')}</h2>
       <p className={styles.dim}>
         {tr(
-          'Measured from the middle between the rear drive wheels, the point the mower follows. The planner keeps the body clear of the edges in turns and corners, the map shows the mower at its real size (⚙ on the map, Mower icon, "Real size").',
+          'Measured from the middle between the rear drive wheels, the point the mower follows. The planner keeps the body clear of the edges in turns and corners, the map can show the mower at its real size (⚙ on the map, Mower icon, "Real size").',
         )}
       </p>
       {state.offline && !loaded && <span className={styles.error}>{tr('The mower did not answer.')}</span>}
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
         <select value={model} onChange={(e) => pick(e.target.value)}>
-          <option value="">{tr('Other mower: enter the sizes below')}</option>
+          <option value="">{tr('Other mower: enter the dimensions below')}</option>
           {MOWER_MODELS.map((m) => (
             <option key={m.key} value={m.key}>
               {m.label}
@@ -442,13 +442,13 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           {onOs
             ? tr('The outline MowBite OS has for this mower.')
             : outlineModel
-              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It counts for this model only.' : 'Outline of the {model}, measured {where}. It counts for this model only, the planner on the mower checks the rectangle until it knows outlines (newer image).', {model: outlineModel.label, where: measuredWhere(outlineModel)})
-              : tr('A stored outline that is none of the models: pick the model again or enter the sizes.')}
+              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It applies to this model only.' : 'Outline of the {model}, measured {where}. It applies to this model only. Until you have a newer image, the planner on the mower checks the rectangle.', {model: outlineModel.label, where: measuredWhere(outlineModel)})
+              : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}
         </p>
       )}
       {taken && (
         <p className={styles.dim}>
-          {tr("Picked by itself: the sizes match this model exactly.")}{' '}
+          {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
           <button className={styles.linkButton} disabled={state.busy} onClick={() => void toRectangle()}>
             {tr('Keep the rectangle')}
           </button>
@@ -456,7 +456,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       )}
       {offered && !known.robot_outline && (
         <p className={styles.dim}>
-          {tr("This model has a measured outline. The planner on the mower doesn't support outlines yet (needs a newer image), until then it checks the rectangle.")}
+          {tr("This model has a measured outline. The planner on the mower doesn't support outlines yet and checks the rectangle until you have a newer image.")}
         </p>
       )}
       {offered && known.robot_outline && (
@@ -488,10 +488,10 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           </label>
         ))}
       </div>
-      {treadText && <p className={styles.dim}>{tr("Drive wheels: tread {cm} cm wide, from the mower's platform. The body has to cover the wheels from above.", {cm: treadText})}</p>}
+      {treadText && <p className={styles.dim}>{tr("Drive wheels: tread {cm} cm wide, set by the mower's platform. The body has to cover the wheels from above.", {cm: treadText})}</p>}
       {missing.length > 0 && settings && (
         <p className={styles.error}>
-          {tr('The planner on the mower is older and does not know all sizes yet ({which}), it needs a new image.', {
+          {tr('The planner on the mower is older and does not know all dimensions yet ({which}), it needs a new image.', {
             which: keys.filter((k) => !usable(k))
               .map((k) => tr(LABELS[k]))
               .join(', '),
@@ -506,16 +506,16 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           <span className={styles.dim}>
             {outline && !known.robot_outline
               ? tr("Saved, without the outline: the planner on the mower doesn't support outlines yet.")
-              : tr('Saved. It counts from the next plan, an interrupted area starts again.')}
+              : tr('Saved. It applies from the next plan, an interrupted area starts over.')}
           </span>
         )}
         {state.picked && (
           <span className={styles.dim}>
             {turnChange !== null
-              ? tr('Filled in, save to keep them. The turn radius goes to {cm} cm with them, gentle on the lawn for this mower.', {
+              ? tr('Filled in. Save to keep the dimensions. This sets the turn radius to {cm} cm, which is gentle on the lawn for this mower.', {
                   cm: Math.round(turnChange * 100),
                 })
-              : tr('Filled in, save to keep them.')}
+              : tr('Filled in. Save to keep the dimensions.')}
           </span>
         )}
         {state.error && <span className={styles.error}>{state.error}</span>}
@@ -524,7 +524,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
         <div className={local.actions} data-unconfirmed={open.join(' ')}>
           <span className={styles.dim}>{tr('Not confirmed yet: {sizes}', {sizes: openText})}</span>
           <button className={styles.pillButton} onClick={() => void confirm()} disabled={state.busy || JSON.stringify(form) !== JSON.stringify(formFrom(source))}>
-            {tr('These sizes are right')}
+            {tr('These dimensions are right')}
           </button>
         </div>
       )}

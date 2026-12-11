@@ -4,6 +4,7 @@ import {tr} from '@/lib/i18n';
 import {jobOpenNow} from '@/lib/mowerBody';
 import {useState} from 'react';
 import {createPortal} from 'react-dom';
+import RemoteStop from './RemoteStop';
 import shared from './AutoUpdate.module.css';
 import local from './AskSheet.module.css';
 
@@ -31,6 +32,7 @@ export function AskSheet({title, lines, yes, onYes, onClose}: {title: string; li
           </button>
         </div>
       </section>
+      <RemoteStop />
     </div>,
     document.body,
   );

@@ -1,11 +1,13 @@
 import {fromBase64} from '../base64';
-import {OBSTACLE_MODES, RPC, TOPIC} from '../openmower';
+import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC, TOPIC} from '../openmower';
 import {sha256Js} from '../sha256';
+import {demoFlags} from './flags';
 
 // What the obstacle sensors of a mower with MowBite OS saw, for the click tests (vision.obstacles.*), like MowBite OS
 // answers it. The demo is an OpenMower and has none, a test switches them on before the page loads
-// (window.mowbiteDemoObstacles). Two entries have a small photo of the garden, the person was seen with photos off.
-// The platform can stop for them and drive around them, the ball was driven around
+// (window.mowbiteDemoObstacles), a reason in window.mowbiteDemoSight takes their sight (TOO_DARK, say). Two entries
+// have a small photo of the garden, the person was seen with photos off. The platform can stop for them and drive
+// around them, the ball was driven around. A bird comes once the job is over, on no job
 
 // a hedgehog and a ball on the lawn, 160 x 120
 const PHOTOS: Record<string, Uint8Array> = {
@@ -22,32 +24,57 @@ const photo = (name: string, box: {x: number; y: number; w: number; h: number}) 
 });
 const PIECE = 65536;
 const MODE_MAX = 'avoid';
+// the levels of obstacle_sensitivity offered, all of them unless a test says otherwise
+const sensitivities = () => (demoFlags().mowbiteDemoSensitivities as string[] | undefined) ?? OBSTACLE_SENSITIVITIES;
+const sightNow = () => {
+  const reason = demoFlags().mowbiteDemoSight;
+  return typeof reason === 'string' ? {ok: false, reason} : {ok: true, reason: null};
+};
 const invalid = (field: string, message: string) => Object.assign(new Error(message), {code: -32602, data: {field, reason: 'INVALID'}});
 
-// now: the demo's clock in unix s. param: obstacle_mode and obstacle_photos as params.set has them
-export function demoObstacles(deliver: (topic: string, text: string) => void, now: () => number, param: (name: string) => number) {
+// now: the demo's clock in unix s. param: the obstacle settings as params.set has them. jobAt: the job it was on at a
+// time, null while on none
+export function demoObstacles(
+  deliver: (topic: string, text: string) => void,
+  now: () => number,
+  param: (name: string) => number,
+  jobAt: (t: number) => string | null,
+) {
   const t = now();
   const list = [
     {id: 3, t: t - 600, last_t: t - 300, count: 2, x: 6.5, y: 1.6, r: 0.15, kind: 'ANIMAL', class: 'hedgehog', confidence: 0.82, camera_id: 'stereo', action: 'would_stop', image: photo('hedgehog', {x: 60, y: 76, w: 52, h: 28}), keep_out_r: null, left_out: null},
-    {id: 2, t: t - 7200, last_t: t - 7200, count: 1, x: 6.2, y: 11, r: 0.12, kind: 'OBJECT', class: 'sports ball', confidence: 0.91, camera_id: 'stereo', action: 'avoided', image: photo('ball', {x: 68, y: 72, w: 30, h: 30}), keep_out_r: 0.55, left_out: 6.7},
-    {id: 1, t: t - 86400, last_t: t - 86000, count: 4, x: 4.5, y: 6.6, r: 0.3, kind: 'PERSON', class: 'person', confidence: 0.95, camera_id: 'stereo', action: 'seen', image: null, keep_out_r: null, left_out: null},
+    {id: 2, t: t - 420, last_t: t - 420, count: 1, x: 6.2, y: 11, r: 0.12, kind: 'OBJECT', class: 'sports ball', confidence: 0.91, camera_id: 'stereo', action: 'avoided', image: photo('ball', {x: 68, y: 72, w: 30, h: 30}), keep_out_r: 0.55, left_out: 6.7},
+    {id: 1, t: t - 86400, last_t: t - 480, count: 4, x: 4.5, y: 6.6, r: 0.3, kind: 'PERSON', class: 'person', confidence: 0.95, camera_id: 'stereo', action: 'seen', image: null, keep_out_r: null, left_out: null},
+    {id: 4, t: t - 90000, last_t: t - 90000, count: 1, x: 3.2, y: 9.1, r: 0.2, kind: 'ANIMAL', class: 'cat', confidence: 0.77, camera_id: 'stereo', action: 'seen', image: null, keep_out_r: null, left_out: null},
   ];
   let n = 0;
+  let birdDue = true;
   const cleared = (obstacle_id: number | null) =>
     deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: now(), type: 'OBSTACLES_CLEARED', obstacle_id, severity: 'info', resume: 'auto'}));
   return {
+    // the bird, seen once the job is over (s: the demo's clock in unix s)
+    home(s: number) {
+      if (!birdDue) return;
+      birdDue = false;
+      list.unshift({id: 5, t: s, last_t: s, count: 1, x: 5.0, y: 4.0, r: 0.1, kind: 'ANIMAL', class: 'bird', confidence: 0.7, camera_id: 'stereo', action: 'seen', image: null, keep_out_r: null, left_out: null});
+      deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: s, type: 'OBSTACLE_SEEN', obstacle_id: 5, kind: 'ANIMAL', severity: 'info'}));
+    },
     // what mower_logic has of them, at first on the map with photos
-    params: {'/mower_logic/obstacle_mode': 1, '/mower_logic/obstacle_photos': 1},
+    params: {'/mower_logic/obstacle_mode': 1, '/mower_logic/obstacle_sensitivity': 1, '/mower_logic/obstacle_photos': 1, '/mower_logic/obstacle_photos_people': 0},
     methods: {
       [RPC.obstaclesList]: (p: unknown) => {
         const since = (p as {since?: number})?.since;
         return {
           mode: OBSTACLE_MODES[Math.min(param('obstacle_mode'), OBSTACLE_MODES.indexOf(MODE_MAX))] ?? 'off',
           mode_max: MODE_MAX,
+          sensitivity: sensitivities().includes(OBSTACLE_SENSITIVITIES[param('obstacle_sensitivity')]) ? OBSTACLE_SENSITIVITIES[param('obstacle_sensitivity')] : 'normal',
+          sensitivities: sensitivities(),
           photos: !!param('obstacle_photos'),
-          sight: {ok: true, reason: null},
+          sight: sightNow(),
           limit: {entries: 200, bytes: 20971520, days: 14},
-          obstacles: list.filter((o) => since === undefined || o.last_t > since),
+          obstacles: list
+            .filter((o) => since === undefined || o.last_t > since)
+            .map((o) => ({...o, job_id: jobAt(o.last_t)})),
         };
       },
       [RPC.obstaclesImage]: (p: unknown) => {
@@ -61,6 +88,7 @@ export function demoObstacles(deliver: (topic: string, text: string) => void, no
         const id = (p as {id?: number})?.id;
         if (id !== undefined && !list.some((o) => o.id === id)) throw invalid('id', 'no such entry');
         const removed = id === undefined ? list.length : 1;
+        if (id === undefined) birdDue = false;
         list.splice(0, list.length, ...list.filter((o) => id !== undefined && o.id !== id));
         cleared(id ?? null);
         return {removed};

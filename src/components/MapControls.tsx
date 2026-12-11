@@ -16,7 +16,7 @@ export const LAYERS = [
   {key: 'track', label: 'Track'},
   {key: 'margins', label: 'Too close'},
   {key: 'checks', label: 'Collision check fixes'},
-  {key: 'transit', label: 'Driving without blades'},
+  {key: 'transit', label: 'Driving without the blade'},
   {key: 'mowerIcon', label: 'Mower icon'},
   {key: 'body', label: 'Mower outline'},
   {key: 'swath', label: 'Cut width'},
@@ -131,7 +131,7 @@ export default function MapControls({
               <CloseIcon size={16} />
             </button>
             {coverShown.none ? (
-              <span className={styles.coverLegend}>{tr('Nothing kept yet, the squares fill up while the mower drives')}</span>
+              <span className={styles.coverLegend}>{tr('Nothing saved yet, the squares fill up as the mower drives')}</span>
             ) : (
               <span className={styles.coverLegend} title={tr('Paler: little data there. Tap a square for its numbers.')}>
                 <i className={styles.good} /> {coverShown.value === 'gps' ? '≤ 5 cm' : tr('strong')}
@@ -185,7 +185,7 @@ export default function MapControls({
             onClick={snap.onToggle}
             aria-label={tr('Snap')}
             aria-pressed={snap.on}
-            title={snap.on ? tr('Points snap onto the corners and edges of other areas (hold Alt to place one freely), tap to switch it off') : tr('Let points snap onto the corners and edges of other areas')}
+            title={snap.on ? tr('Points snap onto the corners and edges of other areas (hold Alt to place one freely), tap to turn it off') : tr('Let points snap onto the corners and edges of other areas')}
           >
             <MagnetIcon />
           </button>
@@ -266,7 +266,7 @@ export default function MapControls({
             <div className={styles.layersCover}>
               <span>
                 {tr('Coverage')}
-                <small>{tr('How good GPS or Wi-Fi were where the mower drove')}</small>
+                <small>{tr('How good GPS or Wi-Fi was where the mower drove')}</small>
               </span>
               <div className={styles.layersSeg} role="radiogroup" aria-label={tr('Coverage')}>
                 {COVER_CHOICES.map((c) => (

@@ -1,6 +1,6 @@
 import {nearClock} from './dates';
 import {tr} from './i18n';
-import {OBSTACLE_MODES, RPC} from './openmower';
+import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
 import {callRpc} from './rpc';
 import {forgetImage, rpcImage, type ImageRef} from './rpcImage';
 
@@ -32,15 +32,22 @@ export interface Obstacle {
   image: ObstacleImage | null;
   // while the mower keeps out of a circle around it (avoided, api 52): its radius, the circle stays unmowed
   keep_out_r?: number | null;
+  // the job it was last seen on, null when never seen on one (api 88)
+  job_id?: string | null;
 }
 interface Sight {
   ok: boolean;
   reason: string | null;
+  // the sensor without sight, only from OBSTACLE_SIGHT
+  source?: string;
 }
 export interface ObstacleList {
   // the one in effect, and the highest this platform can do (api 51)
   mode: string;
   mode_max?: string;
+  // obstacle_sensitivity as it acts now and the levels this platform offers, none: no choice (api 91)
+  sensitivity?: string;
+  sensitivities?: string[];
   photos: boolean;
   sight: Sight;
   limit: {entries: number; bytes: number; days: number};
@@ -54,9 +61,25 @@ export const PHOTO_PIECE = 65536;
 const PHOTO_BYTES = 1 << 20;
 // seen this recently, it's there now
 const JUST_SEEN_S = 10;
+// the reason of no sight that is no fault: the mower doesn't know its heading yet
+export const NO_POSE = 'NO_POSE';
+// without sight this long before the app says so: none for a moment at a job's start
+export const SIGHT_LOST_MS = 5000;
 
 // the highest obstacle_mode to offer: show before api 51
 export const modeMax = (list: Pick<ObstacleList, 'mode_max'> | undefined) => Math.max(1, OBSTACLE_MODES.indexOf(list?.mode_max ?? 'show'));
+// the values of obstacle_sensitivity to offer, none before the list came or before api 91
+export const sensitivitiesOffered = (list: Pick<ObstacleList, 'sensitivities'> | undefined) =>
+  (list?.sensitivities ?? []).map((s) => OBSTACLE_SENSITIVITIES.indexOf(s)).filter((i) => i >= 0);
+// the obstacle_sensitivity that acts: the one set where it's offered, else normal
+export const sensitivityActing = (set: unknown, list: Pick<ObstacleList, 'sensitivities'> | undefined) =>
+  typeof set === 'number' && sensitivitiesOffered(list).includes(set) ? set : 1;
+// the entries last seen on the job (job_id), without that field those seen since its start (unix s); none while not known
+export const seenOnJob = (list: Obstacle[] | undefined, job: string | null, start: number | null) => {
+  if (!list) return undefined;
+  if (list.some((o) => o.job_id !== undefined)) return job === null ? undefined : list.filter((o) => o.job_id === job);
+  return start === null ? undefined : list.filter((o) => o.last_t >= start);
+};
 // the entries it would have stopped for, had it been set to stop
 export const wouldStop = (list: Obstacle[]) => list.filter((o) => o.action === 'would_stop').length;
 
@@ -68,6 +91,15 @@ export const forgetPhotos = (list: Obstacle[], id: number | null) =>
   list.forEach((o) => (id === null || o.id === id) && o.image && forgetImage(o.image.sha256));
 
 const newestFirst = (a: Obstacle, b: Obstacle) => b.last_t - a.last_t || b.id - a.id;
+
+// since when the sensors don't see (ms): kept while they still don't, from now once they stop, none while they see
+export const lostSince = (sight: Sight | undefined, before: number | undefined, now: number) => (!sight || sight.ok ? undefined : (before ?? now));
+// whether the banner warns in that state: not while the mower leaves the dock without a heading yet, the note before
+// the start said so and the heading comes on the way out
+export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && state === 'UNDOCKING');
+// the sight to warn about: gone for SIGHT_LOST_MS with obstacle_mode not off
+export const sightLost = (head: Pick<ObstacleList, 'mode' | 'sight'> | undefined, lostAt: number | undefined, now: number) =>
+  head?.sight && head.mode !== 'off' && !head.sight.ok && lostAt !== undefined && now - lostAt >= SIGHT_LOST_MS ? head.sight : undefined;
 
 // the entries seen anew put over the ones known
 export function mergeObstacles(known: Obstacle[], newer: Obstacle[]): Obstacle[] {
@@ -99,8 +131,8 @@ export function obstacleName(o: Pick<Obstacle, 'kind' | 'class'>): string {
   return own ? tr(own) : o.class || tr(KIND_NAMES[o.kind] ?? KIND_NAMES.UNKNOWN);
 }
 
-// when, how often and what the mower did
-export function obstacleLine(o: Obstacle): string {
-  const when = o.count > 1 ? tr('{n} times, last {when}', {n: o.count, when: nearClock(o.last_t)}) : nearClock(o.last_t);
+// when, how often and what the mower did. at: how a moment is said, with its day unless the day is known
+export function obstacleLine(o: Obstacle, at: (t: number) => string = nearClock): string {
+  const when = o.count > 1 ? tr('{n} times, last {when}', {n: o.count, when: at(o.last_t)}) : at(o.last_t);
   return [when, tr(ACTION_NAMES[o.action] ?? o.action)].join(' · ');
 }

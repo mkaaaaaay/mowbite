@@ -44,6 +44,11 @@
   display: none;
 }
 
+/* still there for the browser to start it, just not seen */
+.waiting {
+  opacity: 0;
+}
+
 /* what it waits for or why there's no picture, between the name and the cameras; a tap beside its button goes through */
 .note {
   position: absolute;

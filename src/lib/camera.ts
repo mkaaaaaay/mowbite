@@ -38,9 +38,21 @@ export interface Stream {
 export const loadCameras = () => callRpc<Camera[]>(RPC.cameraList);
 // a camera locked after a crash while it ran, streaming again (CAMERA_CHANGED follows); reason: what the lock said
 export const unlockCamera = (id: string) => callRpc<{unlocked: boolean; reason: string}>(RPC.cameraUnlock, {id}, 10000);
-// detections: boxes in the picture or not, left out for an older MowBite OS (it turns down a parameter it doesn't know)
-export const openStream = (id: string, protocol: string, detections?: boolean) =>
-  callRpc<Stream>(RPC.cameraStream, detections === undefined ? {id, protocol} : {id, protocol, detections});
+// the url of the stream last left from here, the place the next one replaces (never one another view still shows)
+let left: string | null = null;
+export const leave = (url: string) => void (left = url);
+// detections: boxes in the picture or not; replaces: the place of the stream last left freed first. both left out for
+// an older MowBite OS (it turns down a parameter it doesn't know)
+export function openStream(id: string, protocol: string, detections?: boolean, replaces = false): Promise<Stream> {
+  const freed = replaces ? left : null;
+  left = null;
+  return callRpc<Stream>(RPC.cameraStream, {id, protocol, ...(detections !== undefined && {detections}), ...(freed && {replaces: freed})});
+}
+// a switch waits this long for the next one before it asks for a stream: switching through the cameras takes no place
+// for those only passed
+export const SETTLE_MS = 300;
+// a stream turned down because two watch already is asked for once more after this, quietly
+export const BUSY_RETRY_MS = 1500;
 
 const POSITIONS: Record<CameraPosition, string> = {
   front: 'Front camera',
@@ -145,6 +157,10 @@ export const ANSWER_MS = 15000;
 export const STALL_MS = 15000;
 // (the next stream waits for the last one's end, not longer than this)
 const CLOSE_MS = 3000;
+// how often a webrtc stream's decoded frames are counted where the video tells none of its frames
+export const FRAMES_MS = 250;
+// the clock a picture's time is told by (ms): it only runs forward, whatever the device's time of day does
+const clock = () => performance.now();
 
 // a stream's address gave no picture: the HTTP status it answered, 'timeout' for none in time, 0 when it wasn't
 // reached. at: its host and port, said: the address's own words with its no
@@ -209,14 +225,17 @@ async function ask(url: string, init: RequestInit, stop = new AbortController())
 
 // WebRTC over WHEP: an offer for video only to the url, its answer back, the session ended at its address (the
 // Location header) when done. no ice servers: in the home network the mower's own candidates reach it. ended: the
-// connection is over without having been closed from here
-export async function playWhep(url: string, video: HTMLVideoElement, ended: () => void): Promise<() => Promise<void>> {
+// connection is over without having been closed from here. shown: told each new picture where a page needs to know
+// (eachFrame), nothing is watched without it
+export async function playWhep(url: string, video: HTMLVideoElement, ended: () => void, shown?: (at: number) => void): Promise<() => Promise<void>> {
   const pc = new RTCPeerConnection();
   let session: string | null = null;
   let over = false;
+  let unwatch: (() => void) | null = null;
   // (the session first: the connection closed before it, its address has nothing left to end and says 404)
   const close = async () => {
     over = true;
+    unwatch?.();
     if (session) {
       const at = new URL(session, url);
       if (!at.search) at.search = new URL(url).search;
@@ -242,6 +261,7 @@ export async function playWhep(url: string, video: HTMLVideoElement, ended: () =
     const res = await ask(url, {method: 'POST', headers: {'Content-Type': 'application/sdp'}, body: pc.localDescription!.sdp});
     session = res.headers.get('Location');
     await pc.setRemoteDescription({type: 'answer', sdp: await res.text()});
+    if (shown) unwatch = eachFrame(video, pc, shown);
     // the mower ending the session closes its side at once, the connection counts as failed only a quarter of a
     // minute later
     const secured = pc.getReceivers()[0]?.transport;
@@ -254,6 +274,49 @@ export async function playWhep(url: string, video: HTMLVideoElement, ended: () =
     throw e;
   }
   return close;
+}
+
+// tells each new picture of a webrtc stream with its time (clock), never a later one than it came at: the time a
+// frame went onto the screen as the video tells it, where the browser tells none of its frames by the count of decoded
+// frames every FRAMES_MS. a frame counted then came after the count before, whose time it gets; a count that fails is
+// none. it tells when the picture last changed here, not how long it took from the camera. returns its stop
+function eachFrame(video: HTMLVideoElement, pc: RTCPeerConnection, shown: (at: number) => void): () => void {
+  let over = false;
+  if (typeof video.requestVideoFrameCallback === 'function') {
+    let handle = 0;
+    const frame: VideoFrameRequestCallback = (_now, {presentationTime}) => {
+      if (over) return;
+      shown(Math.min(presentationTime, clock()));
+      handle = video.requestVideoFrameCallback(frame);
+    };
+    handle = video.requestVideoFrameCallback(frame);
+    return () => {
+      over = true;
+      video.cancelVideoFrameCallback(handle);
+    };
+  }
+  let decoded = 0;
+  let counted = clock();
+  let counting = false;
+  const timer = setInterval(async () => {
+    if (counting) return;
+    counting = true;
+    const asked = clock();
+    const stats = await pc.getStats().catch(() => null);
+    counting = false;
+    if (over || !stats) return;
+    let frames = 0;
+    stats.forEach((r: RTCInboundRtpStreamStats) => {
+      if (r.type === 'inbound-rtp' && r.kind === 'video') frames = Math.max(frames, r.framesDecoded ?? 0);
+    });
+    if (frames > decoded) shown(counted);
+    decoded = frames;
+    counted = asked;
+  }, FRAMES_MS);
+  return () => {
+    over = true;
+    clearInterval(timer);
+  };
 }
 
 // the offer goes with all its candidates at once, the mower takes no later ones
@@ -314,9 +377,9 @@ export async function giveBack(s: Stream, url: string): Promise<void> {
 }
 
 // mjpeg, read by the app itself: that way it knows what the address answered and when the pictures end. each picture
-// goes into img once the one before is drawn, the newest of those that came meanwhile (shown tells each one drawn).
-// ended once the stream is over or no picture could be drawn for STALL_MS
-export async function playMjpeg(url: string, img: HTMLImageElement, shown: () => void, ended: () => void): Promise<() => Promise<void>> {
+// goes into img once the one before is drawn, the newest of those that came meanwhile (shown tells each one drawn with
+// its time, the clock's as for webrtc). ended once the stream is over or no picture could be drawn for STALL_MS
+export async function playMjpeg(url: string, img: HTMLImageElement, shown: (at: number) => void, ended: () => void): Promise<() => Promise<void>> {
   const stop = new AbortController();
   const res = await ask(url, {}, stop);
   let drawn = '';
@@ -342,7 +405,7 @@ export async function playMjpeg(url: string, img: HTMLImageElement, shown: () =>
     if (over) return;
     if (fine) {
       wait();
-      shown();
+      shown(clock());
     }
     draw();
   };

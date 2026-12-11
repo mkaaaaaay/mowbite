@@ -30,7 +30,7 @@ export interface ShownSim {
 const PHASES: Record<string, string> = {
   planning: 'planning',
   simulating: 'driving',
-  evaluating: 'looking at the drive',
+  evaluating: 'evaluating',
 };
 
 const minutes = (m: number) => fmt(m, m < 10 ? 1 : 0);
@@ -159,7 +159,7 @@ export function SimulationView({model, locked, wait, error, result, shown, canCa
     <div className={styles.simulation}>
       <div className={styles.simulationRow}>
         <button className={styles.pillButton} onClick={onRun} disabled={locked}>
-          {wait !== null ? tr('Driving it…') : r ? tr('Drive it again') : tr('Simulate the drive')}
+          {wait !== null ? tr('Driving…') : r ? tr('Drive it again') : tr('Simulate the drive')}
         </button>
         <div className={styles.simModel} role="radiogroup" aria-label={tr('Mower')}>
           {(['realistic', 'ideal'] as const).map((m) => (
@@ -188,7 +188,7 @@ export function SimulationView({model, locked, wait, error, result, shown, canCa
       {r && (
         <>
           <span>
-            {tr('{all} min ({mow} min of it mowing)', {all: minutes(r.minutes.all), mow: minutes(r.minutes.mow)})}
+            {tr('{all} min ({mow} min of it with the blade on)', {all: minutes(r.minutes.all), mow: minutes(r.minutes.mow)})}
             {/* the planner's model, the time above the plan has the finished mows on top */}
             {r.minutes.plan !== undefined && `, ${tr('{min} min by the plan alone, before correcting with past mows', {min: minutes(r.minutes.plan)})}`}
           </span>

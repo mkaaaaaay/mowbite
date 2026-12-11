@@ -1,11 +1,15 @@
 'use client';
 
 import DriveView, {driveStyles as ds, useDrive} from '@/components/DriveView';
+import InfoTip from '@/components/InfoTip';
 import {AutoPointsIcon, BladeIcon, CheckIcon, CloseIcon, HomeIcon, OutlineDoneIcon, PinIcon, RecordIcon, RouteIcon, TrashIcon, UndoIcon} from '@/components/icons';
 import {TitleMark} from '@/components/Logo';
+import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {useHeadingDrift} from '@/hooks/useHeadingDrift';
 import {useMapOverlay} from '@/hooks/useMapOverlay';
+import {bladeStarted} from '@/hooks/useBlade';
+import {afterBladeStop, useBladeStop, useBladeTurning} from '@/hooks/useBladeStop';
 import {useJustReset} from '@/hooks/useEmergencyReset';
 import {useCommandNote, useMowerActions, useTapLock} from '@/hooks/useMowerActions';
 import {useMowerMap, type DockingStation, type MowerMap} from '@/hooks/useMowerMap';
@@ -14,15 +18,15 @@ import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
 import Link from 'next/link';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {Suspense, useEffect, useRef, useState} from 'react';
+import {Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {useCalibratingByHand} from '@/hooks/useCalibratingByHand';
 import {createPortal} from 'react-dom';
 import StationGuide from './Station';
 import styles from './page.module.css';
 import {stationChange, type Station} from '@/lib/dockGuide';
 import {fmt, tr, useLang} from '@/lib/i18n';
-import {ACTION, RPC, TOPIC, UNDO_METERS} from '@/lib/openmower';
-import {usePlatform} from '@/lib/mowerOs';
+import {ACTION, RPC, TOPIC, TRON_PLATFORM, UNDO_METERS} from '@/lib/openmower';
+import {useOsPlatform, usePlatform} from '@/lib/mowerOs';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useSure} from '@/hooks/useSure';
 import {eventsOfDay, fileDay, forgetToday, historyDays} from '@/lib/history';
@@ -88,6 +92,8 @@ function Record() {
   const platform = usePlatform();
   const os = platform === 'os';
   const om = platform === 'om';
+  // MowBite OS on a Tron runs no blade in recording mode: no buttons and no word of it once the mower said what it is
+  const tron = useOsPlatform() === TRON_PLATFORM;
   // a save sent: saved once the map has it (OpenMower drops an area it can't use without a word), late when it hasn't
   // come after SAVE_WAIT_MS
   const [save, setSave] = useState<{what: string; kind: 'mow' | 'nav' | 'dock'; before: MowerMap | null; at: 'sent' | 'late' | 'saved'} | null>(null);
@@ -170,24 +176,27 @@ function Record() {
 
   // the stick, held sideways the two pads; the sideways layout for dialogs over it
   const remoteRef = useRef<HTMLDivElement>(null);
+  const setRemote = useCallback((el: HTMLDivElement | null) => void (remoteRef.current = el), []);
   const drive = useDrive({show: recordingMode, onMove: () => (mine.current = true)});
   // the heading running away while it stands: OpenMower's gyro got a wrong zero when it started (MowBite OS holds it)
   const drift = useHeadingDrift(recordingMode && om, drive.movedAt);
   const driftLine = drift !== null && (
-    <em className={ds.missed}>{tr('The heading drifts {n}°/s while it stands: restart OpenMower before it mows', {n: fmt(Math.abs(drift) * (180 / Math.PI), 1)})}</em>
+    <em className={ds.missed}>{tr('The heading drifts {n}°/s while standing: restart OpenMower before mowing', {n: fmt(Math.abs(drift) * (180 / Math.PI), 1)})}</em>
   );
 
   // mowing by hand: in recording mode OpenMower runs the blade until it's switched off or the mode ends, also while the
   // mower stands still
-  const bladeOn = recordingMode && hasAction(A('stop_manual_mowing'));
+  const turning = useBladeTurning();
+  const bladeOn = recordingMode && turning;
+  const bladeStop = useBladeStop() === 'recording';
   const justReset = useJustReset(!!state?.emergency);
   const [bladeTapped, bladeTap] = useTapLock();
   const blade = useRef({on: bladeOn, off: () => publishAction(A('stop_manual_mowing'))});
   blade.current = {on: bladeOn, off: () => publishAction(A('stop_manual_mowing'))};
-  // after an emergency stop it would start again by itself once that's reset
+  // off after an emergency stop: on OpenMower hooks/useBlade does it, on every page
   useEffect(() => {
-    if (state?.emergency && bladeOn && live) blade.current.off();
-  }, [state?.emergency, bladeOn, live]);
+    if (os && state?.emergency && bladeOn && live) blade.current.off();
+  }, [os, state?.emergency, bladeOn, live]);
   // the station's guide has no blade buttons: it opens once the blade is off, asked for it goes off first
   const guiding = guide && recordingMode && phase === 'empty' && !os && !bladeOn;
   useEffect(() => {
@@ -237,7 +246,7 @@ function Record() {
   // answer)
   const commandNote = useCommandNote(['RECORDING_REFUSED']);
   // a line that crosses itself: the way out where the mower can take its end back
-  const wayOut = refused?.reason === 'RING_CROSSES_ITSELF' && undo ? `. ${tr('Take its end back with the back button, then stop again.')}` : '';
+  const wayOut = refused?.reason === 'RING_CROSSES_ITSELF' && undo ? `. ${tr('Take its end back with the back button, then tap Stop again.')}` : '';
   const refusedText = refused ? refusalText(refused) + wayOut : (commandNote?.text ?? '');
   const act = (id: string) => {
     setRefused(null);
@@ -288,7 +297,7 @@ function Record() {
   useEffect(() => {
     if (!guarded) return;
     guardLeaving('record', {
-      text: () => tr("Switching mowers loses what isn't saved of the recording. The mower stops and the blade goes off first."),
+      text: () => tr("When you switch mowers, the part of the recording that isn't saved yet is lost. The mower stops and the blade goes off first."),
       before: () => halt.current(),
     });
     return () => guardLeaving('record', null);
@@ -462,11 +471,11 @@ function Record() {
   // the docking station: with the guide on OpenMower, OpenMower's own two steps on MowBite OS
   const stationButton = (again: boolean) =>
     os ? (
-      button('record_dock', 'Record docking station')
+      button('record_dock', 'Record dock')
     ) : (
       <button key="station" disabled={!live || !hasAction(A('record_dock'))} onClick={() => setGuide(true)}>
         <HomeIcon size={18} />
-        {tr(again ? 'Record the docking station again' : 'Record docking station')}
+        {tr(again ? 'Record the dock again' : 'Record dock')}
       </button>
     );
   const hasStation = !!map?.docking_stations.length;
@@ -477,11 +486,14 @@ function Record() {
   let buttons: React.ReactNode[] = [];
   // while a line is recorded: how to drive it, on MowBite OS also what the exact edge takes
   let hints: string[] = [];
+  // what to do now stays while it holds: a save that didn't arrive, the countdown back at the start
+  let keep = false;
   if (phase === 'empty') {
     const lost = save?.at === 'late' ? tr("{what} didn't arrive in the map. Look at the map, or record it again.", {what: tr(save.what)}) : null;
+    keep = !!lost;
     say = saved ? (
       <>
-        <b>{tr('{what} saved.', {what: tr(saved)})}</b> {tr('The next one, or leave recording mode.')}
+        <b>{tr('{what} saved.', {what: tr(saved)})}</b> {tr('Record the next one, or end recording mode.')}
       </>
     ) : lost ? (
       <b>{lost}</b>
@@ -495,8 +507,8 @@ function Record() {
       : lost
         ? lost
         : os
-          ? tr('Drive to the edge of the new area, then start recording and drive once around it. For the docking station, stop about a meter in front of it, at least half a meter, facing it.')
-          : tr('Drive to the edge of the new area, then start recording and drive once around it. The docking station: its button guides you through it.');
+          ? tr('Drive to the edge of the new area, then start recording and drive once around it. For the dock, stop about a meter in front of it, at least half a meter, facing it.')
+          : tr('Drive to the edge of the new area, then start recording and drive once around it. For the dock, its own button guides you through it.');
     buttons = [
       button('start_recording', 'Record outline', 'primary', () => setSave(null)),
       hasAction(A('record_dock')) && stationButton(hasStation),
@@ -518,15 +530,15 @@ function Record() {
         ? tr('Drive around the obstacle, close to it all the way: the line is the middle of the mower. Back at the start, it closes by itself.')
         : tr('Drive along the edge, close to it all the way: the line is the middle of the mower. Back at the start, the outline closes by itself.')
       : hasOutline
-        ? tr('Drive around the obstacle, close to it all the way: the line is the middle of the mower. Then stop, it closes by itself.')
+        ? tr('Drive around the obstacle, close to it all the way: the line is the middle of the mower. Then stop, the outline closes by itself.')
         : tr('Drive along the edge, close to it all the way: the line is the middle of the mower. Back at the start, stop: the outline closes by itself.');
     hints = [
-      tr('Drive forwards all the way while recording.'),
-      tr('Drive corners a little inside and blunt, not with a sharp turn.'),
+      tr('Drive forward all the way while recording.'),
+      tr('Take corners a little on the inside and rounded, not with a sharp turn.'),
       ...(os
         ? [
-            tr('Took a wrong turn? Back up a bit, the mower takes the last points back. The exact edge is lost by that.'),
-            tr('The exact edge only comes from driving the whole round forwards without a break, with Auto points on. The recorded outline pass needs it.'),
+            tr('Took a wrong turn? Back up a bit, the mower takes the last points back. This loses the exact edge.'),
+            tr('The exact edge only comes from driving the whole lap forward without a break, with Auto points on. The recorded outline pass needs it.'),
           ]
         : []),
     ];
@@ -555,13 +567,14 @@ function Record() {
   } else if (phase === 'dock') {
     say = (
       <>
-        <b>{tr('Straight into the docking station')}</b> · {tr('then save')}
+        <b>{tr('Straight into the dock')}</b> · {tr('then save')}
       </>
     );
-    text = tr('Now drive straight into the docking station until it sits on the contacts, then save. The way from the first point to here becomes the docking direction.');
+    text = tr('Now drive straight into the dock until the mower sits on the contacts, then save. The way from the first point to here becomes the docking direction.');
     buttons = [button('record_dock', 'Save docking position', 'primary', () => expectSaved('Docking station', 'dock'))];
   }
   // back at the start: closing by itself unless the user goes on
+  if (closing !== null) keep = true;
   if (closing !== null)
     say = (
       <>
@@ -571,25 +584,34 @@ function Record() {
 
   // the green pill of the sideways layout: the step, while recording with the length of the line so far
   const lineLength = line.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - line[i - 1].x, p.y - line[i - 1].y) : 0), 0);
-  const status =
-    phase === 'recording'
+  const blades = knowsAction(A('start_manual_mowing')) && !tron;
+  // (sideways the blade says so itself at the top left, the pill keeps the step)
+  const status = bladeOn && !(blades && drive.remote)
+    ? tr('Blade running')
+    : phase === 'recording'
       ? tr('Recording · {m} m', {m: fmt(lineLength, 1)})
       : phase === 'outlined'
         ? tr('Outline done')
         : phase === 'dock'
           ? tr('Docking station')
           : tr('Recording mode');
-  const blades = knowsAction(A('start_manual_mowing'));
-  // on and off each at their own place, never one under the finger where the other was. on takes two taps and is held
-  // back for a moment after a blade tap and after an emergency reset; off goes at once, whenever connected
+  // on and off each at their own place, never one under the finger where the other was. on takes two taps, never in an
+  // emergency stop and held back for a moment after a blade tap and after its reset; off goes at once, whenever connected:
+  // upright the button after the others, sideways the one at the top left (DriveView bladeOff), there whatever the mower
+  // says about its blade
+  const bladeOff = () => {
+    bladeTap('off');
+    act('stop_manual_mowing');
+  };
   const bladeOnButton = blades && (
     <button
       key="blade_on"
       className={sure === 'blade' ? ds.danger : undefined}
-      disabled={!live || !hasAction(A('start_manual_mowing')) || justReset || !!bladeTapped}
+      disabled={!live || !hasAction(A('start_manual_mowing')) || !!state?.emergency || bladeOn || justReset || !!bladeTapped}
       onClick={() =>
         confirm('blade', () => {
           bladeTap('on');
+          bladeStarted();
           act('start_manual_mowing');
         })
       }
@@ -603,29 +625,48 @@ function Record() {
       key="blade_off"
       className={ds.danger}
       disabled={!connected}
-      onClick={() => {
-        bladeTap('off');
-        act('stop_manual_mowing');
-      }}
+      onClick={bladeOff}
     >
       {ICONS.stop_manual_mowing}
       {tr('Blade off')}
     </button>
   );
-  const bladeWarn = tr(
-    'The blade is turning, also while the mower stands still. It goes off when you switch it off, leave this page or the app. If the connection drops or the page reloads or closes, it keeps turning: then press the emergency stop button on the mower.',
-  );
+  // while it turns the whole warning behind the (i) of what to do now, in an emergency stop that came with it its sentence
+  // about that in place of how to go on
+  const afterStop = afterBladeStop('recording');
+  const bladeText = [
+    tr('If the connection drops: press STOP on the mower.'),
+    tr(
+      'The blade is turning, also while the mower stands still. It goes off when you turn it off, leave this page or the app. If the connection drops or the page reloads or closes, it keeps turning: then press STOP on the mower (emergency stop).',
+    ),
+    afterStop,
+    tr('Never reach for the blade while the mower has power, not even with the emergency stop on.'),
+  ].join(' ');
+  const bladeNote =
+    blades && (bladeOn || bladeStop)
+      ? {
+          info: bladeOn && bladeText,
+          stop: bladeStop && (
+            <>
+              {afterStop}
+              <InfoTip className={ds.bladeInfo} within={remoteRef}>
+                {bladeText}
+              </InfoTip>
+            </>
+          ),
+        }
+      : undefined;
   // the station the guide saved, how far from the one before
   const change = station?.before ? stationChange(station.before, station.station) : null;
   const stationLine = station && (
     <p className={styles.savedLine}>
-      <CheckIcon size={16} /> {tr('Docking station saved')}
+      <CheckIcon size={16} /> {tr('Dock saved')}
       {' · '}
       {!change
         ? tr('New in the map.')
         : change.moved < 0.005 && change.turned < 0.5 * (Math.PI / 180)
           ? tr('In the same place as before.')
-          : tr('{cm} cm and {deg}° from the one before.', {cm: fmt(change.moved * 100, 0), deg: fmt(change.turned * (180 / Math.PI), 1)})}
+          : tr('{cm} cm and {deg}° from the previous one.', {cm: fmt(change.moved * 100, 0), deg: fmt(change.turned * (180 / Math.PI), 1)})}
     </p>
   );
 
@@ -635,7 +676,7 @@ function Record() {
         <TitleRow className={recordingMode ? styles.hideOnPhone : undefined}>
           <h1>
             <TitleMark />
-            {tr(guiding ? 'Record docking station' : 'Record')}
+            {tr(guiding ? 'Record dock' : 'Record')}
           </h1>
         </TitleRow>
 
@@ -647,7 +688,7 @@ function Record() {
             {stationLine}
             <p>
               {tr(
-                'Record a new area by driving the mower around it with the joystick on this page. Obstacles inside the area and the docking station can be recorded the same way. Afterwards you can fine-tune everything in the',
+                'Record a new area by driving the mower around it with the joystick on this page. Obstacles inside the area and the dock are recorded the same way. Afterwards you can fine-tune everything in the',
               )}{' '}
               <Link href="/map">{tr('map editor')}</Link>.
             </p>
@@ -655,23 +696,23 @@ function Record() {
               {tr('How it works, step by step')}
             </Link>
             <p className={styles.dim}>
-              {tr('Keep the mower in sight. It stops as soon as you let go of the stick, switch apps or lose the connection.')}
+              {tr('Keep the mower in sight. It stops as soon as you let go of the joystick, switch apps or lose the connection.')}
             </p>
-            {(knowsAction(A('start_manual_mowing')) || newer) && (
+            {(knowsAction(A('start_manual_mowing')) || newer) && !tron && (
               <p className={styles.dim}>
-                {tr('Recording mode is also for mowing by hand: switch the blade on and drive with the stick, without recording anything.')}
+                {tr('Recording mode is also for mowing by hand: turn the blade on and drive with the joystick, without recording anything.')}
               </p>
             )}
             {/* a job the mower interrupted goes by the old map: recording an area ends it once the mode is over */}
             {jobDrop === 'gone' && (
-              <p className={styles.dim}>{tr('The interrupted job was planned on the old map, it ended with the recording. The next start plans on the new one.')}</p>
+              <p className={styles.dim}>{tr('The interrupted mow was planned on the old map, it ended with the recording. The next start plans on the new one.')}</p>
             )}
             {interrupted && (
               <p className={jobDrop === 'left' ? styles.warn : styles.dim}>
                 {tr(
                   jobDrop === 'left'
-                    ? 'The map is on the mower, but the interrupted job still follows the old map. Drop it on the dashboard before the next start.'
-                    : 'An interrupted job is waiting. Recording an area ends it, the next start plans on the new map.',
+                    ? 'The map is on the mower, but the interrupted mow still follows the old map. Discard it on the dashboard before the next start.'
+                    : 'An interrupted mow is waiting. Recording an area ends it, the next start plans on the new map.',
                 )}
               </p>
             )}
@@ -682,7 +723,7 @@ function Record() {
             {!os && (
               <button disabled={!live || !hasAction(START)} onClick={() => start(true)}>
                 <HomeIcon size={18} />
-                {tr(hasStation ? 'Record the docking station again' : 'Record docking station')}
+                {tr(hasStation ? 'Record the dock again' : 'Record dock')}
               </button>
             )}
             {!hasAction(START) && <p className={styles.dim}>{tr('Only possible while the mower is idle.')}</p>}
@@ -708,7 +749,7 @@ function Record() {
           <StationGuide
             drive={drive}
             drift={driftLine}
-            remoteRef={remoteRef}
+            remoteRef={setRemote}
             onSaved={setStation}
             onExit={() => {
               setGuide(false);
@@ -723,9 +764,12 @@ function Record() {
             drive={drive}
             camera
             say={say}
+            step={saved ? `${phase}-saved` : phase}
+            keep={keep}
             missed={driftLine}
             ok={closing !== null}
             status={status}
+            tone={bladeOn && !(blades && drive.remote) ? 'hand' : undefined}
             live={phase === 'recording'}
             span={SPAN}
             overlay={overlay}
@@ -741,30 +785,28 @@ function Record() {
             }
             warn={refusedText}
             close={{label: tr('End recording mode'), onClick: endRecording}}
-            remoteRef={remoteRef}
+            remoteRef={setRemote}
+            blade={bladeNote}
+            bladeOff={blades ? {turning: bladeOn, disabled: !connected, onClick: bladeOff} : undefined}
             bottom={
-              <>
-                {bladeOn && <p className={ds.remoteBlade}>{bladeWarn}</p>}
-                <div className={ds.remoteButtons}>
-                  {bladeOnButton}
-                  {buttons}
-                  {bladeOffButton}
-                </div>
-              </>
+              <div className={ds.remoteButtons}>
+                {bladeOnButton}
+                {buttons}
+              </div>
             }
           >
             {phase === 'empty' && stationLine}
-            {guideWaits && <p className={ds.warn}>{tr('Switching the blade off for the docking station guide…')}</p>}
+            {guideWaits && <p className={ds.warn}>{tr('Turning the blade off for the dock recording…')}</p>}
             {refusedText && <p className={ds.warn}>{refusedText}</p>}
             {edgeLost && (
               <p className={ds.warn}>
-                {tr('No exact edge any more ({why}). For the recorded outline pass, start the round again from here.', {why: tr(NOT_DRIVEN[edgeLost])})}
+                {tr('No exact edge any more ({why}). For the recorded outline pass, start the lap again from here.', {why: tr(NOT_DRIVEN[edgeLost])})}
               </p>
             )}
             {drift !== null && (
               <p className={ds.warn}>
                 {tr(
-                  'OpenMower measures the gyro while it starts, the mower moved then: its heading turns by itself now and it would mow askew. Restart OpenMower (openmower restart) while the mower stands still.',
+                  'OpenMower calibrates the gyro at startup, and the mower moved during that: its heading now turns by itself and it would mow at an angle. Restart OpenMower (openmower restart) while the mower stands still.',
                 )}
               </p>
             )}
@@ -785,7 +827,6 @@ function Record() {
               {buttons}
               {bladeOffButton}
             </div>
-            {bladeOn && <p className={ds.warn}>{bladeWarn}</p>}
             <label className={styles.check}>
               <input
                 type="checkbox"
@@ -816,9 +857,9 @@ function Record() {
               <h2>{tr('End recording mode?')}</h2>
               <p>
                 {phase === 'dock' && !leaving
-                  ? tr("The docking station isn't saved yet, recording mode can only end after that.")
+                  ? tr("The dock isn't saved yet, recording mode can only end after that.")
                   : phase === 'dock'
-                  ? tr("The docking station isn't saved yet, recording mode can only end after that. If you leave anyway, it stays on.")
+                  ? tr("The dock isn't saved yet, recording mode can only end after that. If you leave anyway, recording mode stays on.")
                   : phase === 'recording' || phase === 'outlined'
                     ? tr("The area isn't saved yet and is lost when recording mode ends.")
                     : tr('The mower is still in recording mode. Leaving the page ends it.')}
@@ -835,6 +876,8 @@ function Record() {
                 <button onClick={() => setLeaving(null)}>{tr(canExit || leaving ? 'Stay' : 'OK')}</button>
               </div>
             </section>
+            {/* sideways the pads keep the screen, no STOP there */}
+            {!drive.remote && <RemoteStop />}
           </div>,
           // over the sideways layout, turned with it
           remoteRef.current ?? document.body,
@@ -871,6 +914,7 @@ function Record() {
                 </button>
               </div>
             </section>
+            {!drive.remote && <RemoteStop />}
           </div>,
           remoteRef.current ?? document.body,
         )}

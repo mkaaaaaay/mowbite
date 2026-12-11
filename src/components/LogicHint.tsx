@@ -15,7 +15,7 @@ export default function LogicHint({className}: {className?: string}) {
         <>
           <span>
             {tr(
-              "With the MowBite Planner (OM_PLANNER=external) OpenMower waits for it and starts mower_logic again every 70 s. Is the planner's container running? To start it:",
+              "With the MowBite Planner (OM_PLANNER=external), OpenMower waits for the planner and restarts mower_logic every 70 s. Is the planner's container running? To start it:",
             )}
           </span>
           <CopyCommand command="docker start mowbite_planner" />

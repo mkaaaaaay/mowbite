@@ -8,7 +8,7 @@ import {useMowerActions} from '@/hooks/useMowerActions';
 import {saveMap, useMowerMap, whenMowerHas, type MowerMap, type Point} from '@/hooks/useMowerMap';
 import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {isLive, useIdle, useMowerStateValue} from '@/hooks/useMowerState';
-import {useEggForced, useUmbrella} from '@/lib/eggs';
+import {useUmbrella} from '@/lib/eggs';
 import {lastRun as newestRun, useRecentRuns} from '@/hooks/useRecentRuns';
 import {clearTrack, trackPoints, useLastRun, useLastRunJob, useMowerTrack} from '@/hooks/useMowerTrack';
 import {useMarginPlaces} from '@/lib/marginCheck';
@@ -74,7 +74,7 @@ import {PICTURES} from '@/components/gardenPictures';
 import {useKeptState} from '@/hooks/useKeptState';
 import {tick} from '@/lib/haptics';
 import {ObstacleCard} from '@/components/ObstacleCard';
-import {useObstacles} from '@/hooks/useObstacles';
+import {useJobObstacles} from '@/hooks/useObstacles';
 import {dropLooks, looksOf, restoreLooks, saveSettings, settingsStore, withLooks, type KeptLooks} from '@/lib/settings';
 
 // '0' when the map was unpinned on this device
@@ -141,10 +141,8 @@ function MapEditor() {
   const before = useTrackBefore(!!planProgress?.leftovers).track;
   // the mower's icon dressed like the eater on the dashboard
   const umbrella = useUmbrella(newestRun());
-  const towel = useEggForced('towel');
-  const towelNow = towel || (!!progress && !progress.leftovers && Math.round(progress.fraction * 100) === 42);
   // the same object while nothing changes, the map is drawn again only when it does
-  const costume = useMemo(() => ({towel: towelNow, umbrella}), [towelNow, umbrella]);
+  const costume = useMemo(() => ({umbrella}), [umbrella]);
   const {map, edited, base, setMap, history, undoable, future, remember, undoStep, redoStep, originalOf, keepOriginal, dirty, external, dropEdits, rebase, took, mergeNote, mergeExternal} =
     useMapEdits(liveMap);
   const [showStripes, setShowStripes] = useState(true);
@@ -341,8 +339,9 @@ function MapEditor() {
   const simResult = simOnMap?.result;
   const simClock = useMemo(() => (simResult ? createSimClock(simResult.frames) : null), [simResult]);
   const simShown = useMemo(() => (simResult && simClock ? {frames: simResult.frames, clock: simClock} : undefined), [simResult, simClock]);
-  // what the obstacle sensors saw, on the map while nothing is being edited; the one tapped with its photo over it
-  const seen = useObstacles().obstacles;
+  // what the obstacle sensors saw during the job of the trail, on the map while nothing is being edited; the one tapped
+  // with its photo over it
+  const seen = useJobObstacles();
   const [seenPicked, setSeenPicked] = useState<number | null>(null);
   const seenShown = mode === 'idle' && !simShown ? seen : undefined;
   const seenCard = selectedArea ? undefined : seenShown?.find((o) => o.id === seenPicked);
@@ -714,7 +713,7 @@ function MapEditor() {
   const droppedNote =
     [
       settingsLost.length
-        ? tr(om ? "Your OpenMower version doesn't know {what} yet, it got dropped when saving." : "The mower's software doesn't know {what} yet, it got dropped when saving.", {
+        ? tr(om ? "Your OpenMower version doesn't know {what} yet, it was lost when saving." : "The mower's software doesn't know {what} yet, it was lost when saving.", {
             what: [...new Set(settingsLost.map((k) => `"${tr(DROPPED_WORDS[k])}"`))].join(', '),
           })
         : '',
@@ -722,10 +721,10 @@ function MapEditor() {
       dropped.includes('drawn')
         ? om
           ? tr(
-              "Your OpenMower version doesn't keep which outlines were drawn by hand. The MowBite Planner then takes them for driven around and can go up to half the mower's width past a drawn line. Update OpenMower.",
+              "Your OpenMower version doesn't keep which outlines were drawn by hand. The MowBite Planner then treats them as recorded and can go up to half the mower's width past a drawn line. Update OpenMower.",
             )
           : tr(
-              "The mower's software doesn't keep which outlines were drawn by hand. The MowBite Planner then takes them for driven around and can go up to half the mower's width past a drawn line. Update the mower's software.",
+              "The mower's software doesn't keep which outlines were drawn by hand. The MowBite Planner then treats them as recorded and can go up to half the mower's width past a drawn line. Update the mower's software.",
             )
         : '',
     ]
@@ -1024,12 +1023,12 @@ function MapEditor() {
   const saveAsk =
     ask === 'offline'
       ? tr(
-          "No connection to the mower right now, so it isn't known whether it's out. A job under way keeps the lanes it planned on the old map, also through a new obstacle. Better save once it can be reached again.",
+          "No connection to the mower right now, so it's unclear whether it's out. A mow in progress keeps the lanes it planned on the old map, even through a new obstacle. Better save once it can be reached again.",
         )
       : ask === 'busy'
-        ? tr('The mower is busy (mowing, docking or recording). A job under way keeps the lanes it planned on the old map, also through a new obstacle. Better save once it is done.')
+        ? tr('The mower is busy (mowing, docking or recording). A mow in progress keeps the lanes it planned on the old map, even through a new obstacle. Better save once it is done.')
         : ask === 'ends'
-          ? tr('The interrupted job was planned on the old map, saving ends it. The next start plans on the new one.')
+          ? tr('The interrupted mow was planned on the old map, saving ends it. The next start plans on the new one.')
           : null;
   // the same on the bar and on the map
   const saveLabel = saving ? tr('saving…') : (external && dirty) || warnings || (saveWarning && !!saveAsk) ? tr('Save anyway') : tr('Save map');
@@ -1207,7 +1206,7 @@ function MapEditor() {
           <div className={styles.panel}>
             {jobStays && (
               <p className={styles.warning}>
-                {tr('The map is on the mower, but the interrupted job still follows the old map. Drop it on the dashboard before the next start.')}
+                {tr('The map is on the mower, but the interrupted mow still follows the old map. Discard it on the dashboard before the next start.')}
               </p>
             )}
             {preview ? (
@@ -1233,7 +1232,7 @@ function MapEditor() {
                   <p>{tr('Pictures are only drawn in the garden style.')}</p>
                   <div className={styles.inlineRow}>
                     <button className={styles.pillButton} onClick={decorInGarden}>
-                      {tr('Switch on the garden style')}
+                      {tr('Turn on the garden style')}
                     </button>
                     <button className={styles.pillButton} onClick={() => setDecorAsk(null)}>
                       {tr('Cancel')}
@@ -1303,14 +1302,14 @@ function MapEditor() {
                     {/* the save backs up the mower's map first when backups work */}
                     {backups ? tr('That change is then only in the backups.') : tr('That change would be lost.')}
                   </p>
-                  <a onClick={mergeExternal}>{tr('put both together (what only one side changed is kept)')}</a>
+                  <a onClick={mergeExternal}>{tr('merge both (what only one side changed is kept)')}</a>
                   <a
                     onClick={() => {
                       dropEdits();
                       setSelectedAreaId(null);
                     }}
                   >
-                    {tr('drop my changes and load it')}
+                    {tr('discard my changes and load it')}
                   </a>
                 </div>
               )}
@@ -1453,18 +1452,18 @@ function MapEditor() {
 
               {/* without the planner: OpenMower's own settings of the area, its angle and its plan */}
               {mowProps && plannerBusy && (
-                <Fold id="area" title={tr('Mowing settings')} hint={tr('Direction, plan and more for this area')}>
+                <Fold id="area" title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
                   <p className={styles.dim}>{tr('Shows up once the planner answers.')}</p>
                 </Fold>
               )}
               {mowProps && !plannerSettings && !plannerBusy && (
-                <Fold id="mow" title={tr('Mowing settings')} hint={tr('Direction, plan and more for this area')}>
+                <Fold id="mow" title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
                   <MowSettings {...mowProps} />
                 </Fold>
               )}
               {/* with the planner everything of the area in one place, in the sections of the planner menu */}
               {mowProps && selectedArea && plannerSettings && (
-                <Fold id="area" title={tr('Mowing settings')} hint={tr('Direction, plan and more for this area')}>
+                <Fold id="area" title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
                   <PlannerSimple
                     toolWidth={toolWidth}
                     omIncrement={angleIncrement}

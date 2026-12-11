@@ -7,6 +7,7 @@ import {loadPlatforms, platformImage, platformWords, rereadOnVersion, setPlatfor
 import {useEffect, useState} from 'react';
 import {PlatformPicture} from './PlatformPicture';
 import {RestartWait} from './RestartWait';
+import {TakenBack} from './SetupReset';
 import {Sheet} from './Sheet';
 import {StepSymbol} from './StepSymbol';
 import sheet from './Sheet.module.css';
@@ -66,7 +67,7 @@ export function StepPlatform({setup, lang}: {setup: Setup; lang: string}) {
       {list.fixed && (
         <p className={`${step.note} ${styles.fixed}`}>
           <LockIcon size={16} open={false} />
-          {tr('The installation sets which mower this is. For another one install MowBite OS again.')}
+          {tr('The installation sets which mower this is. For another mower, install MowBite OS again.')}
         </p>
       )}
       <fieldset className={styles.platforms} disabled={busy || list.fixed} data-platforms={list.current || 'none'}>
@@ -77,7 +78,7 @@ export function StepPlatform({setup, lang}: {setup: Setup; lang: string}) {
               <PlatformPicture name={p.name} image={platformImage(p)} className={styles.pic} />
               <span className={styles.words}>
                 <b>{w.name}</b>
-                {p.name === list.current && <i>{tr('This mower now')}</i>}
+                {p.name === list.current && <i>{tr('Currently set')}</i>}
                 {w.text && <span>{w.text}</span>}
                 {w.board && (
                   <span className={styles.board}>
@@ -109,10 +110,8 @@ export function StepPlatform({setup, lang}: {setup: Setup; lang: string}) {
       )}
       {asking && chosen && (
         <Sheet title={tr('Choose another mower?')} onClose={() => setAsking(false)}>
-          <p className={sheet.warn}>
-            {tr('Everything checked in the setup so far is taken back. The mower drives only while you watch until its safety is measured again.')}
-          </p>
-          <p className={sheet.limit}>{tr('MowBite OS starts again as {mower}.', {mower: platformWords(chosen, lang).name})}</p>
+          <TakenBack setup={setup} />
+          <p className={sheet.limit}>{tr('MowBite OS restarts as {mower}.', {mower: platformWords(chosen, lang).name})}</p>
           <div className={sheet.buttons}>
             <button type="button" className={sheet.button} onClick={() => setAsking(false)}>
               {tr('Cancel')}

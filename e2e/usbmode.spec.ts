@@ -24,7 +24,7 @@ test.describe("a Tron's USB mode", () => {
     await mower(page, 'airseekers_tron');
     await entry(page).click();
     const box = page.locator('[data-usb-mode]');
-    await expect(box).toContainText('Afterwards the Tron can only be reached over USB from a PC. Without a PC: take the battery off and put it back on.');
+    await expect(box).toContainText('Afterwards the Tron can only be reached over USB from a PC. Without a PC: unplug the battery and plug it back in.');
     await expect(now(page)).toBeDisabled();
     await page.screenshot({path: test.info().outputPath('usb-mode-ask.png')});
     // with the emergency stop the host turns it down
@@ -41,7 +41,7 @@ test.describe("a Tron's USB mode", () => {
     await page.screenshot({path: test.info().outputPath('usb-mode-gone.png')});
     // on the dashboard too, until it's closed
     await tab(page, '/').click();
-    await expect(page.locator('[data-usb-mode="gone"]')).toContainText('Without a PC: take the battery off and put it back on.');
+    await expect(page.locator('[data-usb-mode="gone"]')).toContainText('Without a PC: unplug the battery and plug it back in.');
     await page.locator('[data-usb-mode="gone"]').getByRole('button', {name: 'Close'}).click();
     await expect(page.locator('[data-usb-mode]')).toHaveCount(0);
   });

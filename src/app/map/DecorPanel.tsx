@@ -147,7 +147,7 @@ export default function DecorPanel({
         <div ref={busyRef} className={styles.warning}>
           <p>
             {offline
-              ? tr("No connection to the mower right now, so it isn't known whether it's out. Better save once it can be reached again.")
+              ? tr("No connection to the mower right now, so it's unclear whether it's out. Better save once it can be reached again.")
               : tr('The mower is busy (mowing, docking or recording). Better save once it is done.')}
           </p>
           <div className={styles.inlineRow}>
@@ -233,7 +233,7 @@ function PinCard({
           {tr('Swap')}
         </button>
       </div>
-      <span className={styles.dim}>{tr("Only a picture, the mower doesn't drive round it.")}</span>
+      <span className={styles.dim}>{tr("Only a picture, the mower doesn't avoid it.")}</span>
       <PictureRows id={pin.id} look={look} autoSize={pinSize(look)} autoDeg={faced} grounded={false} sized />
       <div className={styles.pinTools}>
         <button className={[styles.pillButton, copying ? styles.decorTileOn : ''].join(' ')} aria-pressed={copying} onClick={onCopy}>

@@ -53,7 +53,7 @@ export function SplitPanel({
           <p className={styles.dim}>
             {cutShape
               ? tr("The shape has to lie fully inside the area and mustn't cross itself.")
-              : tr("The line doesn't cut through the area yet or crosses itself.")}
+              : tr("The line doesn't cut all the way through the area yet or crosses itself.")}
           </p>
         )
       )}
@@ -92,7 +92,7 @@ export function MergePanel({
   return (
     <div className={styles.splitBox}>
       <p className={styles.dim}>
-        {tr("Tap the area to merge into {name}. The result keeps its name, type and settings.", {name: area.properties.name || tr('this one')})}
+        {tr("Tap the area to merge into {name}. The result keeps the name, type and settings of {name}.", {name: area.properties.name || tr('this one')})}
       </p>
       {other && merged && (
         <p>
@@ -141,7 +141,7 @@ export function SubtractPanel({
   const inside = other?.properties.type === 'obstacle' && !!result?.cut;
   return (
     <div className={styles.splitBox}>
-      <p className={styles.dim}>{tr('Tap the area to take out of {name}. That one stays as it is.', {name})}</p>
+      <p className={styles.dim}>{tr('Tap the area to cut out of {name}. That area stays as it is.', {name})}</p>
       {other && result && result.pieces.length > 0 && !inside && (
         <p>
           {area.properties.name || tr('unnamed')} − {otherName} ={' '}
@@ -163,13 +163,13 @@ export function SubtractPanel({
       )}
       {other && !result && <p className={styles.error}>{tr("These two don't overlap, there's nothing to take out.")}</p>}
       {other && result?.failed && (
-        <p className={styles.error}>{tr("These two outlines can't be worked out together, often because they share an edge exactly. Move a point of one of them a little and try again.")}</p>
+        <p className={styles.error}>{tr("These two outlines can't be combined, often because they share an edge exactly. Move a point of one of them a little and try again.")}</p>
       )}
       {other && result && !result.failed && !result.pieces.length && <p className={styles.error}>{tr('Nothing would be left of {name}.', {name})}</p>}
       {inside && <p className={styles.error}>{tr("{name} is an obstacle inside it, the mower doesn't mow there anyway.", {name: otherName})}</p>}
       <div className={styles.inlineRow}>
         <button className={styles.pillButton} onClick={onApply} disabled={!result?.pieces.length || inside}>
-          {tr('Take out')}
+          {tr('Subtract')}
         </button>
         <button className={styles.pillButton} onClick={onCancel}>
           {tr('Cancel')}
@@ -232,7 +232,7 @@ export function SnapPanel({
   return (
     <div className={styles.splitBox}>
       <p className={styles.dim}>
-        {tr('Tap the area to lay {name} against. Its corners close to the edge move onto it, between them it takes over that edge. A mowing area stays as it is, unless both are.', {name: nameOf(area)})}
+        {tr('Tap the area to lay {name} against. Corners close to its edge move onto it, and in between its edge is taken over. A mowing area stays as it is, unless both are mowing areas.', {name: nameOf(area)})}
       </p>
       <div className={styles.inlineRow}>
         <input type="range" min={5} max={150} step={5} value={cm} onChange={(e) => onCm(Number(e.target.value))} aria-label={tr('Reach')} />
@@ -254,7 +254,7 @@ export function SnapPanel({
       {laid && !laid.valid && <p className={styles.error}>{tr('Its outline would cross itself. Make the reach smaller.')}</p>}
       <div className={styles.inlineRow}>
         <button className={styles.pillButton} onClick={onApply} disabled={!laid?.valid}>
-          {tr('Lay against')}
+          {tr('Align')}
         </button>
         <button className={styles.pillButton} onClick={onCancel}>
           {tr('Cancel')}
@@ -335,7 +335,7 @@ export function RestorePanel({
       <p className={styles.dim}>
         {backedUp
           ? tr('Restoring replaces the map on the mower with this one. The current map is backed up first, so this can be undone.')
-          : tr("Restoring replaces the map on the mower with this one. Backups don't work here, download the current map first if you might want it back.")}
+          : tr("Restoring replaces the map on the mower with this one. Backups aren't available here. Download the current map first if you might want it back.")}
       </p>
       {datumNote && <p className={styles.error}>{datumNote}</p>}
       {!live ? (
@@ -345,7 +345,7 @@ export function RestorePanel({
       )}
       {confirm && unsaved && <p className={styles.error}>{tr("Your unsaved changes are lost, they aren't in any backup.")}</p>}
       {confirm && ends && (
-        <p className={styles.error}>{tr('The interrupted job was planned on the old map, restoring ends it. The next start plans on the new one.')}</p>
+        <p className={styles.error}>{tr('The interrupted mow was planned on the old map, restoring ends it. The next start plans on the new one.')}</p>
       )}
       <div className={styles.inlineRow}>
         <button
@@ -354,7 +354,7 @@ export function RestorePanel({
           onClick={onRestore}
           onBlur={onDisarm}
         >
-          {restoring ? tr('restoring…') : confirm ? tr('Really restore?') : tr('Restore')}
+          {restoring ? tr('Restoring…') : confirm ? tr('Really restore?') : tr('Restore')}
         </button>
         <button className={styles.pillButton} onClick={onClose}>
           {tr('Close')}

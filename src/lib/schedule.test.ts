@@ -420,8 +420,8 @@ describe('the leftovers in the log', () => {
   it('says why they weren\'t mowed, with the value behind the reason', () => {
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'battery', more: '62'})).toBe('Leftovers not mowed, battery only at 62 % after six hours');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'cold', more: '3.5'})).toBe('Leftovers not mowed, too cold (3.5 °C)');
-    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'end'})).toBe("Leftovers not mowed, the run's end time had come");
-    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'off'})).toBe('Leftovers not mowed, switched off meanwhile');
+    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'end'})).toBe("Leftovers not mowed, the end time had been reached");
+    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'off'})).toBe('Leftovers not mowed, turned off in the meantime');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'MOWING'})).toBe("Leftovers not mowed, the mower wasn't ready");
     expect(scheduleLogLine({t: 0, what: 'leftovers_waiting_battery', detail: '40'})).toBe('Leftovers: waiting for the battery (40 %)');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'hold'})).toBe('Leftovers not mowed, an update was running');
@@ -443,7 +443,7 @@ describe('a failed undocking in the log', () => {
       "Undocking failed (couldn't follow the path), starts again in 3 minutes",
     );
     expect(scheduleLogLine({t: 0, what: 'undock_failed', detail: 'unknown', more: '3'})).toBe('Undocking failed, starts again in 3 minutes');
-    expect(scheduleLogLine({t: 0, what: 'start_retry', detail: '2', more: '3'})).toBe('Started again (start 2 of 3)');
+    expect(scheduleLogLine({t: 0, what: 'start_retry', detail: '2', more: '3'})).toBe('Started again (attempt 2 of 3)');
     expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'undock', more: 'no_gps', at: '17:40'})).toBe(
       'Not started, undocking failed again (no GPS fix)',
     );
@@ -479,7 +479,7 @@ describe('starts by hand', () => {
   it('in the log, with the time it goes home at', () => {
     expect(scheduleLogLine({t: 0, what: 'started_by_hand', detail: '19:00'})).toBe('Started by hand, goes home at 19:00');
     expect(scheduleLogLine({t: 0, what: 'started_by_hand'})).toBe('Started by hand');
-    expect(scheduleLogLine({t: 0, what: 'stopped_hand'})).toBe('Sent home, the time for starts by hand reached');
+    expect(scheduleLogLine({t: 0, what: 'stopped_hand'})).toBe('Sent home, end time for starts by hand reached');
     expect(logTone({what: 'started_by_hand'})).toBeNull();
   });
   it('a failed start of the schedule seen to by one', () => {
@@ -654,7 +654,7 @@ describe("MowBite OS's own schedule", () => {
     try {
       const e = await saveSchedule(schedule([plan([1], '09:00')])).catch((x) => x);
       expect(e).toBeInstanceOf(ScheduleRefused);
-      expect(refusedText(e)).toBe("The mower didn't take the schedule, it can't read a pause in it. Nothing was changed, this is how the mower has it.");
+      expect(refusedText(e)).toBe("The mower didn't accept the schedule, it can't read a pause in it. Nothing was changed, this is the schedule on the mower.");
       expect(refusedText(new ScheduleRefused('no tz'))).toMatch(/time zone was missing/);
     } finally {
       vi.unstubAllGlobals();
@@ -682,9 +682,9 @@ describe("MowBite OS's own schedule", () => {
   });
 
   it('says whether the next start would go', () => {
-    expect(readyText({ok: true, reason: null})).toBe('Ready to start as things are now');
-    expect(readyText({ok: false, reason: 'skip_not_docked'})).toBe('Not ready as things are now: not in the dock');
-    expect(readyText({ok: false, reason: 'skip_something_new'})).toBe('Not ready as things are now: skip something new');
+    expect(readyText({ok: true, reason: null})).toBe('Ready to start right now');
+    expect(readyText({ok: false, reason: 'skip_not_docked'})).toBe('Not ready to start right now: not in the dock');
+    expect(readyText({ok: false, reason: 'skip_something_new'})).toBe('Not ready to start right now: skip something new');
   });
 });
 
