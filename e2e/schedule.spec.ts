@@ -13,14 +13,14 @@ async function ask(page: Page) {
   const cancel = page.getByRole('button', {name: 'Cancel'});
   await expect(start).toHaveValue('10:00');
   await start.fill('01:00');
-  await start.blur();
+  await start.press('Enter');
   await expect(cancel).toBeVisible();
   await plans(page).getByRole('button', {name: 'Tue'}).click();
   await expect(cancel).toBeVisible();
   await expect(start).toHaveValue('01:00');
   const until = plans(page).getByLabel('until', {exact: true});
   await until.fill('05:00');
-  await until.blur();
+  await until.press('Enter');
   await expect(cancel).toBeVisible();
   await expect(start).toHaveValue('01:00');
   return start;
@@ -70,7 +70,7 @@ test('a time for starts by hand: off at first, switched on with 19:00 and change
   await expect(time).toBeEnabled();
   await expect(time).toHaveValue('19:00');
   await time.fill('18:30');
-  await time.blur();
+  await time.press('Enter');
   await expect(time).toHaveValue('18:30');
   await expect(card.getByText(/it goes home at that time/)).toBeVisible();
   // switched off, the schedule leaves it in place
