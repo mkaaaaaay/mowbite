@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/mkaaaaaay/mowbite/releases"><img src="https://img.shields.io/github/v/release/mkaaaaaay/mowbite?include_prereleases&label=release&color=d4ac4a" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/OpenMower-v1%20%7C%20v2-5b9df0" alt="OpenMower v1 and v2">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-4cbf72" alt="License: PolyForm Noncommercial 1.0.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-4cbf72" alt="License: AGPL-3.0-only"></a>
   <a href="https://discord.gg/VpPFRx9Ce4"><img src="https://img.shields.io/badge/Discord-MowBite-5865f2?logo=discord&logoColor=white" alt="MowBite Discord"></a>
 </p>
 
@@ -200,15 +200,19 @@ The Android app is the same build packed with [Capacitor](https://capacitorjs.co
 
 ## License
 
-Copyright (C) 2026 mkay
+Copyright 2026 mkay
 
-[PolyForm Noncommercial 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0), see [LICENSE](LICENSE).
-You may use, change and pass on MowBite for any noncommercial purpose. Commercial use needs a separate license from
-the licensor. MowBite comes without any warranty.
+[GNU Affero General Public License v3.0](https://www.gnu.org/licenses/agpl-3.0.html) (AGPL-3.0-only), see
+[LICENSE](LICENSE). You may use, change and pass on MowBite, also commercially, as long as what you pass on or offer
+over a network stays under the same license with its source. For terms other than the AGPL a separate license is
+available from the licensor, for contact see the profile of [mkaaaaaay](https://github.com/mkaaaaaay). With a
+contribution you give the licensor the right to use it under any terms as well, commercial ones too, and you confirm
+that you may do so. MowBite comes without any warranty.
 
 - The license doesn't cover the name MowBite or its logo. A changed version needs a name and logo of its own and
   mustn't pass itself off as MowBite or as made by its author.
-- Versions up to 1.5.0-preview.5 were released under GPL-3.0 and stay under it.
+- Earlier versions keep the license they were released under: GPL-3.0 up to 1.5.0-preview.5, PolyForm
+  Noncommercial 1.0.0 after that up to 1.5.0-beta.5 and 1.5.0-preview.29.
 - The container image also holds BusyBox and the Mosquitto clients as separate programs under their own licenses
   (GPL-2.0, EPL-2.0/EDL-1.0).
 
