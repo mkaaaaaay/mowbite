@@ -56,24 +56,29 @@ function Turn({x, y, left, arrow}: {x: number; y: number; left: boolean; arrow: 
 const OS_CARDS: [string, string, string?][] = [
   [
     'Where',
-    'On a level piece of lawn inside a mowing area, away from the docking station and with an RTK fix. The calibration page shows the strip the mower needs and what still stands in its way.',
+    'On a level piece of lawn inside a mowing area, away from the dock and with an RTK fix. The calibration page shows the strip the mower needs and what still stands in its way.',
   ],
   [
     'The drive',
-    'The mower lines up with its lane, stands still, then drives the lane to and fro and turns on the spot at each end, for a few rounds. Forward only and slowly, the blade stays off. It ends where it began.',
+    'The mower lines up with its lane, stands still, then drives the lane back and forth and turns on the spot at each end, for a few rounds. Forward only and slowly, the blade stays off. It ends where it began.',
   ],
   [
     'You stay with it',
-    "Keep the strip clear and stay next to the mower, a hand at its STOP button: the mower only knows what is on the map. Stop in the app only works while it is connected, and closing the app doesn't stop the mower.",
+    "Keep the strip clear and stay next to the mower, a hand on its STOP button: the mower only knows what is on the map. Stop in the app only works while it is connected, and closing the app doesn't stop the mower.",
   ],
   [
     'The result',
-    'Each value next to the one set now, with how far it changes and how sure it is. Only values the mower trusts and accepts can be ticked, big changes you tick yourself. What you apply the mower saves as its sizes, the values before stay to set back until the next drive.',
-    'If the sizes were changed after a drive, its values no longer fit: drive again. In the setup its step is ticked once you apply values or keep the sizes on purpose, a new drive opens it again.',
+    'Each value next to the one set now, with how far it changes and how sure it is. Only values the mower trusts and accepts can be checked, big changes you check yourself. The mower saves what you apply as its dimensions. You can revert to the earlier values until the next drive.',
+    'If the dimensions were changed after a drive, its values no longer fit: drive again. In the setup its step gets a check mark once you apply values or keep the dimensions on purpose, a new drive opens it again.',
   ],
   [
-    'Afterwards: the docking station',
-    'If the antenna sits differently than assumed, the docking station lies off on the map. MowBite tells you after applying: record the station again then, the record page guides you.',
+    'Values that stay fixed',
+    'Some dimensions are known exactly from how the mower is built, on the Tron the antenna sits in the middle. You can turn such a value off on the calibration page: the drive then leaves it as it is and the result shows it as fixed.',
+    'If the drive measures a fixed value clearly differently, the result says so at the value: check whether the fixed value is right.',
+  ],
+  [
+    'Afterwards: the dock',
+    'If the antenna sits differently than assumed, the dock is off on the map. MowBite tells you after applying: then record the dock again, the record page guides you.',
   ],
 ];
 
@@ -86,7 +91,7 @@ function OsGuide() {
           ← {tr('Calibration')}
         </Link>
         <h1>{tr('Calibrating')}</h1>
-        <p className={styles.lead}>{tr('The mower measures its sizes itself on a drive.')}</p>
+        <p className={styles.lead}>{tr('The mower measures its dimensions itself on a drive.')}</p>
         {OS_CARDS.map(([title, text, more], i) => (
           <section key={title} className={styles.card}>
             <h2>
@@ -130,15 +135,15 @@ export default function CalibrationGuidePage() {
         </Link>
         <h1>{tr('Calibrating')}</h1>
         <p className={styles.lead}>
-          {tr("Driving it yourself takes about 5 minutes: at the start stand still for 10 s, then one and a half rounds on the spot and at least 5 m straight back, at least three times each way, four are better. It goes to and fro on a lane of about 7 × 3 m. The page shows you what's still missing.")}
+          {tr("Driving it yourself takes about 5 minutes: at the start stand still for 10 s, then one and a half turns on the spot and at least 5 m straight back, at least three times each way, four are better. The mower goes back and forth on a lane of about 7 × 3 m. The page shows you what's still missing.")}
         </p>
 
         <section className={styles.card}>
           <h2>
             <span className={styles.num}>!</span>
-            {tr('Before: calibrate first, then the docking station')}
+            {tr('Before: calibrate first, then the dock')}
           </h2>
-          <Art w={340} h={150} label={tr('Calibrate first, then record the docking station again')}>
+          <Art w={340} h={150} label={tr('Calibrate first, then record the dock again')}>
             {(arrow) => (
               <>
                 <Mower x={80} y={74} />
@@ -150,16 +155,16 @@ export default function CalibrationGuidePage() {
                 <rect x={266} y={56} width={10} height={36} rx={3} className={styles.accentFill} />
                 <Mower x={246} y={74} s={0.8} />
                 <text className={styles.label} x={252} y={128} textAnchor="middle">
-                  {tr('2 · Record the station')}
+                  {tr('2 · Record the dock')}
                 </text>
               </>
             )}
           </Art>
           <p>
-            {tr("If the antenna's position changes by more than 2 cm, the station lies off on the map. MowBite tells you after applying, and the record page guides you through recording it again: it stands in the station, you back it out straight 1 to 1½ m, it stands there too and it's saved.")}
+            {tr("If the antenna's position changes by more than 2 cm, the dock is off on the map. MowBite tells you after applying, and the record page guides you through recording it again: the mower stands in the dock, you back it out straight 1 to 1½ m, it stands still there briefly, then it's saved.")}
           </p>
           <p className={styles.dim}>
-            {tr('Driving it yourself switches the mower into recording mode, nothing is recorded as an area. Drive it back onto the docking station afterwards.')}
+            {tr('To drive it yourself, the page switches the mower into recording mode, but no area is recorded. Drive it back into the dock afterwards.')}
           </p>
         </section>
 
@@ -178,7 +183,7 @@ export default function CalibrationGuidePage() {
                   10 s
                 </text>
                 <text className={styles.small} x={200} y={92}>
-                  {tr('Let go of the stick, touch nothing')}
+                  {tr('Let go of the joystick, touch nothing')}
                 </text>
               </>
             )}
@@ -189,9 +194,9 @@ export default function CalibrationGuidePage() {
         <section className={styles.card}>
           <h2>
             <span className={styles.num}>2</span>
-            {tr('Straight runs')}
+            {tr('Straight stretches')}
           </h2>
-          <Art w={340} h={206} label={tr('A straight run of at least 5 meters: start gently, drive steadily, stop gently')}>
+          <Art w={340} h={206} label={tr('A straight stretch of at least 5 meters: start gently, drive steadily, stop gently')}>
             {(arrow) => (
               <>
                 <Mower x={40} y={56} s={0.8} dim />
@@ -202,7 +207,7 @@ export default function CalibrationGuidePage() {
                   {tr('at least 5 m, better 8 to 10 m')}
                 </text>
                 <text className={styles.small} x={165} y={146} textAnchor="middle">
-                  {tr('steady, stick half to full')}
+                  {tr('steady, joystick half to full')}
                 </text>
                 <path className={styles.guide} d="M40 182 H290" />
                 <path className={styles.path} d="M40 182 C62 182 66 156 90 156 H240 C264 156 268 182 290 182" />
@@ -217,7 +222,7 @@ export default function CalibrationGuidePage() {
           </Art>
           <div className={styles.two}>
             <div>
-              <Art w={160} h={100} label={tr('A gentle curve from 3 m radius counts as straight')}>
+              <Art w={160} h={100} label={tr('A gentle curve with a radius of 3 m or more counts as straight')}>
                 {(arrow) => (
                   <>
                     <path className={styles.good} d="M18 74 Q80 30 142 60" markerEnd={arrow('good')} />
@@ -227,7 +232,7 @@ export default function CalibrationGuidePage() {
                   </>
                 )}
               </Art>
-              <div className={styles.cap}>{tr('A gentle curve from 3 m radius counts as straight')}</div>
+              <div className={styles.cap}>{tr('A gentle curve with a radius of 3 m or more counts as straight')}</div>
             </div>
             <div>
               <Art w={160} h={100} label={tr("Don't steer back and forth")}>
@@ -246,15 +251,15 @@ export default function CalibrationGuidePage() {
           <ul className={styles.steps}>
             <li>
               <span className={styles.ok}>✓</span>
-              <span>{tr('At least 4 runs, 20 m together. There and back works too.')}</span>
+              <span>{tr('At least 4 stretches, 20 m together. There and back works too.')}</span>
             </li>
             <li>
               <span className={styles.ok}>✓</span>
-              <span>{tr('Only push the stick forward and hold it steady, not at a crawl. Drifting a little is fine.')}</span>
+              <span>{tr('Only push the joystick forward and hold it steady, not at a crawl. Drifting a little is fine.')}</span>
             </li>
             <li>
               <span className={styles.ok}>✓</span>
-              <span>{tr("Gone crooked? Stop, line up, new run. The crooked one doesn't count then.")}</span>
+              <span>{tr("Gone crooked? Stop, line up, drive a new stretch. The crooked one doesn't count then.")}</span>
             </li>
             <li>
               <span className={styles.no}>✗</span>
@@ -268,7 +273,7 @@ export default function CalibrationGuidePage() {
             <span className={styles.num}>3</span>
             {tr('Turning on the spot')}
           </h2>
-          <Art w={340} h={170} label={tr('One and a half rounds on the spot, then 5 meters back along the lane, three or better four times to each side')}>
+          <Art w={340} h={170} label={tr('One and a half turns on the spot, then 5 meters back along the lane, three or better four times to each side')}>
             {(arrow) => (
               <>
                 <path className={styles.guide} d="M40 112 H300" />
@@ -280,24 +285,24 @@ export default function CalibrationGuidePage() {
                 </text>
                 <Turn x={276} y={72} left arrow={arrow()} />
                 <text className={styles.label} x={170} y={146} textAnchor="middle">
-                  {tr('1½ rounds, 5 m, 1½ rounds, 5 m back')}
+                  {tr('1½ turns, 5 m, 1½ turns, 5 m back')}
                 </text>
               </>
             )}
           </Art>
           <p>
             {tr(
-              'Stick to the side only, without forward or back, and hold it steady at speed 0.25. One and a half rounds until it looks back, then at least 5 m straight back: so it goes to and fro on one lane. A turn only counts once a run follows it, and the turn including its stops must take less than a minute. Rounds in a row count as one turn, what counts are separate turns between straight pieces: at least three to the left and three to the right, four each are better for the wheel distance.',
+              'Push the joystick to the side only, not forward or back, and hold it steady at speed 0.25. One and a half turns on the spot until the mower looks back, then at least 5 m straight back: so it goes back and forth on one lane. A turn only counts once a stretch follows it, and the turn including its stops must take less than a minute. Full turns in a row count as one turn, what counts are separate turns between straight pieces: at least three to the left and three to the right, four each are better for the wheel distance.',
             )}
           </p>
-          <p className={styles.dim}>{tr('Turns on the spot measure the antenna, all turns between runs the wheel distance.')}</p>
+          <p className={styles.dim}>{tr('Turns on the spot measure the antenna, all turns between stretches the wheel distance.')}</p>
         </section>
 
         <section className={styles.card}>
-          <h2>{tr('On the next mowing run')}</h2>
+          <h2>{tr('On the next mow')}</h2>
           <p>
             {tr(
-              "It measures along: at least 50 m in 8 lanes and 20 turns each way. The antenna only when it also turns on the spot. You don't need to do anything.",
+              "The mower measures while it mows: at least 50 m in 8 lanes and 20 turns each way. It measures the antenna only when it also turns on the spot. You don't need to do anything.",
             )}
           </p>
           <p className={styles.dim}>{tr('The recording ends after the mow, after 2 hours at the latest: start the mow right after.')}</p>
@@ -307,12 +312,12 @@ export default function CalibrationGuidePage() {
           <h2>{tr('The result')}</h2>
           <p>
             {tr(
-              "Each value next to the one set now, with how far it changes and how sure it is (good, fair, poor). Poor ones can't be applied, a change smaller than the measuring accuracy isn't ticked. Big changes are marked: check them first.",
+              "Each value next to the one set now, with how far it changes and how sure it is (good, fair, poor). Poor ones can't be applied, a change smaller than the measuring accuracy isn't checked. Big changes are marked: check them first.",
             )}
           </p>
           <p>
             {tr(
-              'The MowBite Updater writes what you apply into mower_params.yaml and restarts OpenMower once the mower stands in the dock. Set back brings the values before back the same way.',
+              'The MowBite Updater writes what you apply into mower_params.yaml and restarts OpenMower once the mower stands in the dock. Revert brings the earlier values back the same way.',
             )}
           </p>
           <p className={styles.dim}>

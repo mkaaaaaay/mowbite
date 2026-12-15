@@ -54,7 +54,7 @@ export function MowerMarker({
   blades: boolean;
   // halloween night: a little ghost follows a moment behind while it drives
   ghost?: boolean;
-  costume?: {hat?: boolean; towel?: boolean; umbrella?: boolean};
+  costume?: {hat?: boolean; umbrella?: boolean};
   // only its outline where the crowns and parasols over it (circles in svg units) hide it, while it's near one: drawn in
   // the layer over them, the one under them is drawn again every frame without them. coverId starts the ids for that
   under?: boolean;
@@ -284,11 +284,11 @@ export function MowerMarker({
             </>
           )}
         </g>
-        {showIcon && (costume?.hat || costume?.towel || costume?.umbrella) && (
+        {showIcon && (costume?.hat || costume?.umbrella) && (
           // upright over any icon, also one seen from above, at the size it's drawn
           <g ref={(el) => void (uprightRefs.current[1] = el)}>
             <g transform={`scale(${fitted ? fitX : size})`} className={styles.costume}>
-              <MapCostume hat={costume.hat} towel={costume.towel} umbrella={costume.umbrella} high={!!icon.side} />
+              <MapCostume hat={costume.hat} umbrella={costume.umbrella} high={!!icon.side} />
             </g>
           </g>
         )}

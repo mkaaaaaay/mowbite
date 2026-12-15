@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import type {DockingStation, MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import {knownDatum} from '@/hooks/useMowerParams';
-import {AREA_PROPERTY_TYPES, hasPropertyType} from './geojson';
+import {AREA_PROPERTY_TYPES, normRad, validProperty} from './geojson';
 import {forget, fresh} from './fresh';
 import {fmt, tr} from './i18n';
 import type {Datum} from './imagery';
@@ -85,26 +85,50 @@ const datumDistance = (a: Datum, b: Datum) =>
 const SAME_DATUM_M = 0.01;
 
 // what to warn of before a backup or a file goes onto the mower: made with another datum than the mower's, or without
-// one. null when it fits or the mower's datum isn't known
+// one, or the mower's datum isn't known to compare with. null when it fits
 export function datumWarning(recorded: Datum | undefined, current: Datum | undefined): string | null {
-  if (!current) return null;
+  if (!current)
+    return tr(
+      "The mower's reference point (datum) isn't known yet, so the map couldn't be matched. If it has moved since the backup, all areas and the dock are off by exactly that distance. Check in the preview that everything is in the right place.",
+    );
   if (!recorded)
     return tr(
-      "This map has no reference point (datum) with it, an older backup or file. If the mower's reference point changed since, all areas and the docking station lie off by that much. Check in the preview that they lie where they belong.",
+      "This map is an older backup or file without a reference point (datum). If the mower's reference point has changed since, all areas and the dock are off by that much. Check in the preview that they're where they belong.",
     );
   const m = datumDistance(recorded, current);
   if (m <= SAME_DATUM_M) return null;
   return tr(
-    "This map was made with another reference point (datum), {m} m away from the mower's. Put on the mower, all areas and the docking station lie {m} m off and it mows beside the lawn.",
+    "This map was made with a different reference point (datum), {m} m from the mower's. On the mower, all areas and the dock would be {m} m off and it would mow beside the lawn.",
     {m: fmt(m, m < 10 ? 2 : 0)},
   );
+}
+
+// a map from outside as it may go onto the mower: the properties of the wrong type or beyond their limits left out (named
+// in left, area name or id: the properties), the docks' headings into -pi..pi
+function checkedMap(m: {areas: MapArea[]; docking_stations?: DockingStation[]}) {
+  const left: string[] = [];
+  const typed = (a: MapArea): MapArea['properties'] => {
+    const p: unknown = a.properties;
+    if (!isObj(p)) return {};
+    const entries = Object.entries(p);
+    const wrong = entries.filter(([k, v]) => k in AREA_PROPERTY_TYPES && !validProperty(k, v)).map(([k]) => k);
+    const name = p.name;
+    if (wrong.length) left.push(`${typeof name === 'string' && name ? name : a.id}: ${wrong.join(', ')}`);
+    return Object.fromEntries(entries.filter(([k]) => !wrong.includes(k))) as MapArea['properties'];
+  };
+  const map = openRings({
+    ...m,
+    docking_stations: (Array.isArray(m.docking_stations) ? m.docking_stations : []).map((d) => ({...d, heading: normRad(d.heading)})),
+    areas: m.areas.map((a) => ({...a, properties: typed(a)})),
+  });
+  return {map, left};
 }
 
 export async function loadBackup(id: string): Promise<DatedMap> {
   const res = await mowerFetch(`${endpoint()}?id=${encodeURIComponent(id)}`, {cache: 'no-store'});
   if (!res.ok) throw httpError(res.status);
-  const {datum, ...map} = await res.json();
-  return {map: openRings(map), ...datumOf(datum)};
+  const {datum, ...m} = await res.json();
+  return {map: checkedMap(m).map, ...datumOf(datum)};
 }
 
 // areas: how many it has, pins not counted. with the mower's datum as it is now, the map's coordinates count from it
@@ -116,8 +140,8 @@ export async function saveBackup(map: MowerMap, name: string, auto: boolean): Pr
     const n = (await listBackups().catch(() => undefined))?.keep?.hand;
     throw new Error(
       n
-        ? tr('{n} backups made by hand are kept at most. Delete one you no longer need first.', {n})
-        : tr('The mower keeps no more backups made by hand. Delete one you no longer need first.'),
+        ? tr('At most {n} backups you made yourself are kept. Delete one you no longer need first.', {n})
+        : tr('The mower keeps no more backups you made yourself. Delete one you no longer need first.'),
     );
   }
   if (!res.ok) throw httpError(res.status);
@@ -146,8 +170,8 @@ export function useBackupFirst(fail: (text: string) => void, again: 'save' | 're
       const why = rpcErrorText(e);
       fail(
         again === 'restore'
-          ? tr("The map on the mower couldn't be backed up first ({why}). Restore again to go on without that backup.", {why})
-          : tr("The map on the mower couldn't be backed up first ({why}). Tap save again to save without that backup.", {why}),
+          ? tr("The map on the mower couldn't be backed up first ({why}). Tap Restore again to continue without that backup.", {why})
+          : tr("The map on the mower couldn't be backed up first ({why}). Tap Save again to save without that backup.", {why}),
       );
       return 'failed';
     }
@@ -185,8 +209,8 @@ export class MapFileError extends Error {
 }
 
 // a file picked by the user: at least has to look like a map, its points and docking stations numbers, each area with an
-// id of its own. what a map can do without is filled in, a known property of the wrong type left out and named in left
-// (area name or id: the properties), with the datum the file was written with
+// id of its own. what a map can do without is filled in, a known property of the wrong type or beyond its limits left out
+// and named in left (checkedMap), with the datum the file was written with
 export function parseMapFile(text: string): DatedMap & {left: string[]} {
   const {datum, ...m} = JSON.parse(text) ?? {};
   const isPoint = (p?: Point | null) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -197,23 +221,8 @@ export function parseMapFile(text: string): DatedMap & {left: string[]} {
   const odd = m.areas.find((a: MapArea) => !Array.isArray(a.outline) || !a.outline.every(isPoint));
   if (odd) throw new MapFileError("Area {id} in the file has points that aren't numbers.", odd.id);
   if (Array.isArray(m.docking_stations) && !m.docking_stations.every(isDock))
-    throw new MapFileError('A docking station in the file has no position or heading.');
+    throw new MapFileError('A dock in the file has no position or heading.');
   const twice = m.areas.find((a: MapArea, i: number) => m.areas.findIndex((b: MapArea) => b.id === a.id) !== i);
   if (twice) throw new MapFileError('Two areas in the file have the same id ({id}).', twice.id);
-  const left: string[] = [];
-  const typed = (a: {id: string; properties?: unknown}) => {
-    const p = a.properties;
-    if (!isObj(p)) return {};
-    const entries = Object.entries(p);
-    const wrong = entries.filter(([k, v]) => k in AREA_PROPERTY_TYPES && !hasPropertyType(v, AREA_PROPERTY_TYPES[k])).map(([k]) => k);
-    const name = p.name;
-    if (wrong.length) left.push(`${typeof name === 'string' && name ? name : a.id}: ${wrong.join(', ')}`);
-    return Object.fromEntries(entries.filter(([k]) => !wrong.includes(k)));
-  };
-  const map = openRings({
-    ...m,
-    docking_stations: Array.isArray(m.docking_stations) ? m.docking_stations : [],
-    areas: m.areas.map((a: {id: string; properties?: unknown}) => ({...a, properties: typed(a)})),
-  });
-  return {map, left, ...datumOf(datum)};
+  return {...checkedMap(m), ...datumOf(datum)};
 }

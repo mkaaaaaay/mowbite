@@ -7,7 +7,8 @@
 function save() {
   printf "%d %.1f %.1f %.1f %d %d %.1f %.1f %.1f %d\n", since, tb, tm, td, tn, ht, hb, hm, hd, hn > (STATE ".tmp")
   close(STATE ".tmp")
-  system("mv " STATE ".tmp " STATE)
+  # (the old totals stay when the disk was full and the new file isn't whole)
+  system("[ \"$(wc -l < " STATE ".tmp)\" = 1 ] && [ \"$(wc -w < " STATE ".tmp)\" = 10 ] && mv " STATE ".tmp " STATE " || rm -f " STATE ".tmp")
   saved = t
 }
 function flush() {

@@ -79,7 +79,7 @@ describe('decorating under the map', () => {
     expect(html).toContain('Swap');
     expect(html).toContain('Another one');
     expect(html).toContain('Remove');
-    expect(html).toContain("Only a picture, the mower doesn't drive round it.");
+    expect(html).toContain("Only a picture, the mower doesn't avoid it.");
     // its usual size, auto
     expect(html).toContain('1.5 m');
     expect(html).toContain('Rotation');
@@ -96,7 +96,7 @@ describe('decorating under the map', () => {
 
   it('asks the same without a connection, the mower may be out', () => {
     const html = panel({busy: true, offline: true});
-    expect(html).toContain("No connection to the mower right now, so it isn't known whether it's out. Better save once it can be reached again.");
+    expect(html).toContain("No connection to the mower right now, so it's unclear whether it's out. Better save once it can be reached again.");
     expect(html).toContain('Save anyway');
   });
 });

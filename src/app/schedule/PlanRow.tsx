@@ -4,10 +4,11 @@ import type {Area} from '@/app/map/editing';
 import {locale, tr} from '@/lib/i18n';
 import {duration} from '@/lib/dates';
 import {scheduledDuration, windowMinutes} from '@/lib/planDurations';
-import {reachesDark, toggleDay, type Plan} from '@/lib/schedule';
+import {reachesDark, toggleDay, withTimes, type Plan} from '@/lib/schedule';
 import type {SunTimes} from '@/lib/sun';
 import {useState} from 'react';
 import styles from './page.module.css';
+import TimeInput from './TimeInput';
 
 // monday first, labels from the browser so they come out in the app's language
 const weekday = (d: number) => new Date(2024, 0, d).toLocaleDateString(locale(), {weekday: 'short'});
@@ -53,7 +54,7 @@ export default function PlanRow({
     const times = field === 'time' ? {time: value, end} : {time, end: value || undefined};
     if (!plan.dark && reachesDark(times, sun) && !reachesDark(plan, sun)) return setPending({times, of: plan});
     setPending(null);
-    onChange({...plan, ...times});
+    onChange(withTimes(plan, times, sun));
   };
 
   const dark = reachesDark({time, end}, sun);
@@ -92,11 +93,11 @@ export default function PlanRow({
       <div className={styles.row}>
         <label className={styles.until}>
           {tr('Start')}
-          <input type="time" value={time} onChange={(e) => e.target.value && setTime('time', e.target.value)} />
+          <TimeInput value={time} onCommit={(v) => setTime('time', v)} />
         </label>
         <label className={styles.until}>
           {tr('until')}
-          <input type="time" value={end ?? ''} onChange={(e) => setTime('end', e.target.value)} />
+          <TimeInput value={end ?? ''} allowEmpty onCommit={(v) => setTime('end', v)} />
         </label>
         {!end && <span className={styles.dimLine}>{tr('no end time, it mows until done or the battery is low')}</span>}
       </div>
@@ -114,7 +115,7 @@ export default function PlanRow({
 
       {/* the areas it picks were deleted, recorded anew or aren't mowed any more: it doesn't start */}
       {mowAreas.length > 0 && plan.areas.length > 0 && !plan.areas.some((id) => mowAreas.some((a) => a.id === id)) && (
-        <p className={styles.error}>{tr('None of the areas it picks is mowed anymore, so this start is skipped. Pick areas again or All areas.')}</p>
+        <p className={styles.error}>{tr('None of the picked areas is mowed anymore, so this start is skipped. Pick areas again or All areas.')}</p>
       )}
       {mowAreas.length > 1 && (
         <div className={styles.areas}>
@@ -151,7 +152,7 @@ export default function PlanRow({
             {tr('Home at sunset')}
             <small>
               {sun ? tr('goes home when the sun sets, today at {set}', {set: sun.set}) : tr('goes home at 6 pm (no position for the sun times)')}
-              {sunsetAlways && <> {tr('Always, unless it may mow in the dark.')}</>}
+              {sunsetAlways && <>. {tr('Always, unless it may mow in the dark.')}</>}
             </small>
           </span>
         </label>
@@ -180,7 +181,7 @@ export default function PlanRow({
                 {plan.angle === undefined
                   ? tr('mows the way the mower is set')
                   : canTurn && os
-                    ? tr('the lanes of the job this start begins are turned by so much, e.g. crosswise to another start time. A job it carries on keeps the direction it began with until it is done or dropped')
+                    ? tr('the lanes of the mow this start begins are turned by so much, e.g. crosswise to another start time. A resumed mow keeps its direction until it is done or dropped')
                     : canTurn
                       ? tr('before this start the direction of every area is turned by so much, e.g. crosswise to another start time')
                       : os
@@ -216,7 +217,7 @@ export default function PlanRow({
           <p>
             🦔{' '}
             {sun
-              ? tr('The sun sets at {set} and rises at {rise} today, so this mows in the dusk or the dark.', {set: sun.set, rise: sun.rise})
+              ? tr('The sun sets at {set} and rises at {rise} today, so this time runs into dusk or darkness.', {set: sun.set, rise: sun.rise})
               : tr('Between 6 pm and 6 am it is dusk or dark.')}{' '}
             {tr("Hedgehogs and other animals are out then. They don't run from the mower, they curl up and can get badly hurt. Better mow during the day.")}
           </p>
@@ -237,7 +238,7 @@ export default function PlanRow({
         plan.dark &&
         dark && (
           <p className={styles.dimLine}>
-            🦔 {tr('Also mows in the dusk and dark.')}{' '}
+            🦔 {tr('Also mows at dusk and in the dark.')}{' '}
             <button className={styles.linkButton} onClick={() => set({dark: undefined})}>
               {tr('Only by day')}
             </button>

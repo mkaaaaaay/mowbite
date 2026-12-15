@@ -3,6 +3,8 @@ import {setLangChoice} from './i18n';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {
+  adoptSchedule,
+  cachedSchedule,
   changedElsewhere,
   daySun,
   fromOs,
@@ -22,6 +24,7 @@ import {
   readyText,
   runStopText,
   reachesDark,
+  withTimes,
   sameSchedule,
   scheduleSaver,
   toggleDay,
@@ -36,7 +39,7 @@ import {
   tzOffset,
   type Schedule,
 } from './schedule';
-import {callRpc, rpcMethods, RpcError} from './rpc';
+import {callRpc, methodsUnknown, rpcMethods, RpcError} from './rpc';
 import {sunTimes} from './sun';
 import {clock} from './dates';
 import {DOCKED_VOLTAGE} from './openmower';
@@ -44,6 +47,7 @@ import {DOCKED_VOLTAGE} from './openmower';
 vi.mock('./rpc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./rpc')>()),
   rpcMethods: vi.fn(async () => null),
+  methodsUnknown: vi.fn(() => false),
   callRpc: vi.fn(),
 }));
 
@@ -273,6 +277,22 @@ describe('isNightTime with sun times', () => {
 });
 
 // the cases of the stop times in test/run.sh: the 21st of June at 52.37 9.73, without a position, and in Reykjavik
+describe('withTimes', () => {
+  const june = {rise: '05:00', set: '21:30'};
+  const plan = {days: [1], time: '22:00', areas: [], dark: true};
+
+  it('keeps the yes to the dark while the times reach into it, takes it away once they stay in the day', () => {
+    expect(withTimes(plan, {time: '23:00', end: undefined}, june).dark).toBe(true);
+    const day = withTimes(plan, {time: '10:00', end: '12:00'}, june);
+    expect(day).toEqual({days: [1], time: '10:00', end: '12:00', areas: []});
+    expect('dark' in day).toBe(false);
+  });
+
+  it('leaves a plan without it as it is', () => {
+    expect(withTimes({...plan, dark: undefined}, {time: '23:00'}, june)).toEqual({days: [1], time: '23:00', areas: []});
+  });
+});
+
 describe('reachesDark', () => {
   const june = {rise: '04:59', set: '21:47'};
   const reaches = (time: string, end?: string, sun: {rise: string; set: string} | null = june) => reachesDark({time, end}, sun);
@@ -420,8 +440,8 @@ describe('the leftovers in the log', () => {
   it('says why they weren\'t mowed, with the value behind the reason', () => {
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'battery', more: '62'})).toBe('Leftovers not mowed, battery only at 62 % after six hours');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'cold', more: '3.5'})).toBe('Leftovers not mowed, too cold (3.5 °C)');
-    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'end'})).toBe("Leftovers not mowed, the run's end time had come");
-    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'off'})).toBe('Leftovers not mowed, switched off meanwhile');
+    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'end'})).toBe("Leftovers not mowed, the end time had been reached");
+    expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'off'})).toBe('Leftovers not mowed, turned off in the meantime');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'MOWING'})).toBe("Leftovers not mowed, the mower wasn't ready");
     expect(scheduleLogLine({t: 0, what: 'leftovers_waiting_battery', detail: '40'})).toBe('Leftovers: waiting for the battery (40 %)');
     expect(scheduleLogLine({t: 0, what: 'leftovers_skip', detail: 'hold'})).toBe('Leftovers not mowed, an update was running');
@@ -443,7 +463,7 @@ describe('a failed undocking in the log', () => {
       "Undocking failed (couldn't follow the path), starts again in 3 minutes",
     );
     expect(scheduleLogLine({t: 0, what: 'undock_failed', detail: 'unknown', more: '3'})).toBe('Undocking failed, starts again in 3 minutes');
-    expect(scheduleLogLine({t: 0, what: 'start_retry', detail: '2', more: '3'})).toBe('Started again (start 2 of 3)');
+    expect(scheduleLogLine({t: 0, what: 'start_retry', detail: '2', more: '3'})).toBe('Started again (attempt 2 of 3)');
     expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'undock', more: 'no_gps', at: '17:40'})).toBe(
       'Not started, undocking failed again (no GPS fix)',
     );
@@ -479,7 +499,7 @@ describe('starts by hand', () => {
   it('in the log, with the time it goes home at', () => {
     expect(scheduleLogLine({t: 0, what: 'started_by_hand', detail: '19:00'})).toBe('Started by hand, goes home at 19:00');
     expect(scheduleLogLine({t: 0, what: 'started_by_hand'})).toBe('Started by hand');
-    expect(scheduleLogLine({t: 0, what: 'stopped_hand'})).toBe('Sent home, the time for starts by hand reached');
+    expect(scheduleLogLine({t: 0, what: 'stopped_hand'})).toBe('Sent home, end time for starts by hand reached');
     expect(logTone({what: 'started_by_hand'})).toBeNull();
   });
   it('a failed start of the schedule seen to by one', () => {
@@ -634,6 +654,7 @@ describe("MowBite OS's own schedule", () => {
     );
     try {
       const s = await loadSchedule(true);
+      adoptSchedule(s);
       expect(s?.os?.clockReason).toBe('clock_jump');
       await saveSchedule({...s!, enabled: false});
       expect(call).toHaveBeenLastCalledWith('schedule.set', {schedule: expect.objectContaining({enabled: 0}), version: 7});
@@ -649,13 +670,112 @@ describe("MowBite OS's own schedule", () => {
     }
   });
 
+  it("doesn't fall back to the container's CGI while rpc.methods has not answered", async () => {
+    vi.mocked(methodsUnknown).mockReturnValue(true);
+    const fetchMock = vi.fn(async () => new Response('', {status: 404}));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      expect(await loadSchedule(true)).not.toBeNull();
+      expect(await loadScheduleLog()).toEqual(expect.any(Array));
+      await expect(saveSchedule(schedule([plan([1], '09:00')]))).rejects.toThrow();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(methodsUnknown).mockReturnValue(false);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names the version of the stand the page shows, not of an answer it didn't take", async () => {
+    vi.mocked(rpcMethods).mockResolvedValue(new Set(['schedule.get', 'schedule.set', 'schedule.log']));
+    const call = vi.mocked(callRpc);
+    let version = 1;
+    call.mockImplementation(async (method: string) => answer(method === 'schedule.set' ? 3 : version));
+    try {
+      const shown = await loadSchedule(true);
+      adoptSchedule(shown);
+      // another phone saved meanwhile, the page asks again but drops the answer (a change was made here)
+      version = 2;
+      await loadSchedule(true);
+      await saveSchedule({...shown!, enabled: false});
+      expect(call).toHaveBeenLastCalledWith('schedule.set', {schedule: expect.objectContaining({enabled: 0}), version: 1});
+    } finally {
+      vi.mocked(rpcMethods).mockResolvedValue(null);
+      call.mockReset();
+    }
+  });
+
   it("says which line the container didn't take and keeps what it has", async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('bad pause\n', {status: 400, headers: {'content-type': 'text/plain'}})));
     try {
       const e = await saveSchedule(schedule([plan([1], '09:00')])).catch((x) => x);
       expect(e).toBeInstanceOf(ScheduleRefused);
-      expect(refusedText(e)).toBe("The mower didn't take the schedule, it can't read a pause in it. Nothing was changed, this is how the mower has it.");
+      expect(refusedText(e)).toBe("The mower didn't accept the schedule, it can't read a pause in it. Nothing was changed, this is the schedule on the mower.");
       expect(refusedText(new ScheduleRefused('no tz'))).toMatch(/time zone was missing/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('names the version of the container\'s schedule it read, and a save on another one is turned down', async () => {
+    const posts: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          posts.push(url);
+          return new Response('changed', {status: 409});
+        }
+        return new Response('enabled 1\n', {headers: {'content-type': 'text/plain', 'x-schedule-version': '1234'}});
+      }),
+    );
+    try {
+      const s = await loadSchedule(true);
+      adoptSchedule(s);
+      const e = await saveSchedule(s!).catch((x) => x);
+      expect(posts[0]).toMatch(/\?v=1234$/);
+      expect(changedElsewhere(e)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the version with a schedule loaded before, for a page that starts from it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) =>
+        init?.method === 'POST' ? new Response('changed', {status: 409}) : new Response('enabled 1\n', {headers: {'content-type': 'text/plain', 'x-schedule-version': '3333'}}),
+      ),
+    );
+    try {
+      await loadSchedule(true);
+      adoptSchedule(cachedSchedule());
+      await saveSchedule(cachedSchedule()!).catch(() => {});
+      expect(vi.mocked(fetch)).toHaveBeenLastCalledWith(expect.stringMatching(/\?v=3333$/), expect.anything());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names the version of the container's schedule the page shows, not of an answer it dropped", async () => {
+    const posts: string[] = [];
+    let version = '1111';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          posts.push(url);
+          return new Response('changed', {status: 409});
+        }
+        return new Response('enabled 1\n', {headers: {'content-type': 'text/plain', 'x-schedule-version': version}});
+      }),
+    );
+    try {
+      const shown = await loadSchedule(true);
+      adoptSchedule(shown);
+      version = '2222';
+      await loadSchedule(true);
+      await saveSchedule(shown!).catch(() => {});
+      expect(posts[0]).toMatch(/\?v=1111$/);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -682,9 +802,9 @@ describe("MowBite OS's own schedule", () => {
   });
 
   it('says whether the next start would go', () => {
-    expect(readyText({ok: true, reason: null})).toBe('Ready to start as things are now');
-    expect(readyText({ok: false, reason: 'skip_not_docked'})).toBe('Not ready as things are now: not in the dock');
-    expect(readyText({ok: false, reason: 'skip_something_new'})).toBe('Not ready as things are now: skip something new');
+    expect(readyText({ok: true, reason: null})).toBe('Ready to start right now');
+    expect(readyText({ok: false, reason: 'skip_not_docked'})).toBe('Not ready to start right now: not in the dock');
+    expect(readyText({ok: false, reason: 'skip_something_new'})).toBe('Not ready to start right now: skip something new');
   });
 });
 

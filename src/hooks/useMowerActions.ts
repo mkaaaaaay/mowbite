@@ -4,7 +4,8 @@ import {describe, reasonSentence, reasonText} from '@/lib/events';
 import {tr} from '@/lib/i18n';
 import {getMqttClient, topicStore, withPrefix} from '@/lib/mqttClient';
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react';
-import {ACTION, COMMAND, RPC, TOPIC} from '@/lib/openmower';
+import {ACTION, COMMAND, omActionId, ownActionId, OWN_NAMES_API, RPC, TOPIC} from '@/lib/openmower';
+import {knownSystemInfo, isMowbiteOs} from '@/lib/mowerOs';
 import {runningMisfit} from '@/lib/osUpdate';
 import {callCommand, knownMethods, RpcError} from '@/lib/rpc';
 import {refusalEvent, rpcErrorText} from '@/lib/rpcText';
@@ -20,8 +21,11 @@ interface ActionInfo {
 // kept for the whole run, actions/json is retained and comes only once
 const store = topicStore<Record<string, boolean>>(TOPIC.actions, {}, (payload) => {
   const list: ActionInfo[] = JSON.parse(payload.toString());
-  return Object.fromEntries(list.map((a) => [a.action_id, !!a.enabled]));
+  return Object.fromEntries(list.map((a) => [omActionId(a.action_id), !!a.enabled]));
 });
+// for the blade's watch (hooks/useBlade), which listens for the actions on every page: kept first, a page with buttons
+// opened later has them then
+export const keepActions = () => store.start();
 
 // what the mower answered to the last command sent as a call (MowBite OS): why it turned it down, no answer in time, or
 // one that came late. event and eventId when the refusal also went out as that event, a page that shows it doesn't
@@ -41,7 +45,8 @@ function setNote(n: CommandNote | null) {
   noteListeners.forEach((l) => l());
 }
 const NOTE_MS = 15000;
-const COMMAND_MS = 10000;
+// how long a command sent as a call waits for its answer
+export const COMMAND_MS = 10000;
 
 // the refusal in the words of its event (data.event, COMMAND_REFUSED for those that only come in the answer)
 function refusalNote(e: RpcError): CommandNote {
@@ -130,13 +135,26 @@ export function sendCommand(id: string, seen?: {area?: number; path?: number}) {
     setNote(null);
     // plain text, not json. offline it's dropped, not kept for later
     if (!getMqttClient().connected) setNote({at: Date.now(), text: tr('Not sent, no connection to the mower.'), warn: true});
-    getMqttClient().publish(withPrefix(TOPIC.action), id);
+    getMqttClient().publish(withPrefix(TOPIC.action), actionName(id));
     return;
   }
   const params: Record<string, unknown> = {...cmd.params};
   if (cmd.method === 'mowing.skip_area' && typeof seen?.area === 'number') params.area = seen.area;
   if (cmd.method === 'mowing.skip_path' && typeof seen?.path === 'number') params.path = seen.path;
   sendCall(cmd.method, params);
+}
+
+// the action as the mower takes it: MowBite OS's own id from that api on
+function actionName(id: string): string {
+  const i = knownSystemInfo();
+  return isMowbiteOs(i) && (i!.api ?? 0) >= OWN_NAMES_API ? ownActionId(id) : id;
+}
+
+// what a command sent as a call failed with, in words: not sent, no answer in time, or why the mower turned it down
+export function failureNote(e: unknown): CommandNote {
+  if (e instanceof RpcError && e.code === 'timeout')
+    return {at: Date.now(), text: e.message === 'offline' ? tr('Not sent, no connection to the mower.') : tr("The mower didn't answer (yet)."), warn: true};
+  return e instanceof RpcError ? refusalNote(e) : {at: Date.now(), text: String(e), warn: true};
 }
 
 // a command that is only a call (no action behind it), answered like the others
@@ -148,16 +166,8 @@ export function sendCall(method: string, extra: Record<string, unknown> = {}) {
   const params = {client: 'app', ...extra};
   const say = (n: CommandNote) => mine === sent && setNote(n);
   const late = (a: unknown) =>
-    say(a instanceof RpcError ? refusalNote(a) : {at: Date.now(), text: tr('The mower answered late: done after all.'), warn: false});
-  callCommand(method, params, COMMAND_MS, late).catch((e) =>
-    say(
-      e instanceof RpcError && e.code === 'timeout'
-        ? {at: Date.now(), text: e.message === 'offline' ? tr('Not sent, no connection to the mower.') : tr("The mower didn't answer (yet)."), warn: true}
-        : e instanceof RpcError
-          ? refusalNote(e)
-          : {at: Date.now(), text: String(e), warn: true},
-    ),
-  );
+    say(a instanceof RpcError ? refusalNote(a) : {at: Date.now(), text: tr('The mower answered late, the command was carried out after all.'), warn: false});
+  callCommand(method, params, COMMAND_MS, late).catch((e) => say(failureNote(e)));
 }
 
 // the last note while it's fresh, left out when the page shows its event anyway (shown: those event types)

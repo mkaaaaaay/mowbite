@@ -1,6 +1,8 @@
 'use client';
 
 import {CopyCommand} from '@/components/Updates';
+import {loginOn} from '@/lib/auth/login';
+import {useAuth} from '@/lib/auth/ui';
 import {hostError, setSsh, sshLogin, sshPasswordProblem, useHostSsh} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {brokerHost} from '@/lib/mqttClient';
@@ -12,6 +14,7 @@ import sheet from './setup/Sheet.module.css';
 // The password goes only to the mower and is cleared from the form once sent
 export function HostSsh({styles}: {styles: Record<string, string>}) {
   useLang();
+  useAuth();
   const ssh = useHostSsh();
   // the form for a new password, also to turn it on without one
   const [form, setForm] = useState(false);
@@ -42,9 +45,12 @@ export function HostSsh({styles}: {styles: Record<string, string>}) {
     if (on && !ssh.password) return setForm(true);
     send(on);
   };
-  const risk = tr(
-    'root only gets in from private networks such as your home network. Anyone with the app in your home network can turn SSH on and set the password. The password goes to the mower unencrypted over MQTT in your home network, the app does not keep it.',
-  );
+  // with the login on the password goes in its box
+  const risk = loginOn()
+    ? tr(
+        'root only gets in from private networks such as your home network. Turning SSH on and setting the root password needs the login password. The root password goes to the mower encrypted, the app does not keep it.',
+      )
+    : `${tr('root only gets in from private networks such as your home network. Anyone with the app in your home network can turn SSH on and set the password. The password goes to the mower unencrypted over MQTT in your home network, the app does not keep it.')} ${tr('With a login it goes encrypted.')}`;
   const save = () => {
     const problem = sshPasswordProblem(password, again);
     if (problem) return setError(problem);
@@ -55,13 +61,13 @@ export function HostSsh({styles}: {styles: Record<string, string>}) {
     <section className={styles.card} data-ssh={ssh.enabled ? 'on' : 'off'}>
       <label className={styles.check}>
         <input type="checkbox" role="switch" checked={ssh.enabled} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
-        {tr('Log in as root over SSH')}
+        {tr('Sign in as root over SSH')}
       </label>
       {ssh.enabled && (
         <>
           <p className={styles.dim}>{tr('From a computer in your home network:')}</p>
           <CopyCommand command={login ?? `ssh -4 root@${tr('<mower>')}.local`} />
-          {!login && <p className={styles.dim}>{tr("Put in the mower's name or address in your network for {name}.", {name: tr('<mower>')})}</p>}
+          {!login && <p className={styles.dim}>{tr("Replace {name} with the mower's name or address in your home network.", {name: tr('<mower>')})}</p>}
         </>
       )}
       {form ? (
@@ -93,7 +99,7 @@ export function HostSsh({styles}: {styles: Record<string, string>}) {
                 {tr('Change password')}
               </button>
             </div>
-            <p className={styles.dim}>{tr('Forgot the password? Just set a new one, the old one is not needed.')}</p>
+            <p className={styles.dim}>{tr('Forgot the password? Set a new one, the old one is not needed.')}</p>
           </>
         )
       )}

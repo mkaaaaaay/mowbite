@@ -30,9 +30,9 @@ find_broker() {
 # for OpenMower) and it's asked again a minute later
 os_does() {
   if [ "$(date +%s)" -ge "$(cat /tmp/os.next 2>/dev/null || echo 0)" ]; then
+    [ -f /tmp/os ] || cp /data/os /tmp/os 2>/dev/null || : > /tmp/os
     _m=$(mower_rpc "$1" "$RPC_METHODS" '[]' 10 | tr -d ' \t\n')
     if [ -z "$_m" ]; then
-      [ -f /tmp/os ] || cp /data/os /tmp/os 2>/dev/null || : > /tmp/os
       echo $(($(date +%s) + 60)) > /tmp/os.next
     else
       _t=$(mktemp /tmp/os.XXXXXX)

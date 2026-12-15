@@ -682,10 +682,10 @@ const ROOFS: Variants<{c: string}> = {
   red: {label: 'Red', c: '#b0573d'},
   anthracite: {label: 'Anthracite', c: '#4f555c'},
   brown: {label: 'Brown', c: '#7a4f3a'},
-  grey: {label: 'Grey', c: '#8a8f96'},
+  grey: {label: 'Gray', c: '#8a8f96'},
 };
 const SHEDS: Variants<{c: string}> = {
-  green: {label: 'Green-grey', c: '#5d675b'},
+  green: {label: 'Gray-green', c: '#5d675b'},
   anthracite: {label: 'Anthracite', c: '#4a4e53'},
   red: {label: 'Red', c: '#a24a36'},
   wood: {label: 'Wood', c: '#8a6440'},
@@ -699,7 +699,7 @@ const SMALL_ROOFS: Variants<{c: string}> = {
 const CANVAS: Variants<{c: string}> = {
   cream: {label: 'Cream', c: '#ece5d6'},
   white: {label: 'White', c: '#f4f4f0'},
-  grey: {label: 'Grey', c: '#9aa0a6'},
+  grey: {label: 'Gray', c: '#9aa0a6'},
   green: {label: 'Green', c: '#7f9f7a'},
   anthracite: {label: 'Anthracite', c: '#5b6168'},
 };
@@ -712,7 +712,7 @@ const SAILS: Variants<{c: string}> = {
 };
 const CUSHIONS: Variants<{c: string}> = {
   cream: {label: 'Cream', c: '#e9e0cc'},
-  grey: {label: 'Grey', c: '#c9cdd0'},
+  grey: {label: 'Gray', c: '#c9cdd0'},
   green: {label: 'Green', c: '#9fb98f'},
   terracotta: {label: 'Terracotta', c: '#d98a6a'},
   blue: {label: 'Blue', c: '#9fb7d0'},
@@ -721,18 +721,18 @@ const STRIPES: Variants<{c: string}> = {
   blue: {label: 'Blue', c: '#4e86b5'},
   red: {label: 'Red', c: '#c9643f'},
   green: {label: 'Green', c: '#5f8f5a'},
-  grey: {label: 'Grey', c: '#7a8088'},
+  grey: {label: 'Gray', c: '#7a8088'},
   yellow: {label: 'Yellow', c: '#e0a83a'},
 };
 const LOUNGES: Variants<{c: string}> = {
-  grey: {label: 'Grey', c: '#cfd5d8'},
+  grey: {label: 'Gray', c: '#cfd5d8'},
   cream: {label: 'Cream', c: '#e9e0cc'},
   anthracite: {label: 'Anthracite', c: '#6a7077'},
   blue: {label: 'Blue', c: '#8fa9c4'},
 };
 const BENCHES: Variants<{c: string}> = {
   wood: {label: 'Wood', c: '#a8794a'},
-  grey: {label: 'Grey', c: '#9aa0a6'},
+  grey: {label: 'Gray', c: '#9aa0a6'},
   white: {label: 'White', c: '#e6e2d8'},
   green: {label: 'Green', c: '#4f7a5a'},
 };
@@ -754,7 +754,7 @@ const PADS: Variants<{c: string}> = {
   blue: {label: 'Blue', c: '#2f72b4'},
   green: {label: 'Green', c: '#3f8f4a'},
   red: {label: 'Red', c: '#c0392b'},
-  grey: {label: 'Grey', c: '#5b6168'},
+  grey: {label: 'Gray', c: '#5b6168'},
   orange: {label: 'Orange', c: '#e07b2a'},
 };
 const GRILLS: Variants<{c: string}> = {
@@ -764,13 +764,13 @@ const GRILLS: Variants<{c: string}> = {
 };
 const BARRELS: Variants<{c: string}> = {
   green: {label: 'Green', c: '#2f6b3b'},
-  grey: {label: 'Grey', c: '#5b6168'},
+  grey: {label: 'Gray', c: '#5b6168'},
   brown: {label: 'Brown', c: '#6b4a2e'},
   terracotta: {label: 'Terracotta', c: '#a8583a'},
 };
 const CABINETS: Variants<{c: string}> = {
   wood: {label: 'Wood', c: '#6e5442'},
-  grey: {label: 'Grey', c: '#5b6168'},
+  grey: {label: 'Gray', c: '#5b6168'},
   black: {label: 'Black', c: '#2f3236'},
 };
 const TABLES: Variants<{c: string}> = {
@@ -962,7 +962,7 @@ const EDGINGS: Variants<{c: string; kind: 'stone' | 'brick' | 'wood'}> = {
 
 const CANTILEVERS: Variants<{c: string}> = {
   anthracite: {label: 'Anthracite', c: '#4f5459'},
-  grey: {label: 'Grey', c: '#9aa0a6'},
+  grey: {label: 'Gray', c: '#9aa0a6'},
   beige: {label: 'Beige', c: '#d9cdb4'},
   taupe: {label: 'Taupe', c: '#8a7f72'},
   white: {label: 'White', c: '#eeece6'},
@@ -1324,14 +1324,14 @@ function pizzaOven(b: Box, p: string, o: ThingOptions) {
 // a hanging egg chair's woven shell. open: woven loosely, the cushion shows through
 const EGGS: Variants<{c: string; open: boolean}> = {
   black: {label: 'Black', c: '#3a3d41', open: true},
-  grey: {label: 'Grey', c: '#9a9da0', open: true},
+  grey: {label: 'Gray', c: '#9a9da0', open: true},
   natural: {label: 'Natural', c: '#c39a5f', open: false},
 };
 // a beach chair's canvas (its stripes and between them) and its wicker
 const BEACH_CHAIRS: Variants<{c: [string, string]; wicker: string}> = {
   blue: {label: 'Blue and white', c: ['#2f5f9f', '#f2efe6'], wicker: '#ebe6da'},
   red: {label: 'Red and white', c: ['#c0392b', '#f2efe6'], wicker: '#d8c39b'},
-  grey: {label: 'Grey', c: ['#7d8288', '#d4d6d7'], wicker: '#9c9d99'},
+  grey: {label: 'Gray', c: ['#7d8288', '#d4d6d7'], wicker: '#9c9d99'},
 };
 
 const BISTROS: Variants<{c: string}> = {
@@ -1343,7 +1343,7 @@ const BISTROS: Variants<{c: string}> = {
 const CUSHION_BOXES: Variants<{c: string; kind: 'rattan' | 'wood' | 'plastic'}> = {
   rattan: {label: 'Rattan', c: '#4c4f52', kind: 'rattan'},
   wood: {label: 'Wood', c: '#a8794a', kind: 'wood'},
-  grey: {label: 'Grey', c: '#8e959b', kind: 'plastic'},
+  grey: {label: 'Gray', c: '#8e959b', kind: 'plastic'},
 };
 
 const PLANTER_WOODS: Variants<{c: string; moss: number}> = {
@@ -3640,7 +3640,7 @@ export const PICTURES: Record<string, Picture> = {
       }),
   },
   pingPong: {
-    label: 'Table tennis',
+    label: 'Table tennis table',
     group: 'play',
     size: [2.8, 3.1],
     deep: 1.75,
@@ -3681,7 +3681,7 @@ export const PICTURES: Record<string, Picture> = {
       }),
   },
   goal: {
-    label: 'Goal',
+    label: 'Soccer goal',
     group: 'play',
     size: [1.5, 5],
     deep: 2,
@@ -4953,7 +4953,7 @@ export const PICTURES: Record<string, Picture> = {
 
   // other
   clothesDryer: {
-    label: 'Rotary dryer',
+    label: 'Rotary clothesline',
     group: 'other',
     round: true,
     size: [2.6, 4],
@@ -5027,7 +5027,7 @@ export const PICTURES: Record<string, Picture> = {
     },
   },
   bins: {
-    label: 'Bins',
+    label: 'Trash cans',
     group: 'other',
     size: [1, 3],
     deep: 1,
@@ -5322,7 +5322,7 @@ export const PICTURES: Record<string, Picture> = {
     },
   },
   rocks: {
-    label: 'Rocks',
+    label: 'Boulders',
     group: 'other',
     round: true,
     size: [0.5, 2.5],

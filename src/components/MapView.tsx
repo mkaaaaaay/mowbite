@@ -38,6 +38,7 @@ import {boundsOf, fitIn, HEIGHT, pathOf, viewFromMeters, viewToMeters, WIDTH, ty
 import {LiveDrag, LiveLoupe, LivePin, liveStore, Loupe, LOUPE_ZOOM} from './MapLive';
 import {MowerMarker} from './MowerMarker';
 import {SimTrail} from './SimTrail';
+import {pressGone, takesPress} from '@/lib/pointerPress';
 import {trailRuns, trailSwath, type Run, type Strips} from './mapTrail';
 
 interface MapViewProps {
@@ -101,9 +102,8 @@ interface MapViewProps {
   // how far the current run got in the mower's plan: what's left is drawn, the planned part it has done only if
   // switched on in the layer menu (the track shows what it really drove)
   progress?: {todo: Point[][]};
-  // the mower's icon dressed up: a towel at 42 % of a mow, an umbrella while it sits out the rain (a witch's hat on
-  // halloween comes by itself)
-  costume?: {towel?: boolean; umbrella?: boolean};
+  // the mower's icon dressed up: an umbrella while it sits out the rain (a witch's hat on halloween comes by itself)
+  costume?: {umbrella?: boolean};
   // shapes an edit would give (split pieces, merge result), drawn in two alternating colors
   preview?: Point[][];
   // click on the map where there's no area
@@ -316,6 +316,8 @@ function MapView({
     setSvgEl(el);
   }, []);
   // bounds frozen while dragging so the map doesn't rescale under the cursor
+  // the window listeners of a drag in place (they come with the effect after the drag started)
+  const dragListening = useRef(false);
   const [dragging, setDragging] = useState<{areaId: string; index: number; bounds: Bounds} | null>(null);
   // a point of an area dragged: the map and its bounds as they were when it was picked up (see shapeMap), until the
   // garden of the map it was let go on is worked out
@@ -1258,14 +1260,16 @@ function MapView({
       if (touch && drag.current.touch && e.pointerId !== drag.current.pointerId) cancelDrag(e);
       return;
     }
+    // a point only goes along with the main button, another one pans
+    const main = takesPress(e);
     // a second finger while one rests on a point: a pinch
     if (hold.current && e.pointerId !== hold.current.press.pointerId) dropHold();
 
     // (a picture to set picked: a tap by the picked pin sets it, its handles take nothing)
-    const thingHit = editing && handles && !decor?.armed && pointers.current.size === 0 ? pickThingHandle(e.clientX, e.clientY, touch) : null;
-    const pendingHit = editing && pointers.current.size === 0 ? pickPending(e.clientX, e.clientY, touch) : null;
-    const hit = editing && !pendingHit && selectedArea && pointers.current.size === 0 ? pickHandle(e.clientX, e.clientY, touch) : null;
-    const pinHit = editing && !pendingHit && !hit && pointers.current.size === 0 ? pickPin(e.clientX, e.clientY) : null;
+    const thingHit = main && editing && handles && !decor?.armed && pointers.current.size === 0 ? pickThingHandle(e.clientX, e.clientY, touch) : null;
+    const pendingHit = main && editing && pointers.current.size === 0 ? pickPending(e.clientX, e.clientY, touch) : null;
+    const hit = main && editing && !pendingHit && selectedArea && pointers.current.size === 0 ? pickHandle(e.clientX, e.clientY, touch) : null;
+    const pinHit = main && editing && !pendingHit && !hit && pointers.current.size === 0 ? pickPin(e.clientX, e.clientY) : null;
     // the picture's handle only when it's closer than the point or edge's middle in reach (its size handle sits right by a
     // corner) or than a pin's middle
     const at = thingHit && hit ? clientToSvg(e.clientX, e.clientY) : null;
@@ -1497,6 +1501,16 @@ function MapView({
   };
 
   const onPointerEnd = (e: {pointerId: number; type: string}) => {
+    // let go in the moment between a point being picked up and its listeners being there: the drag ends here
+    const d = drag.current;
+    if (dragging && !dragListening.current && d.pointerId === e.pointerId) {
+      d.pointerId = -1;
+      thingDrag.current = null;
+      setDragging(null);
+      setHeld(null);
+      setFinger(null);
+      onDragging?.(false);
+    }
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) gesture.current = {...gesture.current, pinchDist: null, pinchMid: undefined};
     // a pinch while it glides drawn at its zoom once the fingers are off
@@ -1544,6 +1558,8 @@ function MapView({
     const onMove = (e: PointerEvent) => {
       const d = drag.current;
       if (e.pointerId !== d.pointerId) return;
+      // a mouse let go where its up didn't come here: the point stays where it was last
+      if (e.pointerType === 'mouse' && pressGone(e)) return onUp(e);
       d.lastX = e.clientX;
       d.lastY = e.clientY;
       // a picture's handle: turned in steps of 5°, sized in steps of 10 cm, kept with the app's settings once the step
@@ -1644,7 +1660,9 @@ function MapView({
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    dragListening.current = true;
     return () => {
+      dragListening.current = false;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
@@ -1901,7 +1919,7 @@ function MapView({
           emergency={emergency}
           blades={!sim && track?.at(-1)?.at(-1)?.b === true}
           ghost={halloween.night}
-          costume={{hat: halloween.day, towel: costume?.towel, umbrella: costume?.umbrella}}
+          costume={{hat: halloween.day, umbrella: costume?.umbrella}}
         />
       )}
       {/* the crowns in one of their own too, with the plan and the real edges over them, only where they are (else they'd
@@ -2154,7 +2172,7 @@ function MapView({
           .at(-1);
         if (!owner) return;
         const name = owner.properties.name;
-        const text = name ? tr('Belongs to the area "{name}", tap it after Finish.', {name}) : tr('Belongs to an area, tap it after Finish.');
+        const text = name ? tr('Belongs to the area "{name}", tap the area after Finish.', {name}) : tr('Belongs to an area, tap the area after Finish.');
         setAreaHint((h) => ({text, n: (h?.n ?? 0) + 1}));
         return;
       }

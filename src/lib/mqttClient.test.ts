@@ -77,6 +77,38 @@ describe('messages held while another page is drawn', () => {
   });
 });
 
+describe("a topic's store", () => {
+  // stands in for the broker: what it asked for, a topic's kept message comes once, when it's first asked for
+  class Broker extends EventEmitter {
+    connected = true;
+    asked: string[] = [];
+    subscribe(topic: string) {
+      this.asked.push(topic);
+    }
+  }
+
+  afterEach(() => {
+    vi.doUnmock('./demo/client');
+    vi.doUnmock('./mowers');
+  });
+
+  it('started before a page reads it, has for the page what the broker kept', async () => {
+    vi.resetModules();
+    const broker = new Broker();
+    vi.doMock('./demo/client', () => ({demoClient: () => broker}));
+    vi.doMock('./mowers', () => ({isDemo: () => true, selectedMower: () => null}));
+    const m = await import('./mqttClient');
+    const store = m.topicStore('actions/json', '', (p) => p.toString());
+    store.start();
+    // another one listens for the topic, the broker isn't asked again
+    m.onTopic('actions/json', () => {});
+    broker.emit('message', 'actions/json', Buffer.from('kept'), {retain: true});
+    expect(broker.asked).toEqual(['actions/json']);
+    store.subscribe(() => {});
+    expect(store.get()).toBe('kept');
+  });
+});
+
 describe('MQTT 5 on MowBite OS', () => {
   // stands in for mqtt.js: the options it was made with, what a reconnect and a dropped socket do
   class FakeMqtt extends EventEmitter {
@@ -116,7 +148,7 @@ describe('MQTT 5 on MowBite OS', () => {
     vi.resetModules();
     let made: FakeMqtt | null = null;
     vi.doMock('mqtt', () => ({default: {connect: (_url: string, o: {protocolVersion: number}) => (made = new FakeMqtt({...o}))}}));
-    vi.doMock('./mowers', () => ({isDemo: () => false, selectedMower: () => null, WS_PORT: 9001}));
+    vi.doMock('./mowers', () => ({isDemo: () => false, selectedMower: () => null, WS_PORT: 9001, readStored: () => null, writeStored: () => {}}));
     vi.stubGlobal('window', {location: {hostname: 'mower'}});
     vi.stubGlobal('document', {addEventListener() {}});
     vi.stubGlobal('localStorage', {

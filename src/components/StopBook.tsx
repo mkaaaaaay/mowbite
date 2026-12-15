@@ -39,7 +39,7 @@ export default function StopBook() {
   return (
     <section className={styles.box} id="stops">
       <h2>{tr('Stop book')}</h2>
-      <p className={styles.dim}>{tr('Mowing, docking or a drive that ended without a command, by week.')}</p>
+      <p className={styles.dim}>{tr('How often mowing, docking or a drive ended without a command, by week.')}</p>
       {book === null && <p className={styles.dim}>{tr('loading…')}</p>}
       {book === 'failed' && <p className={styles.error}>{tr('The mower did not answer.')}</p>}
       {got && weeks.length === 0 && <p className={styles.dim}>{tr('No stops counted yet.')}</p>}

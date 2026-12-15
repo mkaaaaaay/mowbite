@@ -56,7 +56,7 @@ test.describe("OpenMower's sounds", () => {
     const card = group.locator('[data-om-sounds="set"]');
     await card.getByRole('checkbox', {name: 'Play sounds'}).uncheck();
     await card.getByRole('button', {name: 'Save'}).click();
-    await expect(card.locator('[data-om-sounds-state="waiting"]')).toContainText('once the mower stands quietly in the dock', {timeout: 15_000});
+    await expect(card.locator('[data-om-sounds-state="waiting"]')).toContainText('once the mower is idle in the dock', {timeout: 15_000});
     await expect(card.locator('[data-om-sounds-waits]')).toHaveCount(0);
 
     // the page left and opened again: what runs, and next to it what waits
@@ -65,7 +65,7 @@ test.describe("OpenMower's sounds", () => {
     await expect(group.locator('summary')).toBeVisible();
     if (!(await group.evaluate((g) => (g as HTMLDetailsElement).open))) await group.locator('summary').click();
     await expect(card.getByRole('checkbox', {name: 'Play sounds'})).toBeChecked();
-    await expect(card.locator('[data-om-sounds-waits]')).toContainText('Not in effect yet: Sounds: off. The updater writes it');
+    await expect(card.locator('[data-om-sounds-waits]')).toContainText('Not in effect yet: Sounds: off. The updater writes the change');
     await expect(card.getByRole('button', {name: 'Save'})).toBeDisabled();
     expect(await params(page)).toMatchObject({'/ll/services/sound/enabled': true});
   });
@@ -125,7 +125,7 @@ test.describe("OpenMower's sounds", () => {
 
   test('the app guide has a step for them', async ({page}) => {
     await page.goto('/guide/app/');
-    await expect(page.getByText('1/4')).toBeVisible();
+    await expect(page.getByText('1/5')).toBeVisible();
     await page.getByRole('button', {name: 'Next'}).last().click();
     await expect(page.getByRole('heading', {level: 1, name: 'Sounds'})).toBeVisible();
     await expect(page.getByText('Settings › Mower › Sounds')).toBeVisible();

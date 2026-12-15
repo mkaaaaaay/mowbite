@@ -34,6 +34,8 @@ export const SETTLE_S = 1;
 export const JUMP = 0.05;
 const MOVED = 0.08;
 const KEEP_S = 30;
+// messages further apart than this don't make a stand: it starts again from the next one
+export const GAP_S = 2;
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -63,6 +65,7 @@ export interface Stand {
 }
 export function standOn(stand: Stand | null, at: Sample): Stand {
   if (!stand) return {t0: at.t, points: [at]};
+  if (at.t - stand.points[stand.points.length - 1].t > GAP_S) return {t0: at.t, points: [at]};
   const first = (p: {t: number}) => p.t <= stand.t0 + SETTLE_S;
   const stood = middle(stand.points.filter(first));
   const points = [...stand.points.filter((p) => first(p) || p.t >= at.t - KEEP_S), at];

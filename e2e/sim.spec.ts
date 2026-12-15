@@ -20,7 +20,7 @@ test('the plan of an area driven by the planner and played back', async ({page})
   const run = page.getByRole('button', {name: 'Simulate the drive'});
   test.skip(!(await run.isVisible()), 'the planner here has no planner.simulate');
   await run.click();
-  await expect(page.getByText(/min \(.* min of it mowing\)/)).toBeVisible({timeout: 180_000});
+  await expect(page.getByText(/min \(.* min of it with the blade on\)/)).toBeVisible({timeout: 180_000});
   const player = page.locator('[class*="simPlayer"]');
   await expect(player).toBeVisible();
   const time = player.locator('[class*="simTime"]');

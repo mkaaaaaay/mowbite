@@ -49,6 +49,10 @@ export interface MapArea {
     // the ring was drawn or reshaped by hand, a hard edge. missing: recorded by driving, the path of the mower's middle
     // (map contract, the MowBite Planner reads it). never false
     drawn?: boolean;
+    // what a drawn ring of a mowing or navigation area is to the MowBite Planner (map contract, only with drawn): "hard",
+    // nothing of the mower past it, or "centre", the path of its middle. anything else counts as hard, missing as what
+    // the planner's drawn_edge_default says (app/map/editing drawnEdge)
+    drawn_edge?: string;
     // the body that recorded the ring by driving (map contract, MowBite OS writes it), gone once it's reshaped by hand
     recorded_body?: Record<string, unknown>;
   };
@@ -94,11 +98,12 @@ export function useMowerMap(): MowerMap | null {
 }
 
 // f once the mower's map has the content of map, at once when it has it already. outside react, so also while the page
-// asking is hidden behind another one (its effects stop there). what it returns calls it off
-export function whenMowerHas(map: MowerMap, f: () => void): () => void {
+// asking is hidden behind another one (its effects stop there). before: the mower's map before it got this one, see
+// sameContent. what it returns calls it off
+export function whenMowerHas(map: MowerMap, f: () => void, before?: MowerMap | null): () => void {
   const has = () => {
     const now = store.get();
-    return !!now && sameContent(now, map);
+    return !!now && sameContent(now, map, before);
   };
   if (has()) {
     f();

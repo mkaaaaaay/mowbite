@@ -1,7 +1,9 @@
 import type {MowerEvent} from './events';
+import {dayPieces} from './dates';
 import {apiBase, mowerFetch} from './mowers';
 import {RPC} from './openmower';
 import {callRpc, rpcMethods} from './rpc';
+import {cgi, notThere} from './updates';
 
 // the ros warnings and errors around a problem: what the mower has in memory (logs.recent, gone after it
 // restarts) and what the container kept of it (docker/logkeeper.sh, 14 days)
@@ -13,11 +15,7 @@ export interface RosLogLine {
 }
 
 // the mower keeps this many in memory, all of them are asked for and cut to the moment here
-const CAPACITY = 1000;
-
-// (whole seconds: the cgi takes nothing else, and event times have decimals)
-const kept = (t: number, before: number, after: number) =>
-  `${apiBase()}/cgi-bin/roslog?t=${Math.round(t)}&before=${Math.ceil(before)}&after=${Math.ceil(after)}`;
+export const CAPACITY = 1000;
 
 // the time of the oldest log line there is, kept by the container or still in the mower's memory. null when there's
 // no log at all. asked once per page, again when nothing came (no connection at the time)
@@ -74,20 +72,32 @@ export async function rosLogHas(text: string): Promise<boolean> {
   return readRpcLog(await callRpc(RPC.logs, {limit: CAPACITY}), 0, Infinity).some((l) => l.text.includes(text));
 }
 
+// two halves of a log, the kept lines and those still in memory: one is enough, an error only when both fail (the one
+// that isn't "not on this mower" first)
+export async function halves<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A | null, B | null]> {
+  const [x, y] = await Promise.allSettled([a, b]);
+  if (x.status === 'rejected' && y.status === 'rejected') throw notThere(x.reason) ? y.reason : x.reason;
+  return [x.status === 'fulfilled' ? x.value : null, y.status === 'fulfilled' ? y.value : null];
+}
+
+// what ros said in [from, to]: what the container kept, a day at a time, and what the mower still has in memory
+export async function rosLog(from: number, to: number, signal?: AbortSignal): Promise<RosLogLine[]> {
+  const [stored, live] = await halves(
+    (async () => {
+      const days: RosLogLine[][] = [];
+      for (const [a, b] of dayPieces(from, to)) days.push(readKeptLog(await (await cgi(`/cgi-bin/roslog?t=${a}&before=0&after=${b - a}`, {signal})).text()));
+      return days.flat();
+    })(),
+    callRpc(RPC.logs, {since: from, limit: CAPACITY}).then((a) => readRpcLog(a, from, to)),
+  );
+  return mergeRosLog(stored ?? [], live ?? []);
+}
+
 // what ros said from a bit before to a bit after the moment
-export async function rosLogAround(t: number, before = 120, after = 60): Promise<RosLogLine[]> {
-  const [stored, live] = await Promise.all([
-    mowerFetch(kept(t, before, after), {cache: 'no-store'})
-      .then((res) => (res.ok ? res.text().then(readKeptLog) : []))
-      .catch(() => []),
-    // (the kept lines also when the mower doesn't answer in time)
-    rpcMethods()
-      .then((m) =>
-        m?.has(RPC.logs) ? callRpc(RPC.logs, {since: t - before, limit: CAPACITY}).then((a) => readRpcLog(a, t - before, t + after)) : [],
-      )
-      .catch((): RosLogLine[] => []),
-  ]);
-  // the newest minute isn't kept yet, older ones may be in both
+export const rosLogAround = (t: number, before = 120, after = 60) => rosLog(t - before, t + after).catch((): RosLogLine[] => []);
+
+// the kept lines and those still in memory: the newest minute isn't kept yet, older ones may be in both
+export function mergeRosLog(stored: readonly RosLogLine[], live: readonly RosLogLine[]): RosLogLine[] {
   const seen = new Set<string>();
   return [...stored, ...live]
     .filter((l) => {

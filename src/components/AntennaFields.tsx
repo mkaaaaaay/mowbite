@@ -13,6 +13,14 @@ export const ANTENNA_LABELS = {antenna_x: 'Antenna ahead of the rear axle', ante
 // to the millimetre
 const mm = (v: number) => Math.round(v * 1000) / 1000;
 
+// the antenna as typed (cm) against the mower's: bad is the first field that isn't a number, an empty one too (it's not
+// saved as 0), changed: both are numbers (in m) and differ from the mower's
+export function checkAntenna(text: {x: string; y: string}, mower?: {x: number; y: number}) {
+  const [x, y] = [cmMetres(text.x), cmMetres(text.y)];
+  const bad: 'antenna_x' | 'antenna_y' | null = x === null ? 'antenna_x' : y === null ? 'antenna_y' : null;
+  const changed = x !== null && y !== null && (!mower || Math.abs(x - mower.x) > 0.0005 || Math.abs(y - mower.y) > 0.0005) ? {x, y} : null;
+  return {x, y, bad, changed};
+}
 
 // the GPS antenna under the mower's sizes (with the planner and without): where OpenMower has it, typed where it really
 // sits, for the sketch; nothing without the mower's value. own: MowBite OS's (robot.geometry), saved with the sizes there
@@ -28,13 +36,11 @@ export function useAntennaFields(
   // the app hands over the lines to put there. the fields follow the mower's values until something is typed
   const [antennaForm, setAntennaForm] = useState<{x: string; y: string} | null>(null);
   const antennaText = antennaForm ?? {x: cmText(mowerAntenna?.x), y: cmText(mowerAntenna?.y)};
-  const typedX = cmMetres(antennaText.x);
-  const typedY = cmMetres(antennaText.y);
-  const antenna = typedX !== null ? {x: typedX, y: typedY ?? 0} : mowerAntenna;
-  const antennaChanged =
-    !!antennaForm && typedX !== null && (!mowerAntenna || Math.abs(typedX - mowerAntenna.x) > 0.0005 || Math.abs((typedY ?? 0) - mowerAntenna.y) > 0.0005);
+  const {x: typedX, y: typedY, bad: badField, changed} = checkAntenna(antennaText, mowerAntenna);
+  const antenna = typedX !== null ? {x: typedX, y: typedY ?? mowerAntenna?.y ?? 0} : mowerAntenna;
+  const antennaChanged = antennaForm ? changed : null;
   const yamlLines = antennaChanged && own === undefined
-    ? `xbot_positioning:\n  antenna_offset_x: ${mm(typedX)}\n  antenna_offset_y: ${mm(typedY ?? 0)}`
+    ? `xbot_positioning:\n  antenna_offset_x: ${mm(antennaChanged.x)}\n  antenna_offset_y: ${mm(antennaChanged.y)}`
     : '';
 
   const fields = (
@@ -42,9 +48,9 @@ export function useAntennaFields(
       <>
         <p className={styles.dim}>
           {own ? tr(
-            "Important: the GPS antenna's position has to be exact. MowBite OS works out the mower's position from it, the green dot. Measure it to the centimetre: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings. It is saved with the sizes.",
+            "Important: the GPS antenna's position has to be exact. MowBite OS works out the mower's position (the green dot) from it. Measure it to the centimeter: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings. It is saved with the dimensions.",
           ) : tr(
-            "Important: the GPS antenna's position has to be exact. OpenMower works out the mower's position from it with antenna_offset_x {x} cm (ahead of the middle of the rear wheels, behind is minus) and antenna_offset_y {y} cm (to the left) in mower_params.yaml, the green dot. Measure it to the centimetre: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings.",
+            "Important: the GPS antenna's position has to be exact. OpenMower works out the mower's position (the green dot) from it with antenna_offset_x {x} cm (ahead of the middle of the rear wheels, behind is minus) and antenna_offset_y {y} cm (to the left) in mower_params.yaml. Measure it to the centimeter: if it is off, the mower's position, the outline and the cut strip are off by as much, and in turns the position swings.",
             {x: Math.round(mowerAntenna.x * 1000) / 10, y: Math.round(mowerAntenna.y * 1000) / 10},
           )}
         </p>
@@ -74,11 +80,11 @@ export function useAntennaFields(
       </>
     )
   );
-  const bad = !antennaForm ? null : typedX === null && antennaText.x.trim() ? 'antenna_x' : typedY === null && antennaText.y.trim() ? 'antenna_y' : null;
+  const bad = antennaForm ? badField : null;
   return {
     antenna,
     fields: mowerAntenna ? fields : null,
-    typed: own && antennaChanged ? {x: mm(typedX), y: mm(typedY ?? 0)} : null,
+    typed: own && antennaChanged ? {x: mm(antennaChanged.x), y: mm(antennaChanged.y)} : null,
     bad,
     clear: () => setAntennaForm(null),
   };

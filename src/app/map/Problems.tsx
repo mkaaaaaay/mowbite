@@ -11,10 +11,10 @@ function text(p: Shown, map: MowerMap): string {
     case 'crossing':
       return tr('the outline crosses itself (red on the map). The mower can plan wrong lanes there, pull the points apart.');
     case 'points':
-      return tr("has fewer than 3 points, that's no area.");
+      return tr("has fewer than 3 points, that's not an area.");
     case 'dock':
       return tr(
-        "The point {m} m in front of the docking station, which the mower heads for before docking, lies outside every active mowing and navigation area (red on the map). It can't get there, docking fails.",
+        "The point {m} m in front of the dock, which the mower heads for before docking, lies outside every active mowing and navigation area (red on the map). It can't get there, so docking fails.",
         {m: fmt(p.distance, 1)},
       );
     case 'outside':
@@ -62,7 +62,12 @@ export default function Problems({problems, map, onSelect}: {problems: Shown[]; 
           <ul className={styles.problems}>{warn.map(line)}</ul>
         </div>
       )}
-      {hints.length > 0 && <ul className={[styles.problems, styles.dim].join(' ')}>{hints.map(line)}</ul>}
+      {hints.length > 0 && (
+        <section className={styles.areasCard}>
+          <h2>{tr('Notes on the map')}</h2>
+          <ul className={[styles.problems, styles.dim].join(' ')}>{hints.map(line)}</ul>
+        </section>
+      )}
     </>
   );
 }

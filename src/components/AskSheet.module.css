@@ -9,6 +9,13 @@
   background: rgba(0, 0, 0, 0.45);
 }
 
+/* over another sheet (SaveChoice): darker and blurred, so the sheet below doesn't read on */
+.backdrop.over {
+  background: rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
 .sheet {
   width: min(420px, 100%);
   max-height: 100%;
@@ -30,4 +37,17 @@
 
 .sheet h2 {
   font-size: 18px;
+}
+
+/* a file's name instead of a title (SaveChoice): smaller, broken anywhere */
+.sheet h2.name {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+/* the way out next to the real ways: no edge, like a sheet's close */
+.sheet .quiet {
+  border: 0;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  box-shadow: none;
 }

@@ -31,7 +31,7 @@ export function StepFigure({step, sizes}: {step: SetupStep; sizes: Sizes | null}
         </span>
       )}
       {step.state === 'running' && step.progress && (
-        <span className={styles.tag}>{tr('{n} of {m}', {n: step.progress.n, m: step.progress.of})}</span>
+        <span className={styles.tag}>{tr('Part {n} of {m}', {n: step.progress.n, m: step.progress.of})}</span>
       )}
       {left !== null && <Clock left={left} className={styles.clock} />}
     </div>

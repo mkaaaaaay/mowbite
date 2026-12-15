@@ -107,7 +107,7 @@ export function ownSettings(
     const idle = !settings[key]
       ? tr("the planner doesn't know it")
       : key === 'edges' && collision
-        ? tr('no effect with the mower sizes')
+        ? tr('no effect with the mower dimensions')
         : null;
     out.push({key, label: tr(FIELDS[key]?.label ?? key), value: shown(key, v, settings[key]), idle});
   }
@@ -119,7 +119,7 @@ export function ownSettings(
       key: prop,
       label: tr('{what} (OpenMower)', {what: tr(FIELDS[key]?.label ?? key)}),
       value: shown(key, v, undefined),
-      idle: own[key] !== undefined && own[key] !== null ? tr("no effect, the area's planner setting counts") : null,
+      idle: own[key] !== undefined && own[key] !== null ? tr("no effect, the area's planner setting applies") : null,
     });
   }
   return out;

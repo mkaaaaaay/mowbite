@@ -18,12 +18,22 @@
   background: var(--camera-ground);
 }
 
-/* what to do now at the top, under the map's coverage switch while it's there */
-.say {
+/* at the top of the map, clear of its buttons on the right: what to do now. under the map's coverage switch while it's
+   there */
+.head {
   position: absolute;
   top: 10px;
   left: 10px;
-  max-width: calc(100% - 76px);
+  right: 66px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.say {
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -41,22 +51,34 @@
   color: #fff;
 }
 
-.say > i {
-  flex: none;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #22a88f;
-  box-shadow: 0 0 0 3px rgba(34, 168, 143, 0.35);
-}
-
-.map:has([data-cover-switch]) .say {
+.map:has([data-cover-switch]) .head {
   top: 54px;
 }
 
 /* with the bar under its words: as wide as the map leaves it */
 .sayWide {
-  width: calc(100% - 76px);
+  width: 100%;
+}
+
+/* the blade's (i) at the end of what to do now, in the blade's red, room for a finger of at least 32 px */
+.bladeInfo {
+  color: #ff8a96;
+  opacity: 1;
+  vertical-align: middle;
+  pointer-events: auto;
+}
+
+.bladeInfo::after {
+  inset: -9px;
+}
+
+/* in the emergency stop's box: what it says, then its sentence about the blade with the (i) clear of the reset under it */
+.alarmText {
+  display: contents;
+}
+
+.alarmBlade {
+  margin: 0 0 10px;
 }
 
 .sayBody {
@@ -69,6 +91,40 @@
 
 .sayDone {
   background: rgba(20, 70, 40, 0.72);
+}
+
+/* what to do now shows for a moment: it fades in and out, its room stays empty (nothing under it moves up) */
+.say,
+.remoteNote,
+.sidewaysHint {
+  transition: opacity 150ms;
+}
+
+.gone {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 150ms,
+    visibility 0s linear 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .say,
+  .remoteNote,
+  .sidewaysHint,
+  .gone {
+    transition: none;
+  }
+}
+
+/* amber lines that go with what to do now, each on its own line like missed */
+.tips {
+  display: contents;
+}
+
+/* gone while the lines that hold keep the box */
+.off {
+  display: none;
 }
 
 /* a line under it on its own: a run not counted, a step turned down, the heading running away */
@@ -128,18 +184,11 @@
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - 24px);
-}
-
-/* see-through enough to still see the map under it */
-.stick > div:not(.alarm) {
-  background: rgba(10, 10, 10, 0.35);
-  backdrop-filter: blur(2px);
-}
-
-.onCamera .stick > div:not(.alarm) {
-  border-color: rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: none;
+  /* without the connection that box over the emergency stop's */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
 /* over the stick on a phone held upright, like the words at the top */
@@ -148,11 +197,14 @@
 }
 
 @media (max-width: 899px) {
+  /* centred by its margins: a button's lift under the mouse is a transform of its own */
   .sidewaysHint {
     position: absolute;
-    left: 50%;
+    left: 0;
+    right: 0;
     bottom: 164px;
-    transform: translateX(-50%);
+    width: fit-content;
+    margin-inline: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -173,6 +225,12 @@
   }
 }
 
+/* a narrow phone: the stick under the map as under a camera's picture (onCamera with it), the map keeps room at the top
+   for what's said. the hint over the grid's line */
+.narrow .sidewaysHint {
+  bottom: 198px;
+}
+
 /* the emergency stop where the stick was, with its reset; no connection the same way */
 .alarm {
   display: flex;
@@ -184,11 +242,20 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(10, 10, 10, 0.75);
+  /* the box is dark in every theme */
+  --error: #ff8a96;
+  --locked-ground: rgba(255, 255, 255, 0.05);
+  --locked-ink: #c9ccd2;
   color: var(--error);
   font-size: 13px;
 }
 
-.alarm button {
+/* a narrow phone: reaching up into the map, it hides the grid's line under it */
+.narrow .alarm {
+  background: rgb(10, 10, 10);
+}
+
+.alarm > button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -203,9 +270,20 @@
   cursor: pointer;
 }
 
-.alarm button:disabled {
-  opacity: 0.4;
+.alarm > button:disabled {
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
+}
+
+/* the reset of a stop that came with the blade, for after switching off only: plain */
+.alarm > button.resetLater {
+  border-color: var(--card-border);
+  background: rgba(128, 128, 128, 0.1);
+  color: var(--foreground);
 }
 
 .card {
@@ -244,7 +322,11 @@
 }
 
 .card button:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 
@@ -333,6 +415,12 @@
 /* driving on a phone held sideways: the map over the whole screen, a pad on each side like a remote control car, the
    steps as buttons at the bottom */
 .remote {
+  /* where the pads are, the stack at the bottom keeps between them */
+  --pad-left: max(40px, calc(env(safe-area-inset-left) + 28px));
+  --pad-right: max(40px, calc(env(safe-area-inset-right) + 28px));
+  --bar-left: max(12px, env(safe-area-inset-left));
+  --bar-right: max(12px, env(safe-area-inset-right));
+  --between-pads: calc(100% - 2 * (max(var(--pad-left) - var(--bar-left), var(--pad-right) - var(--bar-right)) + var(--pad-size) + 12px));
   position: fixed;
   inset: 0;
   z-index: 900;
@@ -398,18 +486,28 @@
   flex: 1;
 }
 
-/* the bar's parts all as high as its square buttons */
+/* the bar's parts all as high as its square buttons, a finger's width */
 .status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
+  height: 44px;
   padding: 0 13px;
   border-radius: 999px;
+  border: 0;
   background: #22a88f;
   color: #fff;
+  font: inherit;
   font-weight: 700;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+/* upright at the top left of the map, over it the only part of the words there that takes a tap */
+.pill {
+  flex: none;
+  font-size: 13px;
+  pointer-events: auto;
 }
 
 .status i {
@@ -424,6 +522,251 @@
   animation: recording 1.2s ease-in-out infinite;
 }
 
+/* recording mode's blade off at the top left: a button like those at the bottom, as wide as its longer wording */
+.bladeOff {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(20, 24, 60, 0.45);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bladeOff:disabled {
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  color: var(--locked-ink);
+  cursor: default;
+}
+
+.bladeOff.bladeTurning:not(:disabled) {
+  border-color: rgba(255, 138, 150, 0.7);
+  background: rgba(10, 10, 10, 0.75);
+  color: #ff8a96;
+}
+
+.bladeOffWords {
+  display: grid;
+  text-align: left;
+}
+
+.bladeOffWords > span {
+  grid-area: 1 / 1;
+}
+
+.bladeOffWords > .unseen {
+  visibility: hidden;
+}
+
+/* the step next to it */
+.stepWords {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.withBladeOff .gpsWarn > svg {
+  display: none;
+}
+
+/* a narrow screen: the step in a second row under the blade's off, over the left pad (of a recording only its length),
+   what to do now right of it in the same row; an emergency stop's box takes the step's room. on a low screen that row holds one of the two, the step gives
+   way while what to do now shows, and the reset's words wrap so its box stays under the bar. where the bar gets short
+   the gps without a fix shows as its mark only and the chips move closer */
+@media (orientation: landscape) and (max-width: 769px) {
+  .withBladeOff .stepPill {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    height: 30px;
+    max-width: 140px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .withBladeOff .stepName {
+    display: none;
+  }
+
+  .withBladeOff.stopped .stepPill {
+    visibility: hidden;
+  }
+}
+
+@media (orientation: landscape) and (max-width: 769px) and (min-height: 341px) {
+  .withBladeOff .remoteNote {
+    left: calc((100% + var(--bar-left) + 148px - var(--bar-right)) / 2);
+    max-width: calc(100% - var(--bar-left) - 148px - var(--bar-right));
+  }
+}
+
+@media (orientation: landscape) and (max-width: 769px) and (max-height: 340px) {
+  .withBladeOff:has(> .remoteNote:not(.gone)) .stepPill {
+    visibility: hidden;
+  }
+}
+
+@media (orientation: landscape) and (max-width: 879px) {
+  .withBladeOff .gpsWarn {
+    display: inline-flex;
+    padding: 6px 8px;
+  }
+
+  .withBladeOff .gpsWarn > svg {
+    display: block;
+  }
+
+  .withBladeOff .gpsWarn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (orientation: landscape) and (max-width: 609px) {
+  .withBladeOff .chips button {
+    min-width: 30px;
+    padding: 0 5px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 340px) {
+  .withBladeOff.stopped .remoteWarn > button {
+    max-width: 230px;
+    text-align: left;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 769px) {
+  .turned.withBladeOff .stepPill {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    height: 30px;
+    max-width: 140px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .turned.withBladeOff .stepName {
+    display: none;
+  }
+
+  .turned.withBladeOff.stopped .stepPill {
+    visibility: hidden;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 769px) and (min-width: 341px) {
+  .turned.withBladeOff .remoteNote {
+    left: calc((100% + var(--bar-left) + 148px - var(--bar-right)) / 2);
+    max-width: calc(100% - var(--bar-left) - 148px - var(--bar-right));
+  }
+}
+
+@media (orientation: portrait) and (max-height: 769px) and (max-width: 340px) {
+  .turned.withBladeOff:has(> .remoteNote:not(.gone)) .stepPill {
+    visibility: hidden;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 879px) {
+  .turned.withBladeOff .gpsWarn {
+    display: inline-flex;
+    padding: 6px 8px;
+  }
+
+  .turned.withBladeOff .gpsWarn > svg {
+    display: block;
+  }
+
+  .turned.withBladeOff .gpsWarn > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@media (orientation: portrait) and (max-height: 609px) {
+  .turned.withBladeOff .chips button {
+    min-width: 30px;
+    padding: 0 5px;
+  }
+}
+
+@media (orientation: portrait) and (max-width: 340px) {
+  .turned.withBladeOff.stopped .remoteWarn > button {
+    max-width: 230px;
+    text-align: left;
+  }
+}
+
+/* mowing by hand: its mark in the blade's red on dark ground, upright the dot of what to do now */
+.hand {
+  border: 1px solid rgba(255, 138, 150, 0.7);
+  background: rgba(10, 10, 10, 0.75);
+  color: #ff8a96;
+}
+
+.hand i {
+  background: #ff8a96;
+  box-shadow: 0 0 0 3px rgba(255, 138, 150, 0.3);
+}
+
+/* an emergency stop while mowing by hand: its mark in the stop's red */
+.stopped {
+  background: #cf3a3f;
+}
+
+/* the camera's picture standing still: how long and the way to the map on dark ground, the picture itself dimmed */
+.still {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 12px;
+  background: rgba(10, 10, 10, 0.75);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+.still button {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pictureStill [data-camera] img,
+.pictureStill [data-camera] video {
+  filter: brightness(0.5);
+}
+
 @keyframes recording {
   50% {
     opacity: 0.3;
@@ -435,7 +778,7 @@
   align-items: center;
   gap: 2px;
   box-sizing: border-box;
-  height: 38px;
+  height: 44px;
   padding: 0 4px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -451,7 +794,7 @@
 
 .chips button {
   min-width: 34px;
-  height: 30px;
+  height: 36px;
   padding: 0 9px;
   border: none;
   border-radius: 999px;
@@ -474,8 +817,8 @@
 .square {
   display: grid;
   place-items: center;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 11px;
   background: rgba(15, 18, 30, 0.82);
@@ -491,7 +834,7 @@
 /* what to do now, or the outline closing by itself */
 .remoteNote {
   position: absolute;
-  top: 58px;
+  top: 64px;
   left: 50%;
   transform: translateX(-50%);
   width: max-content;
@@ -511,13 +854,22 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  pointer-events: none;
+}
+
+/* a low screen: between the bar at the top and the pads there is room for one line, as wide as the pads reach */
+@media (orientation: landscape) and (max-height: 340px) {
+  .remoteNote {
+    max-width: calc(100% - 2 * max(var(--pad-left), var(--pad-right)));
+  }
 }
 
 .remoteNote b {
   color: #fff;
 }
 
-.remoteNote button {
+.remoteNote > button {
+  pointer-events: auto;
   padding: 5px 10px;
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.3);
@@ -538,11 +890,7 @@
 }
 
 .remoteWarn {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  max-width: 40%;
+  max-width: var(--between-pads);
   margin: 0;
   padding: 10px 14px;
   border-radius: 12px;
@@ -555,7 +903,7 @@
   gap: 6px;
 }
 
-.remoteWarn button {
+.remoteWarn > button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -570,9 +918,17 @@
   cursor: pointer;
 }
 
-.remoteWarn button:disabled {
-  opacity: 0.4;
+.remoteWarn > button:disabled {
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  color: var(--locked-ink);
   cursor: default;
+}
+
+.remoteWarn > button.resetLater {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(20, 24, 60, 0.45);
+  color: #fff;
 }
 
 /* the two pads, in the middle of each side clear of the bars */
@@ -583,18 +939,18 @@
 }
 
 .padLeft {
-  left: max(40px, calc(env(safe-area-inset-left) + 28px));
+  left: var(--pad-left);
 }
 
 .padRight {
-  right: max(40px, calc(env(safe-area-inset-right) + 28px));
+  right: var(--pad-right);
 }
 
 .bottomBar {
   position: absolute;
   bottom: 10px;
-  left: max(12px, env(safe-area-inset-left));
-  right: max(12px, env(safe-area-inset-right));
+  left: var(--bar-left);
+  right: var(--bar-right);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -606,15 +962,71 @@
   pointer-events: auto;
 }
 
-.remoteBlade {
-  max-width: 60%;
-  margin: 0;
-  padding: 5px 10px;
-  border-radius: 10px;
-  background: rgba(10, 10, 10, 0.6);
-  color: #ff8a96;
-  font-size: 11px;
-  text-align: center;
+/* the box in the middle, over the buttons between the pads */
+.bottomBar > .notes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.notes:empty {
+  display: none;
+}
+
+.notes > .remoteWarn {
+  pointer-events: auto;
+}
+
+/* in an emergency stop the pads can't drive: the box takes the whole width over them */
+.stopped .pad {
+  opacity: 0.35;
+}
+
+.stopped .notes > .remoteWarn {
+  width: min(100%, 560px);
+  max-width: none;
+}
+
+/* not much higher than wide: what it says on the left, its reset on the right */
+@media (orientation: landscape) and (max-width: 760px) {
+  .stopped .remoteWarn {
+    flex-direction: row;
+    gap: 18px;
+  }
+
+  .stopped .alarmText {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .stopped .alarmBlade {
+    margin: 0 0 4px;
+  }
+}
+
+@media (orientation: portrait) and (max-height: 760px) {
+  .stopped.turned .remoteWarn {
+    flex-direction: row;
+    gap: 18px;
+  }
+
+  .stopped.turned .alarmText {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .stopped.turned .alarmBlade {
+    margin: 0 0 4px;
+  }
 }
 
 .remoteButtons {
@@ -628,7 +1040,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -642,7 +1054,9 @@
 }
 
 .remoteButtons button:disabled {
-  opacity: 0.4;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  color: var(--locked-ink);
   cursor: default;
 }
 
@@ -654,6 +1068,14 @@
 .remoteButtons .danger {
   border-color: rgba(255, 107, 122, 0.55);
   color: #ff8a96;
+}
+
+/* the one to press now, filled in the stop button's red: blade off while the blade turns */
+.card .urgent,
+.remoteButtons .urgent {
+  border-color: var(--stop-red);
+  background: var(--stop-red);
+  color: #fff;
 }
 
 .remoteButtons .warnButton {

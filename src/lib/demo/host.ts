@@ -1,14 +1,19 @@
+import type {Cellular, CellOp, CellSwitch, EsimProfile} from '../cellular';
 import type {HostOs, OsState, SshState, WifiChange, WifiNetwork} from '../hostOs';
 import {RPC, SETUP_WIFI_MINUTES, SSH_PASSWORD, TOPIC, TRON_PLATFORM} from '../openmower';
 import {demoFlags} from './flags';
 
 // MowBite OS's host for the click tests, on with window.mowbiteDemoHost; window.mowbiteDemoHostOs starts it off,
-// window.mowbiteDemoTrial starts it on trial. The WLAN "Shed" fails, any other connects. As a Tron
+// window.mowbiteDemoTrial starts it on trial ('failed': its first start failed, nothing installed). The WLAN "Shed" fails, any other connects. As a Tron
 // (window.mowbiteDemoPlatform) it restarts into its USB mode and is gone, window.mowbiteDemoUsbFails keeps it there.
-// SSH starts off without a password; window.mowbiteDemoSshNoPassword has root without one whatever the status says
+// SSH starts off without a password; window.mowbiteDemoSshNoPassword has root without one whatever the status says.
+// window.mowbiteDemoHardwareOff: the drivers off as after an installation, until the setup's step hardware.
+// window.mowbiteDemoCellular: a modem with an eSIM in use and the maker's profile ('fault': the modem has one); a code with
+// FAIL in it fails to download
 
 const START_MS = 300;
 const WIFI_MS = 400;
+const JOB_MS = 400;
 const NETWORKS: WifiNetwork[] = [
   {ssid: 'Garden', signal: 72, secure: true, in_use: true},
   {ssid: 'Shed', signal: 48, secure: true, in_use: false},
@@ -25,7 +30,10 @@ const refuse = (reason: string, message: string) => Object.assign(new Error(mess
 const invalid = (field: string, message: string) => Object.assign(new Error(message), {code: -32602, data: {field, reason: 'INVALID'}});
 
 // mower: what the host reads from MowBite OS's files. others: the host's methods kept elsewhere (the updater's)
-export function demoHost(deliver: (topic: string, text: string) => void, mower: () => {idle: boolean; emergency: boolean}, others: string[]) {
+type Note = (e: {type: string} & Record<string, unknown>) => void;
+
+// note: an event into the day's log, as the activity reads it
+export function demoHost(deliver: (topic: string, text: string) => void, mower: () => {idle: boolean; emergency: boolean}, others: string[], note?: Note) {
   const now = () => Math.floor(Date.now() / 1000);
   const wanted = demoFlags().mowbiteDemoHostOs as OsState | undefined;
   const off = wanted && OFF[wanted];
@@ -39,6 +47,7 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
     ...off,
   };
   let trial = !!demoFlags().mowbiteDemoTrial;
+  if (demoFlags().mowbiteDemoTrial === 'failed') os = {...os, state: 'stopped', revision: null};
   // mowbiteDemoSetupWifi: its setup WLAN open, closed once a WLAN connects
   let setupWifi = demoFlags().mowbiteDemoSetupWifi ? {until: now() + SETUP_WIFI_MINUTES * 60} : null;
   const change = (state: WifiChange['state'], ssid: string, reason: string | null = null, message: string | null = null): WifiChange => ({
@@ -53,12 +62,15 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
   let online = true;
   let networks = NETWORKS;
   let ssh: SshState = {enabled: false, password: false};
+  // MOWBITE_HARDWARE: the drivers of the platform run
+  let hardware = !demoFlags().mowbiteDemoHardwareOff;
   // a MowBite OS that runs has to idle without an emergency stop, in the words of what asks for it
-  const atRest = (emergency: string) => {
+  // busy: the refusal while the mower works
+  const atRest = (emergency: string, busy: [string, string] = ['BUSY', 'MowBite OS is not idle']) => {
     if (os.state !== 'running') return;
     const m = mower();
     if (m.emergency) throw refuse('EMERGENCY', emergency);
-    if (!m.idle) throw refuse('BUSY', 'MowBite OS is not idle');
+    if (!m.idle) throw refuse(...busy);
   };
   const methods: Record<string, (params: unknown) => unknown> = {
     [RPC.hostConfirmStart]: () => {
@@ -121,11 +133,136 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
   const status = () =>
     !online
       ? JSON.stringify({schema: 1, online: false})
-      : JSON.stringify({schema: 1, online: true, t: now(), methods: [...others, ...Object.keys(methods)], os: {...os, stalled: null}, trial, wifi, setup_wifi: setupWifi, ssh});
+      : JSON.stringify({schema: 1, online: true, t: now(), methods: [...others, ...Object.keys(methods)], os: {...os, stalled: null}, trial, wifi, setup_wifi: setupWifi, ssh, hardware});
   const said = () => deliver(TOPIC.hostStatus, status());
+  if (demoFlags().mowbiteDemoCellular) Object.assign(methods, demoModem(deliver, atRest, note));
+  // as the host: params are an object or left out
+  for (const [name, call] of Object.entries(methods))
+    methods[name] = (params) => {
+      if (params != null && (typeof params !== 'object' || Array.isArray(params))) throw invalid('params', 'params has to be an object');
+      return call(params);
+    };
   return {
     methods,
     // what it keeps on its topic, null for another one
     retained: (topic: string): [string, string][] | null => (topic === TOPIC.hostStatus ? [[topic, status()]] : null),
+    // whether the drivers run, and switching them as host.hardware does for the setup program (the app doesn't call it)
+    hardware: () => hardware,
+    switchHardware: (on: boolean) => {
+      hardware = on;
+      said();
+    },
+  };
+}
+
+// the modem and its eSIM profiles; each job runs for a moment and tells its end with a CELLULAR event
+function demoModem(deliver: (topic: string, text: string) => void, atRest: (emergency: string, busy?: [string, string]) => void, note?: Note): Record<string, (params: unknown) => unknown> {
+  const month = new Date().toISOString().slice(0, 7);
+  let cell: Cellular = {
+    mode: 'no_wifi',
+    state: 'registered',
+    message: null,
+    operator: 'Demo Mobile',
+    tech: 'LTE',
+    signal: {rssi: -71, rsrp: -97, rsrq: -11},
+    route: false,
+    updates_cellular: false,
+    live_cellular: false,
+    roaming: false,
+    ntrip: 'auto',
+    ntrip_via: 'wifi',
+    usage: {month, rx: 3_400_000, tx: 1_100_000, limit_mb: 500, over: false},
+    apn: null,
+    esim_ready: true,
+    profile: {name: 'Demo Mobile', iccid_tail: '4821'},
+    job: null,
+  };
+  if (demoFlags().mowbiteDemoCellular === 'fault') cell = {...cell, state: 'fault', message: "the modem doesn't answer", signal: null};
+  let profiles: EsimProfile[] = [
+    {iccid: '89490200001234564821', name: 'Demo Mobile', provider: 'Demo Mobile', class: 'operational', enabled: true, deletable: false},
+    {iccid: '89882390000000000017', name: null, provider: 'Maker', class: 'provisioning', enabled: false, deletable: false},
+  ];
+  let n = 0;
+  const event = (e: object) => deliver(TOPIC.events, JSON.stringify({id: `cell${++n}`, t: Math.floor(Date.now() / 1000), ...e}));
+  const tell = () => event({type: 'CELLULAR', severity: 'info', cellular: cell});
+  // CELLULAR_LIMIT at 80 and 100 % of a new limit
+  const limitReached = (limit: number) => {
+    const used = (cell.usage!.rx + cell.usage!.tx) / 1e6;
+    const percent = used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0;
+    const e = {type: 'CELLULAR_LIMIT', percent, month, used_mb: Math.round(used), limit_mb: limit, severity: percent === 100 ? 'warning' : 'info', resume: 'auto'};
+    if (percent) (note ?? event)(e);
+  };
+  const job = (op: CellOp, run: () => string | null) => {
+    if (cell.job?.state === 'running') throw refuse('BUSY', 'a job of the modem runs');
+    cell = {...cell, job: {op, state: 'running', message: null}};
+    tell();
+    setTimeout(() => {
+      const failed = run();
+      const inUse = profiles.find((p) => p.enabled);
+      profiles = profiles.map((p) => ({...p, deletable: !p.enabled && p.class === 'operational'}));
+      cell = {
+        ...cell,
+        esim_ready: inUse?.class === 'operational',
+        profile: inUse ? {name: inUse.name, iccid_tail: inUse.iccid.slice(-4)} : null,
+        job: {op, state: failed ? 'failed' : 'done', message: failed},
+      };
+      tell();
+    }, JOB_MS);
+    return {accepted: true};
+  };
+  const profile = (params: unknown) => {
+    const p = profiles.find((x) => x.iccid === (params as {iccid?: string})?.iccid);
+    if (!p) throw refuse('NOT_FOUND', 'no such profile');
+    return p;
+  };
+  const rest = () => atRest('an emergency stands: release it first', ['NOT_AT_REST', 'the mower is not at rest']);
+  return {
+    [RPC.hostCellularGet]: () => cell,
+    [RPC.hostCellularSet]: (params) => {
+      const {mode, ntrip, limit_mb, apn, ...switches} = (params ?? {}) as Partial<
+        Record<CellSwitch, boolean> & {mode: Cellular['mode']; ntrip: Cellular['ntrip']; limit_mb: number | null; apn: string}
+      >;
+      cell = {...cell, ...switches};
+      if (mode) cell = {...cell, mode, state: mode === 'off' ? 'off' : 'registered', route: false};
+      if (ntrip) cell = {...cell, ntrip};
+      if (limit_mb !== undefined) cell = {...cell, usage: {...cell.usage!, limit_mb, over: limit_mb !== null && limit_mb * 1e6 <= cell.usage!.rx + cell.usage!.tx}};
+      if (limit_mb) limitReached(limit_mb);
+      if (apn !== undefined) cell = {...cell, apn: apn || null};
+      tell();
+      return cell;
+    },
+    [RPC.hostCellularRestart]: () => (rest(), job('restart', () => null)),
+    [RPC.hostEsimList]: (params) => ((params as {refresh?: boolean})?.refresh && job('list', () => null), {eid: '89049032000001000000123456789012', profiles}),
+    [RPC.hostEsimAdd]: (params) => {
+      const code = String((params as {code?: unknown})?.code ?? '');
+      const server = /^LPA:1\$([^$]+)\$[^$\s]/.exec(code)?.[1];
+      if (!server) throw invalid('code', 'code has to be LPA:1$<server>$<matching id>');
+      return job('add', () => {
+        if (code.includes('FAIL')) return 'the server turned the code down';
+        profiles = [...profiles, {iccid: `8949${String(Date.now()).slice(-14)}00`, name: null, provider: server, class: 'operational', enabled: false, deletable: true}];
+        return null;
+      });
+    },
+    [RPC.hostEsimEnable]: (params) => {
+      rest();
+      const p = profile(params);
+      return job('enable', () => ((profiles = profiles.map((x) => ({...x, enabled: x.iccid === p.iccid}))), null));
+    },
+    [RPC.hostEsimDisable]: (params) => {
+      rest();
+      const p = profile(params);
+      return job('disable', () => ((profiles = profiles.map((x) => (x.iccid === p.iccid ? {...x, enabled: false} : x))), null));
+    },
+    [RPC.hostEsimDelete]: (params) => {
+      rest();
+      const p = profile(params);
+      if (!p.deletable) throw refuse('PROTECTED', 'the profile of the maker cannot be deleted');
+      return job('delete', () => ((profiles = profiles.filter((x) => x.iccid !== p.iccid)), null));
+    },
+    [RPC.hostEsimRename]: (params) => {
+      const p = profile(params);
+      const name = String((params as {name?: unknown}).name ?? '');
+      return job('rename', () => ((profiles = profiles.map((x) => (x.iccid === p.iccid ? {...x, name: name || null} : x))), null));
+    },
   };
 }

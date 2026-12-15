@@ -29,6 +29,23 @@ export const AREA_PROPERTY_TYPES: Record<string, 'string' | 'boolean' | 'number'
 };
 export const hasPropertyType = (v: unknown, kind: string) =>
   typeof v === kind && v !== null && !Array.isArray(v) && !(kind === 'number' && !Number.isFinite(v));
+
+export type Override = 'outline_count' | 'outline_overlap_count' | 'outline_offset';
+// the limits of the mower's own settings (MowerLogic.cfg), the ones per area are checked against them wherever they come in
+export const LIMITS: Record<Override, {min: number; max: number; whole: boolean}> = {
+  outline_count: {min: 0, max: 255, whole: true},
+  outline_overlap_count: {min: 0, max: 255, whole: true},
+  outline_offset: {min: -1, max: 1, whole: false},
+};
+export const inLimits = (key: Override, v: number) => {
+  const {min, max, whole} = LIMITS[key];
+  return Number.isFinite(v) && v >= min && v <= max && (!whole || Number.isInteger(v));
+};
+// a property of the right type and, for the limited ones, in their limits
+export const validProperty = (key: string, v: unknown) =>
+  hasPropertyType(v, AREA_PROPERTY_TYPES[key]) && (!(key in LIMITS) || inLimits(key as Override, v as number));
+// a heading into -pi..pi
+export const normRad = (h: number) => (h >= -Math.PI && h <= Math.PI ? h : ((((h + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI);
 // what a geojson file brings in. styles other apps add (stroke, fill) stay out, so do the planner's settings and the
 // margin of an area: set in the app, where switching them asks first (an area of the map keeps its own)
 const LEFT_OUT = ['planner', 'margin'];
@@ -138,7 +155,7 @@ export function mapFromGeoJson(
   };
   const props = (from: Record<string, unknown> | null | undefined) => {
     const out: Record<string, unknown> = {};
-    for (const k of FROM_FILE) if (hasPropertyType(from?.[k], AREA_PROPERTY_TYPES[k])) out[k] = from![k];
+    for (const k of FROM_FILE) if (validProperty(k, from?.[k])) out[k] = from![k];
     if (typeof out.type === 'string' && !TYPES.includes(out.type)) delete out.type;
     return out as MapArea['properties'];
   };
@@ -180,12 +197,12 @@ export function mapFromGeoJson(
       }
       const [lon, lat] = g.coordinates;
       // without one a station keeps its own, a new one can't be docked to
-      const given = typeof f.properties.heading === 'number' && Number.isFinite(f.properties.heading) ? f.properties.heading : null;
+      const given = typeof f.properties.heading === 'number' && Number.isFinite(f.properties.heading) ? normRad(f.properties.heading) : null;
       const position = toLocal(lon, lat);
       if (Math.hypot(position.x, position.y) > FAR) far++;
       found++;
       const i = oneDock ? 0 : docks.findIndex((d) => d.id === (id ?? ''));
-      if (i < 0 && given === null) throw new GeoJsonError('A docking station in the file has no heading. Record it with the mower instead.');
+      if (i < 0 && given === null) throw new GeoJsonError('A dock in the file has no heading. Better record it with the mower.');
       const heading = given ?? docks[i].heading;
       const dock: DockingStation = {id: id ?? generateId(), position, heading};
       if (i < 0) {

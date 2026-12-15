@@ -37,7 +37,7 @@ export function CoverInfo({cell, mode, raised, at, onClose}: {cell: CoverageCell
           cell.worst > 0 ? tr('at worst {cm} cm', {cm: fmt(cell.worst * 100, cell.worst < 0.1 ? 1 : 0)}) : null,
         ]
       : [
-          cell.wifi === null ? tr('no Wi-Fi signal kept here') : tr('{dbm} dBm on average', {dbm: Math.round(cell.wifi)}),
+          cell.wifi === null ? tr('no Wi-Fi signal saved here') : tr('{dbm} dBm on average', {dbm: Math.round(cell.wifi)}),
           cell.wifiWorst !== null ? tr('at worst {dbm} dBm', {dbm: cell.wifiWorst}) : null,
         ];
   return (

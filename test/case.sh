@@ -16,9 +16,10 @@
 # $SLOW: the seconds the pretend mower takes to answer a call that sets the pause. $NOTIFY: the push messages' settings.
 # $SETTINGS: the app's settings (/data/settings.json), $LEFTOVERS: what planner.leftovers answers, $LAST_RUN: the run
 # that ended last (/tmp/run.last). $CLOCK: what the kernel says of the clock (adjtimex's return value, 0 synced, 5 not).
-# $WGET=fail: no weather comes. $SLOWLOOP: the scheduler's first wait between two looks takes over three minutes. $LIFT:
-# the mower is taken out of the dock as its mowing direction is set.
-# $BROKEN: files that can't be written (a directory in their place). $QUIET: seconds before the mower's first robot
+# $WGET=fail: no weather comes. $WGET_FAILS: the first calls to the push server that fail, $NOTIFY_RETRY_WAIT: seconds
+# between its tries. $CLOCK_AGO: seconds since the clock was last seen synced. $PUB_SLOW: seconds its start takes to reach the broker. $SLOWLOOP: the scheduler's first wait
+# between two looks takes over three minutes. $LIFT: the mower is taken out of the dock as its mowing direction is set.
+# $BROKEN: files that can't be written (a directory in their place). $LEFT: files left from before a restart. $QUIET: seconds before the mower's first robot
 # state, $SOON: before $AREA_SOON (12). $NOSET: the mowing direction isn't set (params.set unanswered). $AFTER, $AFTER_V:
 # the robot state and the charge contacts' voltage after a failed undocking. $OS_KNOWN: what the container knew of
 # MowBite OS before a restart (/data/os), $UNANSWERED: a method the pretend mower doesn't answer. in $SCHED @D@ and @M@
@@ -32,6 +33,16 @@ pub() {
 # stand-ins for the clock's state, the weather and the scheduler's wait, ahead in the path
 mkdir -p /tmp/bin
 printf '#!/bin/sh\necho "    return value: %s (stand-in)"\n' "${CLOCK:-0}" > /tmp/bin/adjtimex
+# $WGET_FAILS: the first calls to the push server (127.0.0.1:9) that fail, the next ones work; /tmp/wget.n counts them
+if [ -n "$WGET_FAILS" ]; then
+  printf '#!/bin/sh\ncase "$*" in *127.0.0.1:9*) ;; *) exec /usr/bin/wget "$@" ;; esac\nn=$(cat /tmp/wget.n 2>/dev/null || echo 0)\necho $((n + 1)) > /tmp/wget.n\n[ $((n + 1)) -gt %s ]\n' "$WGET_FAILS" > /tmp/bin/wget
+fi
+# $CLOCK_AGO: seconds since the clock was last seen synced (this boot), with $CLOCK unsynced
+if [ -n "$CLOCK_AGO" ]; then echo "$(cat /proc/sys/kernel/random/boot_id) $(($(date +%s) - CLOCK_AGO))" > /tmp/clock.synced; fi
+# $PUB_SLOW: seconds the scheduler's start takes to reach the broker
+if [ -n "$PUB_SLOW" ]; then
+  printf '#!/bin/sh\ncase "$*" in *start_mowing*) sleep %s ;; esac\nexec /usr/bin/mosquitto_pub "$@"\n' "$PUB_SLOW" > /tmp/bin/mosquitto_pub
+fi
 [ "$WGET" != fail ] || printf '#!/bin/sh\nexit 1\n' > /tmp/bin/wget
 if [ -n "$SLOWLOOP" ]; then
   : > /tmp/slow
@@ -40,9 +51,12 @@ fi
 chmod +x /tmp/bin/*
 export PATH="/tmp/bin:$PATH"
 for b in $BROKEN; do mkdir -p "$b"; done
+for l in $LEFT; do : > "$l"; done
 [ -z "$LAST_RUN" ] || echo "$LAST_RUN" > /tmp/run.last
 [ -z "$RUN_STATE" ] || echo "$RUN_STATE" > /data/run.state
-[ -z "$RUN_DUE" ] || : > "/data/run.due.${RUN_STATE%% *}"
+# (not again when the test restarts the container: what the scheduler kept of it counts then)
+[ -z "$RUN_DUE" ] || [ -f /data/seeded ] || : > "/data/run.due.${RUN_STATE%% *}"
+: > /data/seeded
 [ -z "$WAITING" ] || echo "$WAITING" > /data/run.wait
 [ -z "$ANGLE_NORMAL" ] || echo "$ANGLE_NORMAL" > /data/angle.normal
 [ -z "$KEEP" ] || printf '%s\n' "$KEEP" > /data/params.txt

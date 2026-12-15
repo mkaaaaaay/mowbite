@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect, useRef, useState} from 'react';
+import {pressGone, takesPress} from '@/lib/pointerPress';
 import styles from './DrivePad.module.css';
 
 // one of the two pads of a remote control car: a round pad with a grip that moves one way only, 'y' up and down (up is
@@ -57,14 +58,15 @@ export default function DrivePad({
       style={{width: size, height: size}}
       data-no-swipe
       onPointerDown={(e) => {
-        if (disabled) return;
+        if (disabled || !takesPress(e)) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         move(e);
       }}
-      onPointerMove={(e) => shift !== null && move(e)}
+      onPointerMove={(e) => shift !== null && (pressGone(e) ? release() : move(e))}
       onPointerUp={release}
       onPointerCancel={release}
       onLostPointerCapture={release}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <span className={styles.arrows} aria-hidden="true" />
       <div className={styles.grip} style={{transform: `translate${axis.toUpperCase()}(${shift ?? 0}px)`}}>

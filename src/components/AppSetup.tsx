@@ -3,7 +3,8 @@
 import {tr, useLang} from '@/lib/i18n';
 import {appMowers, CONTAINER_PORT, DEMO_ID, isDemo, OS_PORT, osServesApp, parseAddress, PROBE_MS, saveAppMowers, selectMower, WS_PORT} from '@/lib/mowers';
 import {isApp} from '@/lib/native';
-import {useState, useSyncExternalStore} from 'react';
+import {clearShared} from '@/lib/saveFile';
+import {useEffect, useState, useSyncExternalStore} from 'react';
 import LogoMark from './Logo';
 import styles from './AppSetup.module.css';
 
@@ -19,6 +20,8 @@ export default function AppSetup() {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // what the app shared before this start
+  useEffect(() => void clearShared(), []);
   if (!app || hasMower) return null;
 
   // MowBite on another port than its container's, typed after the host

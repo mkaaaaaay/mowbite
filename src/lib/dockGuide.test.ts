@@ -113,6 +113,12 @@ describe('a stand', () => {
     expect(p.of - p.used).toBe(1);
   });
 
+  it('a gap in the messages starts a new stand, one late sample is no stand', () => {
+    const stand = add(add(null, around(1, 2, 0, 10)), [{t: 10, x: 1.3, y: 2}]);
+    expect(stand.t0).toBe(10);
+    expect(stand.points).toHaveLength(1);
+  });
+
   it("OpenMower's heading in a stand, across ±180°", () => {
     const stand = around(1, 2, 0, 20).map((s, i) => ({...s, h: i % 2 ? 3.13 : -3.13}));
     const p = standPoint(add(null, stand).points, 0)!;

@@ -22,6 +22,13 @@
   box-shadow: 0 -8px 30px rgb(0 0 0 / 18%);
 }
 
+/* where the sheet reaches under its STOP (a narrow phone, a wide screen) its content ends above it */
+@media (max-width: 640px), (min-width: 900px) {
+  .backdrop:has(> [data-remote-stop]) .sheet {
+    padding-bottom: var(--stop-clear);
+  }
+}
+
 .grip {
   align-self: center;
   width: 40px;
@@ -82,6 +89,11 @@
 
 .move svg {
   flex: none;
+}
+
+.limit a {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .limit {
@@ -152,6 +164,29 @@
   display: grid;
   grid-template-columns: 1fr 1.6fr;
   gap: 8px;
+}
+
+.buttons:has(> :nth-child(3)) {
+  grid-template-columns: 1fr 1fr;
+}
+
+.buttons:has(> :nth-child(3)) > :first-child {
+  order: 1;
+  grid-column: 1 / -1;
+}
+
+/* a file shown as it goes out, scrolled within the sheet */
+.preview {
+  max-height: 40vh;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius-m);
+  background: var(--tile);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* the buttons of the setup, the others compose this one */

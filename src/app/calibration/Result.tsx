@@ -5,7 +5,7 @@ import {CheckIcon, HomeIcon, UndoIcon} from '@/components/icons';
 import {useMowerActions} from '@/hooks/useMowerActions';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
 import {readState, stateLine} from '@/lib/autoUpdate';
-import {calibLines, calibRefused, calibText, changeOf, preselected, readLast, readPaths, type CalibPath, type CalibResult, type CalibValue} from '@/lib/calibration';
+import {calibLines, calibRefused, calibText, changeOf, preselected, readApart, readLast, readPaths, type CalibPath, type CalibResult, type CalibValue} from '@/lib/calibration';
 import {dayClock} from '@/lib/dates';
 import {fmt, tr} from '@/lib/i18n';
 import {ACTION, paramsYaml} from '@/lib/openmower';
@@ -67,11 +67,15 @@ export function stationAgain(values: {name: string; old: number | null; value: n
   return most > STATION_AGAIN ? most : null;
 }
 
+// the planner's warning that a value fixed on the mower was measured clearly otherwise, null without one
+const apartOf = (result: CalibResult, name: string) => result.warnings.map(readApart).find((a) => a?.name === name) ?? null;
+
 // a value of the result against the one set now: how far it changes, how sure it is, what the planner says about it.
 // children: what can be done with it
-export function ValueCard({v, children}: {v: CalibValue; children?: React.ReactNode}) {
+export function ValueCard({v, result, children}: {v: CalibValue; result: CalibResult; children?: React.ReactNode}) {
   const c = changeOf(v);
-  const quality = v.quality ? (v.ok ? tr(QUALITY[v.quality]) : tr('too inaccurate')) : null;
+  const quality = v.quality && !v.skipped ? (v.ok ? tr(QUALITY[v.quality]) : tr('too inaccurate')) : null;
+  const apart = apartOf(result, v.name);
   return (
     <section className={[styles.card, styles.result, c?.big ? styles.big : '', v.ok ? '' : styles.off].join(' ')}>
       <div className={styles.resultTop}>
@@ -104,6 +108,15 @@ export function ValueCard({v, children}: {v: CalibValue; children?: React.ReactN
         </p>
       )}
       {v.warning && !(c?.big && v.warning.startsWith('large change')) && <p className={styles.note}>{calibText(v.warning)}</p>}
+      {apart && (
+        <p className={styles.warn}>
+          {tr('Fixed at {fixed}, but this drive measured {measured} (± {sigma}). Is the fixed value right?', {
+            fixed: showValue(v.name, apart.fixed),
+            measured: showValue(v.name, apart.measured),
+            sigma: showSigma(v.name, apart.sigma),
+          })}
+        </p>
+      )}
       {children}
     </section>
   );
@@ -114,11 +127,13 @@ export function ResultInfo({result}: {result: CalibResult}) {
   const speed = typeof result.info.speed_ratio === 'number' ? result.info.speed_ratio : null;
   // each wheel's ticks a metre against RTK (from the wheels' own counters): one value for both is all OpenMower has
   const sides = typeof result.info.ticks_per_m_left === 'number' && typeof result.info.ticks_per_m_right === 'number' ? [result.info.ticks_per_m_left, result.info.ticks_per_m_right] : null;
-  if (!result.warnings.length && speed === null && !sides) return null;
+  // a fixed value measured otherwise is said on its own card
+  const warnings = result.warnings.filter((w) => !result.values.some((v) => v.name === readApart(w)?.name));
+  if (!warnings.length && speed === null && !sides) return null;
   return (
     <section className={[styles.card, styles.info].join(' ')}>
-      <b>{tr('Just for your information')}</b>
-      {result.warnings.map((w) => (
+      <b>{tr('For your information')}</b>
+      {warnings.map((w) => (
         <p key={w}>{calibText(w)}</p>
       ))}
       {speed !== null && <p>{tr('It drives at {p} % of the speed asked for.', {p: fmt(speed * 100, 0)})}</p>}
@@ -162,15 +177,15 @@ export function ResultView({
   return (
     <>
       <p className={styles.lead}>
-        {tr('From {m} m in {runs} runs and {turns} turns. Tick what to apply.', {
+        {tr('From {m} m in {runs} stretches and {turns} turns. Check what you want to apply.', {
           m: fmt(result.basedOn.m, 0),
           runs: result.basedOn.runs,
           turns: fmt(result.basedOn.turns, 0),
         })}
       </p>
       {result.values.map((v) => (
-        <ValueCard key={v.name} v={v}>
-          {v.ok ? (
+        <ValueCard key={v.name} v={v} result={result}>
+          {v.skipped ? null : v.ok ? (
             <label className={styles.take}>
               <input
                 type="checkbox"
@@ -195,7 +210,7 @@ export function ResultView({
       {error && <p className={styles.warn}>{error}</p>}
       <div className={styles.buttons}>
         <button onClick={onDrop} disabled={busy}>
-          {tr('Drop it')}
+          {tr('Discard')}
         </button>
         <button className={styles.primary} disabled={!n || busy} onClick={() => void take()}>
           {n === 1 ? tr('Apply 1 value') : tr('Apply {n} values', {n})}
@@ -210,7 +225,7 @@ export function ByHand({values}: {values: {name: string; value: number}[]}) {
   return (
     <section className={styles.card}>
       <h2>{tr('Values to enter by hand')}</h2>
-      <p className={styles.dim}>{tr("Your updater can't write them itself: an older one, or it finds no mower_params.yaml it may write.")}</p>
+      <p className={styles.dim}>{tr("Your updater can't write them itself: it's too old, or it finds no mower_params.yaml it may write to.")}</p>
       <HandLines yaml={paramsYaml(values.map((v) => [KNOWN_PATHS[v.name] ?? v.name, v.value]))} code={styles.code} />
     </section>
   );
@@ -257,14 +272,14 @@ export function Sent({
                     ? tr('1 value applied')
                     : tr('{n} values applied', {n: asked.length})
                   : line?.what === 'back'
-                    ? tr('Values set back')
+                    ? tr('Values reverted')
                     : line?.tone === 'poor'
                       ? tr('Not applied')
                       : asked.length === 1
                         ? tr('Applying 1 value')
                         : tr('Applying {n} values', {n: asked.length})}
               </h2>
-              {written && <p className={styles.dim}>{tr('in mower_params.yaml, the old ones are kept')}</p>}
+              {written && <p className={styles.dim}>{tr('in mower_params.yaml, the old ones are backed up')}</p>}
             </div>
           </div>
           <div className={styles.rows}>
@@ -289,11 +304,11 @@ export function Sent({
       {moved !== null && line?.what !== 'back' && (
         <section className={[styles.card, styles.warnCard].join(' ')}>
           <b>
-            <HomeIcon size={18} /> {tr('Record the docking station again')}
+            <HomeIcon size={18} /> {tr('Record the dock again')}
           </b>
           <p>
             {tr(
-              'The antenna sits {cm} cm differently than assumed. So the docking station lies that far off on the map, and it docks askew. Record it once again after the restart, the record page guides you.',
+              'The antenna sits {cm} cm differently than assumed. So the dock is that far off on the map, and the mower docks at an angle. Record the dock again after the restart, the record page guides you.',
               {cm: fmt(moved * 100, 0)},
             )}
           </p>
@@ -331,7 +346,7 @@ function SetBack({status, onBack, text}: {status: Record<string, string> | null;
         }}
       >
         <UndoIcon size={16} />
-        {sure ? tr('Yes, set back') : tr('Set back')}
+        {sure ? tr('Yes, revert') : tr('Revert')}
       </button>
       {error && <p className={styles.warn}>{error}</p>}
     </div>
@@ -385,7 +400,7 @@ export function LastCalibration({
           <span>{line.text}</span>
         </div>
       ) : (
-        reverted && <p className={styles.dim}>{tr('Set back on {date}, the values before apply again.', {date: dayClock(state!.at)})}</p>
+        reverted && <p className={styles.dim}>{tr('Reverted on {date}, the earlier values apply again.', {date: dayClock(state!.at)})}</p>
       )}
       {!reverted && <SetBack status={status} onBack={onBack} text={tr('Everything back to how it was before the last calibration.')} />}
     </section>

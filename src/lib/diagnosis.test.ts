@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {OM_WORDS} from './platformWords';
-import {buildDiagnosis, collapse, driveLines, gpsChanges, gpsSummary, mergePlanner, noise, planSpot, readKeptPlan, readKeptPlanner, rosEmergencies, utcOffset, whereOnMap} from './diagnosis';
+import {buildDiagnosis, collapse, type DiagnosisInput, gpsChanges, gpsSummary, mergePlanner, noise, planSpot, readKeptPlan, readKeptPlanner, rosEmergencies, utcOffset, whereOnMap} from './diagnosis';
 import {readGpsLog} from './gpslog';
 import type {Run} from './events';
 
@@ -62,6 +62,8 @@ describe('diagnosis', () => {
     const run: Run = {start: 0, end: 100, events: [{id: 'd', type: 'DOCKED', t: 50.7}], areas: [], bladeSeconds: 0, problems: 0, outcome: 'done'};
     const text = buildDiagnosis({
       run,
+      span: {from: run.start - 60, to: run.end + 60},
+      events: run.events,
       appVersion: '1',
       created: 0,
       methods: null,
@@ -74,13 +76,42 @@ describe('diagnosis', () => {
       ros: [{t: 50, level: 'WARN', text: "mower_comms_v2: Emergency reason changed from: '' to: 'LATCH, COLLISION_MULTIPLE'"}],
       plannerLines: [],
       sensors: [],
-      drive: null,
       snapshot: null,
       startMap: null,
       plans: [],
     });
     expect(text).toContain('COLLISION_MULTIPLE while docking, docked 0.7 s later');
     expect(text).toMatch(/Problems\n-+\nnone/);
+  });
+
+  it('a time span instead of a run: dates in the timeline, no raw data, no private parameter', () => {
+    const run: Run = {start: 0, end: 90000, events: [{id: 'd', type: 'DOCKED', t: 86500}], areas: [], bladeSeconds: 0, problems: 0, outcome: 'done'};
+    const text = buildDiagnosis({
+      span: {from: 0, to: 90000},
+      events: run.events,
+      appVersion: '1',
+      created: 0,
+      methods: null,
+      params: {'/mower_logic/tool_width': 0.18, '/mower_logic/ntrip_password': 'x1', '/xbot_positioning/datum_lat': 52.1},
+      kept: null,
+      map: null,
+      planner: null,
+      gps: null,
+      gpsLimit: 0.2,
+      ros: [],
+      plannerLines: [],
+      sensors: [],
+      snapshot: null,
+      startMap: null,
+      plans: [],
+    });
+    expect(text).toMatch(/^Time: \S+ \S+ to \S+ \S+, not one run$/m);
+    expect(text).not.toContain('run starts');
+    expect(text).not.toContain('Raw data');
+    expect(text).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d  event +DOCKED /m);
+    expect(text).toContain('tool_width');
+    expect(text).not.toContain('ntrip_password');
+    expect(text).not.toContain('datum_lat');
   });
 
   it('says when only pictures on the map changed since the run left the dock, without listing them', () => {
@@ -90,6 +121,8 @@ describe('diagnosis', () => {
     const text = (map: {areas: (typeof lawn)[]; docking_stations: []}) =>
       buildDiagnosis({
         run,
+        span: {from: run.start - 60, to: run.end + 60},
+        events: run.events,
         appVersion: '1',
         created: 0,
         methods: null,
@@ -102,7 +135,6 @@ describe('diagnosis', () => {
         ros: [],
         plannerLines: [],
         sensors: [],
-        drive: null,
         snapshot: null,
         startMap: {areas: [lawn], docking_stations: []},
         plans: [],
@@ -117,6 +149,8 @@ describe('diagnosis', () => {
     const run: Run = {start: 1000, end: 2000, events: [], areas: ['Garten'], bladeSeconds: 900, problems: 0, outcome: 'done'};
     const input = (plannerLines: {t: number; level: string; msg: string}[]) => ({
       run,
+      span: {from: run.start - 60, to: run.end + 60},
+      events: run.events,
       appVersion: '1',
       created: 3000,
       methods: null,
@@ -129,7 +163,6 @@ describe('diagnosis', () => {
       ros: [],
       plannerLines,
       sensors: [],
-      drive: null,
       snapshot: null,
       startMap: null,
       plans: [{t: 1001, areaId: 'g', paths: [{points: [], poseIndex: [], poses: 10, segments: []}], kept: true}],
@@ -191,9 +224,11 @@ describe('diagnosis', () => {
       outcome: 'emergency',
       jobId: 'j',
     };
-    const make = (os = false) =>
-      buildDiagnosis({
+    const make = (os = false) => {
+      const input: DiagnosisInput = {
         run,
+        span: {from: run.start - 60, to: run.end + 60},
+        events: run.events,
         appVersion: '1.3.0',
         created: 2000,
         methods: ['rpc.methods'],
@@ -209,45 +244,21 @@ describe('diagnosis', () => {
         ],
         plannerLines: [{t: 1040, level: 'INFO', msg: 'planned'}],
         sensors: [],
-        drive: null,
         snapshot: null,
         startMap: null,
         plans: [],
         os,
-      });
+      };
+      return buildDiagnosis(input);
+    };
     const text = make();
-    for (const part of ['MowBite diagnosis', 'Problems', 'GPS the minute before', 'planner INFO', '/mower_logic/gps_timeout = 15', 'dock d: 1.000, 2.000', 'Raw: GPS'])
-      expect(text).toContain(part);
-    // the filler line only in the raw part
-    expect(text.indexOf('Active Inputs')).toBeGreaterThan(text.indexOf('Raw data'));
-    expect(text).toContain('Raw: OpenMower events (event_history)');
+    for (const part of ['MowBite diagnosis', 'Problems', 'GPS the minute before', 'planner INFO', '/mower_logic/gps_timeout = 15', 'dock d: 1.000, 2.000']) expect(text).toContain(part);
+    // the filler line is left out of the summary
+    expect(text).not.toContain('Active Inputs');
     // on MowBite OS the same file without OpenMower's names
     const os = make(true);
     expect(os).not.toMatch(OM_WORDS);
     expect(os).not.toMatch(/event_history|params\/json/);
-    for (const part of ['Mower settings', '  gps_timeout = 15', 'mower log warnings/errors', 'Raw: mower log warnings and errors', 'Raw: mower events', 'log WARN        blade slow'])
-      expect(os).toContain(part);
-  });
-});
-
-describe('driveLines', () => {
-  const map = {areas: [{id: 'g', properties: {name: 'Garden'}}]} as unknown as Parameters<typeof driveLines>[1];
-  it('names the areas and the places the body got into the margins', () => {
-    const lines = driveLines(
-      {file: 'x.jsonl', areas: {g: {checked: 168, places: [], worst: 0}, n: {checked: 0, places: [], worst: 0}, k: {checked: 9, places: [[1, 2, 0.04], [3.256, -1, 0.1]], worst: 0.1}}},
-      map,
-    );
-    expect(lines).toEqual([
-      '  "Garden": 168 points checked, the body kept its margins',
-      '  "n": not driven',
-      '  "k": 9 points checked, the body got into the margins at 2 places, 10 cm the most: 1.00, 2.00 (4 cm); 3.26, -1.00 (10 cm)',
-    ]);
-  });
-  it('tells areas of the same name apart', () => {
-    const two = {areas: [{id: 'a', properties: {name: 'Lawn'}}, {id: 'b', properties: {name: 'Lawn'}}]} as unknown as Parameters<typeof driveLines>[1];
-    expect(driveLines({areas: {b: {checked: 3, places: []}}}, two)).toEqual(['  "Lawn" b: 3 points checked, the body kept its margins']);
-  });
-  it('keeps an answer it does not know as it came', () => {
-    expect(driveLines({other: 1}, null)).toEqual(['{"other":1}']);
+    for (const part of ['Mower settings', '  gps_timeout = 15', 'mower log warnings/errors']) expect(os).toContain(part);
   });
 });

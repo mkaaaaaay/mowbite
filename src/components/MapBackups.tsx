@@ -74,7 +74,7 @@ export default function MapBackups({
             {tr('Backups')}
             {backups && backups.list.length > 0 && <span className={styles.count}>{backups.list.length}</span>}
           </span>
-          <small>{tr('Back the map up, bring an older one back, save it as a file')}</small>
+          <small>{tr('Back up the map, restore an older one, save it as a file')}</small>
         </span>
       </summary>
       <div className={styles.body}>
@@ -82,15 +82,15 @@ export default function MapBackups({
       {backups ? (
         <>
           <div className={styles.row}>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('name (optional)')} maxLength={60} />
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr('Name (optional)')} maxLength={60} />
             <button className={styles.button} onClick={() => void create()} disabled={busy}>
               {tr('Create backup')}
             </button>
           </div>
           <p className={styles.dim}>
             {backups.keep
-              ? tr('Before every save the current map is backed up by itself, the last {n} of those are kept.', {n: backups.keep.auto})
-              : tr('Before every save the current map is backed up by itself, only the newest of those are kept.')}
+              ? tr('Before every save the current map is backed up automatically, and the last {n} are kept.', {n: backups.keep.auto})
+              : tr('Before every save the current map is backed up automatically, and only the newest are kept.')}
           </p>
           {backups.list.length === 0 && <p className={styles.dim}>{tr('No backups yet.')}</p>}
           <ul className={styles.list}>
@@ -126,10 +126,10 @@ export default function MapBackups({
         </>
       ) : backups === null ? (
         <p className={styles.dim}>
-          {om ? tr('Backups on the mower need MowBite running as its container. Files still work.') : tr('This mower keeps no map backups. Files still work.')}
+          {om ? tr('Backups on the mower only work when MowBite runs as a container. Files still work.') : tr('This mower keeps no map backups. Files still work.')}
         </p>
       ) : (
-        <p className={styles.dim}>{tr("The mower's backups didn't come (yet). Files still work.")}</p>
+        <p className={styles.dim}>{tr("The mower's backups haven't arrived (yet). Files still work.")}</p>
       )}
 
       <div className={styles.row}>
@@ -158,23 +158,23 @@ export default function MapBackups({
               const text = await f.text();
               const json = JSON.parse(text);
               if (isGeoJson(json)) {
-                if (!geo) throw new GeoJsonError("For GeoJSON the mower's position is needed, it isn't known yet.");
+                if (!geo) throw new GeoJsonError("GeoJSON needs the mower's position, which isn't known yet.");
                 const r = mapFromGeoJson(json, geo.datum, geo.base);
                 if (!r.changed && !r.added) throw new GeoJsonError('Nothing in the file differs from the map.');
                 geo.onLoad(r.map);
-                const note = tr('From {file}: {changed} changed, {added} new. Only in the editor so far, the mower gets it when you save the map.', {
+                const note = tr('From {file}: {changed} changed, {added} new. The mower only gets it when you save the map.', {
                   file: f.name,
                   changed: r.changed,
                   added: r.added,
                 });
                 const without = r.left
-                  ? ` ${tr("{n} areas came without the margin or planner settings in the file, set those in the app. An area already on the map keeps its own.", {n: r.left})}`
+                  ? ` ${tr("{n} areas came from the file without margin or planner settings. Set those in the app. An area already on the map keeps its own.", {n: r.left})}`
                   : '';
                 setLoaded({map: r.map, note: note + without});
               } else {
                 const r = parseMapFile(text);
                 onFile(r.map, f.name, r.datum);
-                if (r.left.length) setLeft(tr('Left out of {file}, of the wrong type: {list}.', {file: f.name, list: r.left.join('; ')}));
+                if (r.left.length) setLeft(tr('Left out of {file} because of the wrong type: {list}.', {file: f.name, list: r.left.join('; ')}));
               }
               setError(null);
             } catch (e) {

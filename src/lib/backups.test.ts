@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 // keep: the list's X-Backups-Keep, when asked with GET and net.list; os: what the mower runs (keptOs)
-const net = vi.hoisted(() => ({status: 200, list: false, keep: null as string | null, os: false as boolean | null}));
+const net = vi.hoisted(() => ({status: 200, list: false, keep: null as string | null, os: false as boolean | null, body: ''}));
 vi.mock('./mowers', () => ({
   apiBase: () => '',
   isDemo: () => false,
@@ -9,10 +9,10 @@ vi.mock('./mowers', () => ({
   mowerFetch: async (_url: string, init?: RequestInit) =>
     net.list && init?.method !== 'POST'
       ? new Response('[]', {headers: {'content-type': 'application/json', ...(net.keep ? {'X-Backups-Keep': net.keep} : {})}})
-      : new Response('', {status: net.status}),
+      : new Response(net.body, {status: net.status}),
 }));
 
-const {backupFirst, deleteBackup, keepOf, listBackups, parseMapFile, saveBackup} = await import('./backups');
+const {backupFirst, deleteBackup, keepOf, listBackups, loadBackup, parseMapFile, saveBackup} = await import('./backups');
 const {forget} = await import('./fresh');
 
 describe('deleteBackup', () => {
@@ -90,6 +90,15 @@ describe('parseMapFile', () => {
     expect(parseMapFile(JSON.stringify({areas: [odd]})).map.areas[0].properties).toEqual({type: 'mow', margin: 0.2, mine: 'kept'});
   });
 
+  it('leaves out values beyond the limits of the settings and turns a dock heading into -pi..pi', () => {
+    const odd = {...area, properties: {name: 'Bed', outline_offset: 5, outline_count: 2.5, outline_overlap_count: 3, angle: 90}};
+    const r = parseMapFile(JSON.stringify({areas: [odd], docking_stations: [{...dock, heading: 90}]}));
+    expect(r.map.areas[0].properties).toEqual({name: 'Bed', outline_overlap_count: 3, angle: 90});
+    expect(r.left).toEqual(['Bed: outline_offset, outline_count']);
+    expect(r.map.docking_stations[0].heading).toBeCloseTo(90 - 28 * Math.PI, 9);
+    expect(parseMapFile(JSON.stringify({areas: [area], docking_stations: [{...dock, heading: Math.PI}]})).map.docking_stations[0].heading).toBe(Math.PI);
+  });
+
   it('names what it left out and why a file is refused', () => {
     const odd = {...area, properties: {name: 'Bed', active: 0, mowable: 'false'}};
     expect(parseMapFile(JSON.stringify({areas: [odd, {...area, id: 'y', properties: {pin: 1}}]})).left).toEqual(['Bed: active, mowable', 'y: pin']);
@@ -103,8 +112,21 @@ describe('parseMapFile', () => {
     expect(why({areas: [{...area, id: ''}]})).toEqual(['An area in the file has no id.', undefined]);
     expect(why({areas: [area, {...area}]})).toEqual(['Two areas in the file have the same id ({id}).', 'x']);
     expect(why({areas: [{...area, outline: [null]}]})).toEqual(["Area {id} in the file has points that aren't numbers.", 'x']);
-    expect(why({areas: [area], docking_stations: [{}]})).toEqual(['A docking station in the file has no position or heading.', undefined]);
+    expect(why({areas: [area], docking_stations: [{}]})).toEqual(['A dock in the file has no position or heading.', undefined]);
     expect(why({})).toEqual(["That file doesn't look like a map.", undefined]);
+  });
+});
+
+describe('loadBackup', () => {
+  it('leaves out values beyond the limits and turns a dock heading into -pi..pi', async () => {
+    net.list = false;
+    net.status = 200;
+    const body = {areas: [{id: 'x', properties: {type: 'mow', outline_offset: -3, outline_count: 1}, outline: []}], docking_stations: [{id: 'd', position: {x: 0, y: 0}, heading: 4}]};
+    net.body = JSON.stringify(body);
+    const {map} = await loadBackup('a');
+    expect(map.areas[0].properties).toEqual({type: 'mow', outline_count: 1});
+    expect(map.docking_stations[0].heading).toBeCloseTo(4 - 2 * Math.PI, 9);
+    net.body = '';
   });
 });
 
@@ -129,11 +151,11 @@ describe('how many are kept', () => {
 
   it('says the most made by hand the container keeps', async () => {
     net.keep = 'auto=30 hand=40';
-    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('40 backups made by hand');
+    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('40 backups you made yourself');
   });
 
   it('says it without a number when the container does not tell it', async () => {
     net.keep = null;
-    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('no more backups made by hand');
+    await expect(saveBackup(map, 'mine', false)).rejects.toThrow('no more backups you made yourself');
   });
 });

@@ -8,6 +8,7 @@ import {autoMowAngle} from '@/lib/mowStripes';
 import {memo, useEffect, useId} from 'react';
 import {createPortal} from 'react-dom';
 import {BY_NAME, GROUPS, PICTURE_KEYS, PICTURES, random, type Box} from './gardenPictures';
+import RemoteStop from './RemoteStop';
 import styles from './MapLookSettings.module.css';
 
 // The garden map style, drawn from above like the pictures in the guides: the lawn mown in stripes along each area's
@@ -619,6 +620,7 @@ export function LookPicker({
           ) : null;
         })}
       </div>
+      <RemoteStop />
     </div>,
     document.body,
   );

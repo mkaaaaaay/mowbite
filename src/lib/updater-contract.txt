@@ -83,6 +83,7 @@ form status os_models <the keys of models.txt that fit this mower, commas, or ->
 form status os_ran <container>:<its restart policy>:running|stopped ...
 form status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 form status os_safety check_failed
+form status os_sounds quiet
 form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
@@ -91,7 +92,7 @@ form status sound refused <unix s> stopped|os_host|no_sound|language|no_params|m
 form status sound waiting|written <unix s>
 form status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
 form status sound_values enabled:<true|false> volume:<-1 to 100> language:<code>, each as the file has it, - when it hasn't, other when apps can't take it
-form status switch_os openmower export|stop|om|data|start [map|old [lost]]
+form status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe]]
 form status switch_os os back rolled_back|error <why>
 form status switch_os os pull|stop|drop|start|wait
 form status updater_release <its tag, v1.2.0>, none for a build of main
@@ -195,6 +196,7 @@ status os_models
 status os_ran
 status os_release
 status os_safety
+status os_sounds
 status os_stack
 status os_switch
 status parts

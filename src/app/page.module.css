@@ -329,7 +329,11 @@
 }
 
 .controls button:disabled {
-  opacity: 0.35;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 
@@ -394,9 +398,14 @@
   color: var(--error);
 }
 
+/* the reset of a stop that came with the blade, for after switching off only: plain */
+.controls .resetLater {
+  grid-column: 1 / -1;
+}
+
 .controls .resetJobButton,
 .controls .skipPathButton,
-.controls .dockTestButton {
+.controls .handEntry {
   grid-column: 1 / -1;
 }
 
@@ -422,10 +431,20 @@
   text-decoration: none;
 }
 
+/* mowing by hand: the way to its page looks like the buttons beside it */
+.controls a.handEntry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+
 /* the smaller ones under them: lower and plainer, the same family */
 .controls .resetJobButton,
 .controls .skipPathButton,
-.controls .dockTestButton,
+.controls .handEntry,
 .controls .leftoversButton {
   min-height: var(--tap);
   padding: 8px 12px;
@@ -460,13 +479,6 @@
 
 .controls .resetJob span {
   flex: 1 1 100%;
-}
-
-.controls .dockTestRuns {
-  flex: 1 1 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* left in recording mode: back to its page, or out of it */
@@ -755,13 +767,17 @@
 /* small and round at the top right of the status card, beside the first line of the headline */
 .cameraSwitch {
   composes: round from '../components/MowerSwitch.module.css';
-  position: absolute;
   top: -7px;
   right: 0;
-  width: 30px;
-  height: 30px;
   padding: 0;
   cursor: pointer;
+}
+
+/* with its element: over the composed class in whatever order the build joins the files */
+button.cameraSwitch {
+  position: absolute;
+  width: 30px;
+  height: 30px;
 }
 
 .cameraSwitch + * {

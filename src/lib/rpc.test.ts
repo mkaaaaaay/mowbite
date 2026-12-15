@@ -94,9 +94,14 @@ describe('calls while offline', () => {
   }
 
   let client: FakeClient;
+  // the login of MowBite OS set: these calls go in the box of a confirmation
+  let boxed: string[] = [];
+  const confirmed = vi.fn(async (method: string) => ({boxed: method}));
   // a fresh rpc module per test, it asks rpc.methods only once per page load
   const load = async () => {
     vi.resetModules();
+    // confirmed already: the call goes in the box without asking for the password
+    vi.doMock('./auth/login', () => ({boxNeeded: (m: string) => boxed.includes(m), confirmed, confirmedUntil: () => 1, confirmNeeded: (m: string) => new Error(m), reason: () => null}));
     vi.doMock('./mqttClient', () => ({
       getMqttClient: () => client,
       withPrefix: (t: string) => t,
@@ -116,7 +121,19 @@ describe('calls while offline', () => {
   });
   afterEach(() => {
     vi.doUnmock('./mqttClient');
+    vi.doUnmock('./auth/login');
+    boxed = [];
     vi.useRealTimers();
+  });
+
+  it('sends a call that carries a secret only in the box once the login is set', async () => {
+    const {callCommand, callRpc} = await load();
+    client.online();
+    boxed = ['host.wifi_set', 'ntrip.set'];
+    await expect(callCommand('host.wifi_set', {ssid: 'a', password: 'secret12'}, 1000)).resolves.toEqual({boxed: 'host.wifi_set'});
+    await expect(callRpc('ntrip.set', {password: 'x'})).resolves.toEqual({boxed: 'ntrip.set'});
+    expect(JSON.stringify(client.published)).not.toContain('secret12');
+    expect(confirmed).toHaveBeenCalledTimes(2);
   });
 
   it('waits for the connection, then sends and takes the answer', async () => {
@@ -365,6 +382,24 @@ describe('calls while offline', () => {
     const other = await load();
     void other.rpcMethods();
     expect(client.published[1].id.split('-')[0]).not.toBe(id.split('-')[0]);
+  });
+
+  it('sends a stop once the connection is back within its time, never after it', async () => {
+    const {callStop} = await load();
+    const soon = callStop<{ok: boolean}>('calibration.abort', {}, 5000);
+    expect(client.published).toEqual([]);
+    client.online();
+    expect(client.published.map((m) => m.method)).toEqual(['calibration.abort']);
+    client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[0].id, result: {ok: true}})));
+    await expect(soon).resolves.toEqual({ok: true});
+
+    client.offline();
+    const late = callStop('manual_mowing.blade_off', {client: 'app'}, 5000);
+    const failed = expect(late).rejects.toMatchObject({code: 'timeout'});
+    await vi.advanceTimersByTimeAsync(5000);
+    await failed;
+    client.online();
+    expect(client.published).toHaveLength(1);
   });
 
   it('sends a command only while connected, never again by itself, and still takes an answer that came late', async () => {

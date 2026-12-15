@@ -31,7 +31,7 @@ test.describe('recorded outline pass', () => {
     await expect(loop).not.toBeChecked();
 
     await loop.click();
-    await sheet.getByRole('button', {name: 'Switch on'}).click();
+    await sheet.getByRole('button', {name: 'Turn on'}).click();
     await saveAnyway(page);
     await expect(loop).toBeChecked();
     await expect(page.getByText('At walls and fences a bumper can trigger.')).toBeVisible();
@@ -68,7 +68,7 @@ test.describe('recorded outline pass', () => {
     await expect(row.getByText('Own value for this area')).toHaveCount(0);
 
     await row.getByRole('button', {name: 'on', exact: true}).click();
-    await sheet.getByRole('button', {name: 'Switch on'}).click();
+    await sheet.getByRole('button', {name: 'Turn on'}).click();
     await expect(row.getByText('Own value for this area, all areas: off.')).toBeVisible();
     await expect(row.getByText(/At walls and fences a bumper can trigger/)).toBeVisible();
   });

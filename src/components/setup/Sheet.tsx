@@ -1,6 +1,7 @@
 'use client';
 
 import {createPortal} from 'react-dom';
+import RemoteStop from '../RemoteStop';
 import styles from './Sheet.module.css';
 
 // a sheet from below over the page, closed by its own buttons or a tap beside it
@@ -15,6 +16,7 @@ export function Sheet({title, sub, onClose, children}: {title: string; sub?: str
         </div>
         {children}
       </div>
+      <RemoteStop />
     </div>,
     document.body,
   );

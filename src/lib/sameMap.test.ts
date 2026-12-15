@@ -76,6 +76,17 @@ describe('sameContent', () => {
     expect(sameContent(back, sent)).toBe(false);
   });
 
+  it("does not take the mower's old map coming again as the one sent when only what an older openmower drops differs", () => {
+    const sent = map();
+    sent.areas[0].properties.mowable = false;
+    expect(sameContent(map(), sent)).toBe(true);
+    expect(sameContent(map(), sent, map())).toBe(false);
+    expect(sameContent(map(), map(), map())).toBe(true);
+    const back = map();
+    back.areas[0].properties.name = 'Other';
+    expect(sameContent(back, {...sent, areas: [{...sent.areas[0], properties: {...sent.areas[0].properties, name: 'Other'}}, sent.areas[1]]}, map())).toBe(true);
+  });
+
   it('still spots a real change', () => {
     const back = map();
     back.areas[0].outline[1] = {x: 1.01, y: 0};

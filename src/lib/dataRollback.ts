@@ -55,19 +55,26 @@ async function read(): Promise<boolean> {
   }
 }
 
+// reads until the mower could say, a newer ask takes the place of one still trying
+let stopAsking: (() => void) | undefined;
+function ask() {
+  stopAsking?.();
+  stopAsking = askUntilAnswered(read, () => undefined, (done) => !done);
+}
+
 let started = false;
 function start() {
   if (started) return;
   started = true;
-  askUntilAnswered(read, () => undefined, (done) => !done);
+  ask();
   onTopic(TOPIC.events, (payload) => {
     const text = payload.toString();
     if (!text.includes('DATA_ROLLBACK')) return;
     const e = parseEvent(text);
     if (e?.type === 'DATA_ROLLBACK' && e.what === 'confirmed') clear();
-    else void read();
+    else ask();
   });
-  onMethodsChanged(() => void read());
+  onMethodsChanged(ask);
 }
 
 // the map is checked: the note goes and mowing by itself is free again. throws what the mower answered

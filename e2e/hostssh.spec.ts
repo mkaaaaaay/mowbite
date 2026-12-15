@@ -18,10 +18,11 @@ test.describe("root's login over ssh", () => {
     await demoWith(page, 'Host');
     await page.goto('/settings/#ssh');
     const card = page.locator('[data-ssh]');
-    const toggle = card.getByRole('switch', {name: 'Log in as root over SSH'});
+    const toggle = card.getByRole('switch', {name: 'Sign in as root over SSH'});
     const password = card.getByLabel('New password', {exact: true});
     const again = card.getByLabel('New password again');
     await expect(card).toHaveAttribute('data-ssh', 'off');
+    await expect(card).toContainText('unencrypted over MQTT in your home network, the app does not keep it. With a login it goes encrypted.');
     await expect(card.getByRole('button', {name: 'Change password'})).toHaveCount(0);
     // root has none yet: turning it on asks for one
     await toggle.click();
@@ -29,7 +30,7 @@ test.describe("root's login over ssh", () => {
     await password.fill('short');
     await again.fill('short');
     await card.getByRole('button', {name: 'Turn on'}).click();
-    await expect(card.getByRole('alert')).toHaveText('The password has 8 to 128 characters.');
+    await expect(card.getByRole('alert')).toHaveText('The password must have 8 to 128 characters.');
     await password.fill('long enough');
     await again.fill('long enoug');
     await card.getByRole('button', {name: 'Turn on'}).click();

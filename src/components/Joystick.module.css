@@ -1,26 +1,14 @@
+/* the stick of the upright layout: a pad of the remote control whose grip goes every way */
 .pad {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  border-radius: 50%;
-  border: 1px solid var(--card-border);
-  background: radial-gradient(circle, rgba(128, 128, 128, 0.14), rgba(128, 128, 128, 0.04) 70%);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
+  composes: pad from './DrivePad.module.css';
 }
 
 .active {
-  border-color: var(--accent);
-  cursor: grabbing;
+  composes: active from './DrivePad.module.css';
 }
 
 .off {
-  opacity: 0.4;
-  cursor: default;
+  composes: off from './DrivePad.module.css';
 }
 
 .cross::before,
@@ -29,7 +17,7 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  background: var(--card-border);
+  background: rgba(255, 255, 255, 0.35);
   transform: translate(-50%, -50%);
 }
 
@@ -43,15 +31,37 @@
   height: 60%;
 }
 
+/* round, its dots a cross: the two pads' rows in one */
 .knob {
+  composes: grip from './DrivePad.module.css';
+  grid-template: repeat(3, 4px) / repeat(3, 4px);
+  place-content: center;
   width: 56px;
   height: 56px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
 
-.pad:not(.active) .knob {
-  transition: transform 0.15s;
+/* with its element: over the composed class in whatever order the build joins the files */
+div.knob {
+  display: grid;
+}
+
+.knob i:nth-child(1) {
+  grid-area: 1 / 2;
+}
+
+.knob i:nth-child(2) {
+  grid-area: 2 / 1;
+}
+
+.knob i:nth-child(3) {
+  grid-area: 2 / 2;
+}
+
+.knob i:nth-child(4) {
+  grid-area: 2 / 3;
+}
+
+.knob i:nth-child(5) {
+  grid-area: 3 / 2;
 }

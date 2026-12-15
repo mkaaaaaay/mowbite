@@ -12,6 +12,8 @@ const net = vi.hoisted(() => ({
   late: undefined as Promise<void> | undefined,
   // the mower looked at, '' the page's own; t has no container that answers
   id: '',
+  // the settings file reads as this instead, not json
+  raw: undefined as string | undefined,
 }));
 vi.mock('./mowers', () => ({
   apiBase: () => (net.id ? 'http://t:8082' : ''),
@@ -30,7 +32,7 @@ vi.mock('./mowers', () => ({
       net.posted.push(net.theirs);
       return new Response('', {status: 200, headers: {'X-Settings-Version': '2'}});
     }
-    const answer = new Response(JSON.stringify(net.theirs), {headers: {'content-type': 'application/json', 'X-Settings-Version': '1'}});
+    const answer = new Response(net.raw ?? JSON.stringify(net.theirs), {headers: {'content-type': 'application/json', 'X-Settings-Version': '1'}});
     await net.late;
     return answer;
   },
@@ -298,5 +300,23 @@ describe('settings asked for before a save that arrive after it', () => {
     expect(s.settingsStore.snapshot()).toEqual({grass: false, weather: true});
     expect(net.posted).toEqual([{grass: false, weather: true}]);
     expect(keptAside()).toEqual([]);
+  });
+});
+
+describe('settings file that does not read', () => {
+  it('keeps this device\'s settings and sends them over it', async () => {
+    vi.useFakeTimers();
+    kept.clear();
+    Object.assign(net, {up: true, saves: true, container: true, theirs: {}, posted: [], raw: undefined});
+    let s = await reload();
+    s.saveSettings({...s.settingsStore.snapshot(), grass: false});
+    await vi.advanceTimersByTimeAsync(1000);
+    net.raw = '{"colors":';
+    net.posted = [];
+    s = await reload();
+    await vi.advanceTimersByTimeAsync(1000);
+    net.raw = undefined;
+    expect(s.settingsStore.snapshot()).toMatchObject({grass: false});
+    expect(net.posted.at(-1)).toMatchObject({grass: false});
   });
 });

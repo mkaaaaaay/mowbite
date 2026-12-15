@@ -70,6 +70,11 @@ cors() { [ -n "${HTTP_ORIGIN:-}" ] && from_mowbite && printf 'Access-Control-All
 # a request turned down, with why. the Status line first: busybox httpd only reads it there
 fail() { printf 'Status: %s\r\n' "$1"; cors; printf 'Content-Type: text/plain\r\n\r\n%s\n' "$2"; exit 0; }
 
+# the checksum of file $1 as a version, 0 while there's none yet: two devices starting from nothing don't overwrite each other
+file_version() { if [ -f "$1" ]; then cksum < "$1" | cut -d' ' -f1,2 | tr ' ' -; else echo 0; fi; }
+# the version a save says it started from (?v=...)
+want_version() { printf '%s' "$QUERY_STRING" | tr '&' '\n' | sed -n 's/^v=\([0-9-]*\).*$/\1/p' | head -n1; }
+
 # the posted body as file $T, one of more than $1 bytes is turned down
 read_body() {
   len=${CONTENT_LENGTH:-0}

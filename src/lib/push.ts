@@ -1,7 +1,9 @@
 import type {PluginListenerHandle} from '@capacitor/core';
+import {boxNeeded, confirmedUntil} from './auth/login';
 import {isDemo, mowerBase, mowerList} from './mowers';
-import {isApp} from './native';
+import {isApp, nativePlugin} from './native';
 import {addPush, notifyOnOs, removePush} from './notify';
+import {RPC} from './openmower';
 import {mowerAtHas} from './updates';
 
 // MowBite's own push messages in the Android app (android/.../PushPlugin.java). The app signs up with a UnifiedPush
@@ -43,13 +45,9 @@ interface Native {
 // the ntfy app: the distributor to get when there's none
 export const NTFY = 'io.heckel.ntfy';
 
-// a capacitor plugin is a proxy that answers every property, then too: a promise resolved with it takes it for another
-// promise and calls then() on the native side. so it's always handed out wrapped, and never returned from an async
-let plugin: Promise<{native: Native}> | null = null;
+// wrapped (nativePlugin), null outside the app
 export function pushPlugin(): Promise<{native: Native}> | null {
-  if (!isApp()) return null;
-  plugin ??= import('@capacitor/core').then(({registerPlugin}) => ({native: registerPlugin<Native>('MowbitePush')}));
-  return plugin;
+  return isApp() ? nativePlugin<Native>('MowbitePush') : null;
 }
 
 // fn with the plugin, null outside the app
@@ -104,6 +102,8 @@ export async function renewEndpoint(endpoint: string) {
         const sent = sentEndpoint(api);
         // (an older container would take the address for its settings). MowBite OS only for the mower looked at
         if (!sent || endpoint === sent || !((await notifyOnOs(api)) || (await mowerAtHas(api, 'phones')))) return;
+        // MowBite OS with the login set takes the new one only with a confirmation: without one the old one stays for now
+        if ((await notifyOnOs(api)) && boxNeeded(RPC.notifyPushAdd) && !confirmedUntil()) return;
         await removePush(sent, api).catch(() => {});
         await addPush(endpoint, api).then(
           () => rememberEndpoint(api, endpoint),

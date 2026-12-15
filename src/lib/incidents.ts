@@ -49,8 +49,9 @@ export interface IncidentDetail {
   left: number; // lines of the timeline the mower left out
 }
 
-export const loadJournal = () => callRpc<JournalStatus>(RPC.journalStatus);
-export const loadIncidents = () => callRpc<Incident[]>(RPC.incidentsList).then((l) => (Array.isArray(l) ? l : []));
+// params as an object: mowbite_stats turns down the empty list callRpc sends without them
+export const loadJournal = () => callRpc<JournalStatus>(RPC.journalStatus, {});
+export const loadIncidents = () => callRpc<Incident[]>(RPC.incidentsList, {}).then((l) => (Array.isArray(l) ? l : []));
 export const markIncident = (note: string) => callRpc<{id: string}>(RPC.incidentsMark, {client: 'app', note});
 // without an id all of them
 export const deleteIncidents = (id?: string) => callRpc<{deleted: number}>(RPC.incidentsDelete, id ? {client: 'app', id} : {client: 'app'});
@@ -124,10 +125,11 @@ export function incidentOf(e: MowerEvent, events: readonly MowerEvent[]): string
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // the archive piece by piece, each one checked and handed to put as it came (base64); the first call has the mower pack
-// it, until then it answers ready: false. place: with the mower's position and the real date, else without them
+// it, until then it answers ready: false. location: with the mower's position and the real date, else without them.
+// full: the whole runs (api 79), else only the window around the incident; sent only when on, older ones refuse it
 export async function downloadIncident(
   id: string,
-  place: boolean,
+  {location, full = false}: {location: boolean; full?: boolean},
   progress: (done: number, size: number) => void,
   put: (base64: string) => Promise<void>,
 ): Promise<void> {
@@ -136,7 +138,7 @@ export async function downloadIncident(
   for (let waited = 0; size < 0 || offset < size; ) {
     const r = await callRpc<{ready: boolean; data: string; sha256: string; size?: number}>(
       RPC.incidentsDownload,
-      {client: 'app', id, offset, size: PIECE_BYTES, location: place},
+      {client: 'app', id, offset, size: PIECE_BYTES, location, ...(full && {full})},
       30000,
     );
     if (!r.ready) {

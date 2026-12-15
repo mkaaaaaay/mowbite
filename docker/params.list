@@ -18,10 +18,13 @@ gps_wait_time double 0 60
 docking_approach_distance double 0 5
 docking_distance double 0 100
 docking_retry_count int 0 50
+docking_learning bool
 undock_distance double 0 100
 motor_hot_temperature double 20 150
 motor_cold_temperature double 20 150
 mow_height_mm int 0 150
 journal_enabled bool
 obstacle_mode int 0 3
+obstacle_sensitivity int 0 2
 obstacle_photos bool
+obstacle_photos_people bool

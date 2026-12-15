@@ -224,6 +224,7 @@
   position: sticky;
   bottom: calc(76px + env(safe-area-inset-bottom));
   margin-top: auto;
+  margin-right: var(--stop-room, 0px);
   padding: 15px;
   border-radius: 16px;
   border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);

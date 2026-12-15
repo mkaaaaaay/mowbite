@@ -6,8 +6,13 @@ import Nav from "@/components/Nav";
 import SwipeNav from "@/components/SwipeNav";
 import EdgeBounce from "@/components/EdgeBounce";
 import FreshPage from "@/components/FreshPage";
+import ManualMowingBar from "@/components/ManualMowingBar";
 import PushOpener from "@/components/PushOpener";
+import BladeOffWatch from "@/components/BladeOffWatch";
 import RecordingWatch from "@/components/RecordingWatch";
+import RemoteStop from "@/components/RemoteStop";
+import SaveChoice from "@/components/SaveChoice";
+import LoginLayer from "@/components/LoginLayer";
 import { colorBootScript } from "@/lib/settings";
 import { THEME_BOOT_SCRIPT } from "@/lib/themeBoot";
 import type { Metadata, Viewport } from "next";
@@ -65,6 +70,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <FreshPage />
           <PushOpener />
           <RecordingWatch />
+          <BladeOffWatch />
+          <SaveChoice />
+          <LoginLayer />
+          <RemoteStop page />
+          <ManualMowingBar />
         </div>
       </body>
     </html>

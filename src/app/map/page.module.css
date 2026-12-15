@@ -106,6 +106,7 @@
 }
 
 .cardHead h2,
+.areasCard > h2,
 .areaTools h2 {
   display: flex;
   align-items: center;
@@ -213,9 +214,12 @@
 }
 
 .orderMove button:disabled {
-  opacity: 0.35;
-  cursor: default;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
   box-shadow: none;
+  color: var(--locked-ink);
+  cursor: default;
 }
 
 /* paths, obstacles and the rest, folded under the mowing areas */
@@ -1090,6 +1094,11 @@
   padding: 4px 0;
 }
 
+/* set apart from the note of the row after it */
+.ownValueApart {
+  margin-bottom: 10px;
+}
+
 .ownLabel {
   display: flex;
   align-items: center;
@@ -1102,6 +1111,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 8px;
+}
+
+/* two choices of the same kind, no value to type beside one */
+.ownChoiceEven {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .ownChoice > button,

@@ -1,4 +1,7 @@
-import type {LightEffect, LightProfile, Lights} from '../light';
+import type {LightEffect, LightProfile, Lights, Quiet} from '../light';
+import {QUIET_HOURS} from '../quiet';
+import {demoOn} from './flags';
+import {checkedHours, checkedPercent, quietState} from './quiet';
 import {RPC} from '../openmower';
 
 // The lights of a mower with MowBite OS for the click tests (light.*), like mowbite_light answers them. The demo is an
@@ -33,10 +36,22 @@ function checked(e: LightEffect): LightEffect {
   return {effect: e.effect, colors, period: p, brightness: b};
 }
 
+// the mower's quiet time before anyone sets one
+export const QUIET_DEFAULT: Quiet = {...QUIET_HOURS, effect: 'dim', brightness: 30};
+
+function checkedQuiet(q: Quiet): Quiet {
+  const hours = checkedHours(q);
+  if (!['off', 'dim'].includes(q.effect)) throw new Error('effect is off or dim');
+  return {...hours, effect: q.effect, brightness: checkedPercent(q.brightness, 'brightness')};
+}
+
 export function demoLights(): Record<string, (params: unknown) => unknown> {
   let profile: LightProfile = {...DEFAULTS};
+  let quiet: Quiet = {...QUIET_DEFAULT};
+  // an OS from before the quiet time (window.mowbiteDemoNoQuiet)
+  const old = demoOn('NoQuiet');
   const answer = () => ({profile});
-  return {
+  const rpcs: Record<string, (params: unknown) => unknown> = {
     [RPC.lightGet]: (): Lights => ({
       states: STATES,
       effects: EFFECTS,
@@ -45,6 +60,7 @@ export function demoLights(): Record<string, (params: unknown) => unknown> {
       emergency: fx('blink', '#ff0000', 0.5),
       limits: LIMITS,
       leds: 55,
+      ...(old ? {} : quietState(quiet)),
     }),
     [RPC.lightSet]: (params) => {
       const next = (params as {profile?: LightProfile})?.profile;
@@ -59,9 +75,16 @@ export function demoLights(): Record<string, (params: unknown) => unknown> {
       checked(effect);
       return {duration: Math.min(duration ?? LIMITS.max_preview, LIMITS.max_preview), emergency: false};
     },
+    [RPC.lightQuiet]: (params) => {
+      quiet = checkedQuiet((params as {quiet: Quiet})?.quiet);
+      return {quiet};
+    },
+    // the quiet time stays as it is
     [RPC.lightReset]: () => {
       profile = {...DEFAULTS};
       return answer();
     },
   };
+  if (old) delete rpcs[RPC.lightQuiet];
+  return rpcs;
 }

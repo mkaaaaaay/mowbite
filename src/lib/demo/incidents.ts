@@ -3,6 +3,7 @@ import {emergencyFlags} from '../events';
 import type {Trigger} from '../incidents';
 import {MAX_NOTE, PIECE_BYTES} from '../incidentLimits';
 import {RPC} from '../openmower';
+import {demoFlags} from './flags';
 import {sha256Js} from '../sha256';
 
 // The journal and the incidents of a mower with MowBite OS for the click tests (journal.status, incidents.*), like the
@@ -24,6 +25,12 @@ const COLLECTING = 120;
 const BEFORE = 120;
 
 type Event = {id: string; type: string; t: number; [key: string]: unknown};
+
+// as mowbite_stats takes them: params an object or none, not a list. a click test stops the journal with a flag
+function asked(params: unknown) {
+  if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) throw new Error('params: an object');
+  if (demoFlags().mowbiteDemoJournalDown) throw new Error('the journal is not running');
+}
 
 export function demoIncidents(now: () => number, emit: (e: Event) => void, stops = false) {
   const kept: Kept[] = [];
@@ -64,13 +71,15 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
     if (!k) throw new Error('no incident with this id');
     return k;
   };
-  // the archive as text, long enough for two pieces, with its checksum
+  // the archive as text, long enough for two pieces, with its checksum; with the whole runs (full) twice as long
   const archives = new Map<string, {bytes: Uint8Array; sha256: string}>();
-  const archive = (k: Kept) => {
-    let a = archives.get(k.id);
+  const keyOf = (k: Kept, full: boolean) => `${k.id}${full ? ' full' : ''}`;
+  const archive = (k: Kept, full: boolean) => {
+    const key = keyOf(k, full);
+    let a = archives.get(key);
     if (!a) {
-      const bytes = new TextEncoder().encode(JSON.stringify({id: k.id, triggers: k.triggers, log: k.log}).padEnd(300000, ' '));
-      archives.set(k.id, (a = {bytes, sha256: sha256Js(bytes)}));
+      const bytes = new TextEncoder().encode(JSON.stringify({id: k.id, full, triggers: k.triggers, log: k.log}).padEnd(full ? 600000 : 300000, ' '));
+      archives.set(key, (a = {bytes, sha256: sha256Js(bytes)}));
     }
     return a;
   };
@@ -118,27 +127,31 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
       open(e.type, reason, e.t);
     },
     methods: {
-      [RPC.journalStatus]: () => ({
-        enabled: true,
-        problem: '',
-        bytes: 412e6,
-        max_bytes: 2048e6,
-        max_days: 14,
-        free: 9e9,
-        reserve: 1024e6,
-        runs: 41,
-        active: 12,
-        incidents: {
-          count: kept.length,
-          bytes: kept.reduce((s, k) => s + bytes(k), 0),
-          max_bytes: 512e6,
-          max_days: 30,
-          max_days_safety: 90,
-          throttled: [{kind: 'POSITION_JUMP', count: 3}],
-        },
-      }),
-      [RPC.incidentsList]: () =>
-        kept.map((k) => ({
+      [RPC.journalStatus]: (p: unknown) => {
+        asked(p);
+        return {
+          enabled: true,
+          problem: '',
+          bytes: 412e6,
+          max_bytes: 2048e6,
+          max_days: 14,
+          free: 9e9,
+          reserve: 1024e6,
+          runs: 41,
+          active: 12,
+          incidents: {
+            count: kept.length,
+            bytes: kept.reduce((s, k) => s + bytes(k), 0),
+            max_bytes: 512e6,
+            max_days: 30,
+            max_days_safety: 90,
+            throttled: [{kind: 'POSITION_JUMP', count: 3}],
+          },
+        };
+      },
+      [RPC.incidentsList]: (p: unknown) => {
+        asked(p);
+        return kept.map((k) => ({
           id: k.id,
           created: Math.floor(k.triggers[0].t),
           state: stateOf(k),
@@ -147,7 +160,8 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
           reason: k.triggers[0].reason,
           bytes: bytes(k),
           replay: 'window',
-        })),
+        }));
+      },
       [RPC.incidentsGet]: (params: unknown) => {
         const k = find((params as {id?: string})?.id);
         const t0 = k.triggers[0].t;
@@ -177,15 +191,15 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
         };
       },
       [RPC.incidentsDownload]: (params: unknown) => {
-        const {id, offset = 0, size} = (params ?? {}) as {id?: string; offset?: number; size?: number};
+        const {id, offset = 0, size, full = false} = (params ?? {}) as {id?: string; offset?: number; size?: number; full?: boolean};
         const k = find(id);
         if (stateOf(k) !== 'done') throw new Error('the incident is still collecting');
         if (!size || size < 1 || size > PIECE_BYTES) throw new Error(`size: 1 to ${PIECE_BYTES}`);
-        if (!packed.has(k.id)) {
-          packed.add(k.id);
+        if (!packed.has(keyOf(k, full))) {
+          packed.add(keyOf(k, full));
           return {ready: false, size: 0, offset, data: '', sha256: '', archive_sha256: ''};
         }
-        const all = archive(k);
+        const all = archive(k, full);
         const piece = all.bytes.subarray(offset, offset + size);
         return {ready: true, size: all.bytes.length, offset, data: toBase64(piece), sha256: sha256Js(piece), archive_sha256: all.sha256};
       },

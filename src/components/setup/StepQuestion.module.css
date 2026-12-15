@@ -50,11 +50,15 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  text-align: center;
+}
+
+/* with its element: over the composed class in whatever order the build joins the files */
+button.value {
   min-height: 64px;
   border: 2px solid transparent;
   background: var(--card);
   font-size: 17px;
-  text-align: center;
 }
 
 .value span {

@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {askLeftovers, keepArmed, leftoverAreas, leftoverPaths, leftoversHandedOut, readLeftovers, stillArmed} from './leftovers';
+import {askLeftovers, keepArmed, leftoverAreas, leftoverPaths, leftoversHandedOut, readLeftovers, START_WAIT_S, startArmed, stillArmed, watchStart} from './leftovers';
 
 const rpc = vi.hoisted(() => ({lines: [] as {t: number; msg: string}[], asked: [] as unknown[], areas: {} as Record<string, unknown>}));
 vi.mock('./rpc', () => ({
@@ -100,6 +100,49 @@ describe('leftovers armed while the card was gone', () => {
     expect(stillArmed('j', 1900)).toBeNull();
     keepArmed('j', null);
     expect(stillArmed('j', 1300)).toBeNull();
+  });
+});
+
+describe('the start after the leftovers are armed', () => {
+  const found = readLeftovers({armed: 900, areas: {a: {paths: [{}], stats: {leftovers: {left_m2: 2, pieces: 1, passes: 1}}}}});
+
+  it('starts, and not when the request was called off or the card is gone: then it stays armed for the card to say so', () => {
+    const start = vi.fn();
+    const go = (gone: boolean, connected = true) => startArmed('s', found, {gone: () => gone, connected: () => connected, start});
+    expect(go(false)).toBe('started');
+    expect(start).toHaveBeenCalledTimes(1);
+    // kept until the mower is seen mowing: a start it refuses leaves the planner armed, the card says so again
+    expect(stillArmed('s')?.found).toBe(found);
+    keepArmed('s', null);
+    expect(go(true)).toBe('away');
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stillArmed('s')?.found).toBe(found);
+    expect(go(false, false)).toBe('offline');
+    expect(start).toHaveBeenCalledTimes(1);
+    keepArmed('s', null);
+  });
+});
+
+describe('a start the mower did not take', () => {
+  it('says what is still armed after a while, not once called off', () => {
+    vi.useFakeTimers();
+    try {
+      const found = readLeftovers({armed: 900, areas: {a: {paths: [{}], stats: {leftovers: {left_m2: 2, pieces: 1, passes: 1}}}}});
+      keepArmed('w', found);
+      const said = vi.fn();
+      watchStart('w', said);
+      vi.advanceTimersByTime((START_WAIT_S - 1) * 1000);
+      expect(said).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1000);
+      expect(said).toHaveBeenCalledWith({found, seconds: 900 - START_WAIT_S});
+      const off = vi.fn();
+      watchStart('w', off)();
+      vi.advanceTimersByTime(START_WAIT_S * 1000);
+      expect(off).not.toHaveBeenCalled();
+    } finally {
+      keepArmed('w', null);
+      vi.useRealTimers();
+    }
   });
 });
 

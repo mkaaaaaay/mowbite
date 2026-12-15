@@ -108,4 +108,19 @@ describe("the way back of MowBite OS's data to an older backup", () => {
     await settled();
     expect(store.rollbackNow()).toEqual(NOTE);
   });
+
+  it('reads again after a failed read triggered by an event or by changed methods', async () => {
+    const store = await watch();
+    for (const trigger of [() => say({what: 'restored'}), () => mower.changed.forEach((l) => l())]) {
+      mower.info = new Error('timeout');
+      mower.again = [];
+      trigger();
+      await settled();
+      expect(mower.again).toHaveLength(1);
+      mower.info = {name: 'mowbite-os', data_rollback: {...NOTE, confirm: false}};
+      mower.again.splice(0).forEach((go) => go());
+      await settled();
+      expect(store.rollbackNow()).toMatchObject({confirm: false});
+    }
+  });
 });

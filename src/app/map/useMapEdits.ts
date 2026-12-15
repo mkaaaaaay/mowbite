@@ -5,7 +5,7 @@ import {mergeMaps} from '@/lib/mergeMap';
 import {sameMap} from '@/lib/sameMap';
 import {setUnsavedMap} from '@/lib/unsavedMap';
 import {useEffect, useMemo, useRef, useState} from 'react';
-import {markDrawn, mowerMap, sameOutline, type Sent} from './editing';
+import {isExternal, markDrawn, mowerMap, sameOutline, type Sent} from './editing';
 
 // The map being edited: the live map until the first edit, after that a copy of our own so updates don't overwrite
 // edits, with undo and redo steps. Kept while the app runs, a look at another tab doesn't lose them. Also notices when
@@ -49,7 +49,7 @@ export function useMapEdits(liveMap: MowerMap | null) {
   const dirty = useMemo(() => !!edited && (!base || !sameMap(edited, base)), [edited, base]);
   // the map on the mower isn't the one the edits started from: another app, device or a recording changed it.
   // saving would put the edited copy in its place and that change would be gone
-  const external = useMemo(() => !!base && !!mower && !sameMap(base, mower), [base, mower]);
+  const external = useMemo(() => isExternal(edited, base, mower), [edited, base, mower]);
   // back to the mower's map. keep: the outlines from before reducing points stay (only after a save, they
   // still match then)
   const dropEdits = (keep?: 'originals') => {
@@ -67,7 +67,7 @@ export function useMapEdits(liveMap: MowerMap | null) {
   const [mergeNote, setMergeNote] = useState<string | null>(null);
   const mergeExternal = () => {
     if (!edited || !base || !mower) return null;
-    const {map: merged, conflicts} = mergeMaps(base, edited, mower);
+    const {map: merged, conflicts, deletedThere} = mergeMaps(base, edited, mower);
     // the steps before were on the old map: undone they'd put back what the other side changed, without a warning
     setHistory([]);
     setEdited(merged);
@@ -83,7 +83,10 @@ export function useMapEdits(liveMap: MowerMap | null) {
     const changed = conflicts.filter(here);
     const deleted = conflicts.filter((id) => !here(id));
     const note = [
-      changed.length ? tr('Changed on both sides: {names}. Your version is kept there.', {names: changed.map(name).join(', ')}) : '',
+      changed.length ? tr('Changed on both sides: {names}. Your version applies there.', {names: changed.map(name).join(', ')}) : '',
+      deletedThere.length
+        ? tr('Deleted on the mower in the meantime, but changed here: {names}. Your version is kept.', {names: deletedThere.map(name).join(', ')})
+        : '',
       deleted.length ? tr('Deleted here, changed on the other side: {names}. They stay deleted.', {names: deleted.map(name).join(', ')}) : '',
     ].filter(Boolean);
     setMergeNote(note.length ? note.join(' ') : null);
@@ -106,6 +109,15 @@ export function useMapEdits(liveMap: MowerMap | null) {
     if (external && !dirty) dropEdits();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dropEdits only uses setters
   }, [external, dirty]);
+
+  // the mower's map came while nothing was edited: the steps from before were made on the one it had then
+  useEffect(() => {
+    if (!edited) {
+      setHistory((h) => (h.length ? [] : h));
+      setFuture((f) => (f.length ? [] : f));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the mower's map changes
+  }, [mower]);
 
   // the steps to redo when the last change got remembered, a change called off gives them back
   const futureThen = useRef(future);

@@ -94,7 +94,8 @@ export function nextDue(stats: Stats): number | null {
   return left.length ? Math.min(...left) : null;
 }
 
-const endpoint = () => `${apiBase()}/cgi-bin/stats`;
+export const STATS_PATH = '/cgi-bin/stats';
+const endpoint = () => apiBase() + STATS_PATH;
 
 // what stats.get, stats.part_done and stats.part_due answer
 type OsAmounts = {blade_s: number; mowed_m: number; driven_m: number; runs: number};

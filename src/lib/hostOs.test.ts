@@ -9,6 +9,8 @@ import {
   setupWifiText,
   sshLogin,
   sshPasswordProblem,
+  trialFailText,
+  trialWay,
   usbLeftState,
   usbLeftUntil,
   usbModeError,
@@ -19,6 +21,7 @@ import {
   type HostStatus,
 } from './hostOs';
 import {RPC} from './openmower';
+import type {Last} from './osUpdate';
 import {RpcError} from './rpc';
 
 const os = (more: Partial<HostOs> = {}): HostOs => ({state: 'running', reason: null, since: 100, restarts: 0, last_crash: null, revision: 'abc', ...more});
@@ -35,6 +38,11 @@ describe('the host status', () => {
     expect(parseHost('{"schema":1,"online":true}')).toEqual(EMPTY);
   });
 
+  it('is read with whether the drivers run, only as a boolean and only online', () => {
+    const hardware = (v: unknown, online = true) => parseHost(JSON.stringify({schema: 1, online, hardware: v})).hardware;
+    expect([hardware(false), hardware(true), hardware('false'), hardware(false, false)]).toEqual([false, true, undefined, undefined]);
+  });
+
   it('is read with the trial period and the last change of the WLAN', () => {
     const wifi = {state: 'failed', ssid: 'Garden', reason: 'WIFI_FAILED', message: 'no connection to Garden', t: 9};
     expect(parseHost(JSON.stringify({schema: 1, online: true, trial: true, wifi}))).toMatchObject({trial: true, wifi});
@@ -45,7 +53,7 @@ describe('the host status', () => {
     const open = (setup_wifi: unknown, online = true) => parseHost(JSON.stringify({schema: 1, online, setup_wifi})).setup_wifi;
     expect(open({until: 1793700000})).toEqual({until: 1793700000});
     expect([open(null), open({until: 'soon'}), open({}), open({until: 1793700000}, false)]).toEqual([null, null, null, null]);
-    expect(setupWifiText(1793700000)).toMatch(/^The mower's setup WLAN is open until \d\d:\d\d\.$/);
+    expect(setupWifiText(1793700000)).toMatch(/^The mower's setup Wi-Fi is open until \d\d:\d\d\.$/);
   });
 
   it('says nothing about MowBite OS once the host is gone', () => {
@@ -66,8 +74,36 @@ describe('MowBite OS off', () => {
     expect(offText(os({state: 'stopped'}))).toBe('MowBite OS is stopped.');
     expect(offText(os({state: 'down', reason: 'CRASH_LOOP', restarts: 5}))).toBe("MowBite OS isn't running: it crashed 5 times and stays off.");
     expect(offText(os({state: 'down', reason: 'CRASH_LOOP'}))).toBe("MowBite OS isn't running: it crashed several times and stays off.");
-    expect(offText(os({state: 'halted', reason: 'DATA_DIR_LOCKED'}))).toBe("MowBite OS isn't running: another MowBite OS holds the mower's data.");
+    expect(offText(os({state: 'halted', reason: 'DATA_DIR_LOCKED'}))).toBe("MowBite OS isn't running: another MowBite OS is using the mower's data right now.");
     expect(offText(os({state: 'halted'}))).toBe("MowBite OS isn't running.");
+  });
+
+  it('is not installed without a revision', () => {
+    expect(offText(os({state: 'stopped', revision: null}))).toBe("MowBite OS isn't installed on this mower.");
+  });
+});
+
+describe('a system on trial', () => {
+  const last = (more: Partial<Last> = {}): Last => ({result: 'failed', reason: 'UNHEALTHY', message: 'halted: DATA_ERROR', revision: 'r1', component: 'os', t: 1, ...more});
+
+  it('is confirmed only while MowBite OS runs', () => {
+    expect(trialWay(host(), null)).toBe('confirm');
+    for (const state of ['starting', 'stopped', 'halted'] as const) expect(trialWay(host({state}), null)).toBe('wait');
+    expect(trialWay(undefined, undefined)).toBe('wait');
+  });
+
+  it('failed when the installing update failed or was turned down', () => {
+    expect(trialWay(host({state: 'stopped', revision: null}), last())).toBe('failed');
+    expect(trialWay(host({state: 'stopped'}), last({result: 'refused'}))).toBe('failed');
+    expect(trialWay(host({state: 'stopped'}), last({result: 'installed'}))).toBe('wait');
+    expect(trialWay(host(), last())).toBe('confirm');
+  });
+
+  it('says why in words: the reason in the message, else the update', () => {
+    expect(trialFailText(last())).toBe("It can't read or prepare its data.");
+    expect(trialFailText(last({message: 'health check failed'}))).toBe("It didn't run properly after its first start.");
+    expect(trialFailText(last({reason: 'BAD_SIGNATURE', message: ''}))).toBe("The update isn't signed with a known key.");
+    expect(trialFailText(last({reason: null, message: 'disk full'}))).toBe('disk full');
   });
 });
 
@@ -98,6 +134,10 @@ describe('the restart', () => {
     expect(restartWay(host({state: 'down'}), undefined, IDLE, false)).toBe('off');
     expect(restartWay(host({state: 'down'}, []), null, IDLE, false)).toBeNull();
     expect(restartWay(undefined, LISTED, IDLE, false)).toBeNull();
+  });
+
+  it('is not offered without an installed MowBite OS', () => {
+    expect(restartWay(host({state: 'stopped', revision: null}), LISTED, IDLE, false)).toBeNull();
     expect(restartWay({...EMPTY, online: false}, LISTED, IDLE, false)).toBeNull();
   });
 
@@ -117,7 +157,7 @@ describe('a WLAN for the mower', () => {
   it('takes what the host takes: a name of 1 to 32 bytes, a password of 8 to 63 characters or 64 hex digits', () => {
     expect(wifiProblem('Garden', 'longenough', true)).toBeNull();
     expect(wifiProblem('Garden', '', false)).toBeNull();
-    expect(wifiProblem('Garden', '', true)).toBe('Enter the password of the WLAN.');
+    expect(wifiProblem('Garden', '', true)).toBe('Enter the Wi-Fi password.');
     expect(wifiProblem('Garden', 'short', true)).toMatch(/8 to 63/);
     expect(wifiProblem('Garden', 'z'.repeat(64), true)).toMatch(/8 to 63/);
     expect(wifiProblem('Garden', 'ab'.repeat(32), true)).toBeNull();
@@ -130,9 +170,9 @@ describe('a WLAN for the mower', () => {
 describe('the last change of the WLAN', () => {
   it('says what the mower does with it, a failure once with its reason', () => {
     const w = {ssid: 'Shed', reason: null, message: null, t: 1};
-    expect(wifiText({...w, state: 'trying'})).toBe('The mower tries Shed. It keeps it only once it connects.');
+    expect(wifiText({...w, state: 'trying'})).toBe('The mower tries Shed and keeps it only once it connects.');
     expect(wifiText({...w, state: 'connected'})).toBe('The mower is connected to Shed.');
-    expect(wifiText({...w, state: 'failed', reason: 'WIFI_FAILED'})).toBe("Not connected to Shed. The mower couldn't join this WLAN, the previous connection stays.");
+    expect(wifiText({...w, state: 'failed', reason: 'WIFI_FAILED'})).toBe("Not connected to Shed. The mower couldn't join this Wi-Fi, the previous connection stays.");
   });
 
   it("a start not good yet says what fails, as the host lists it", () => {
@@ -153,12 +193,17 @@ describe("a Tron's USB mode", () => {
     expect(usbModeOffered(undefined, 'airseekers_tron')).toBe(false);
   });
 
+  it('is offered on trial while MowBite OS is off and names no platform', () => {
+    expect(usbModeOffered({...listed, trial: true}, null)).toBe(true);
+    expect(usbModeOffered({...host(), trial: true}, null)).toBe(false);
+  });
+
   it('says why the host turned it down, in words for this restart', () => {
     const refused = (reason: string) => usbModeError(new RpcError(RPC.hostUsbMode, -32600, reason, {event: 'UPDATE_REFUSED', reason, message: reason}));
     expect(refused('EMERGENCY')).toBe('USB mode not started: emergency stop, reset it first');
-    expect(refused('BUSY')).toBe('USB mode not started: the mower is working or MowBite OS is starting, wait until it idles');
-    expect(refused('HOLD')).toBe('USB mode not started: an update is switching right now, wait until it is done');
-    expect(refused('NO_HOLD')).toBe("USB mode not started: MowBite OS couldn't hold the mower still, try again in a moment");
+    expect(refused('BUSY')).toBe('USB mode not started: the mower is working or MowBite OS is starting, wait until it\'s idle');
+    expect(refused('HOLD')).toBe('USB mode not started: an update is switching over right now, wait until it\'s done');
+    expect(refused('NO_HOLD')).toBe("USB mode not started: MowBite OS couldn't stop the mower, try again in a moment");
     expect(refused('UNSUPPORTED')).toBe("USB mode not started: this mower or its system can't do this");
     expect(refused('SCHEDULED_START')).toBe('USB mode not started: the schedule starts mowing soon');
     expect(usbModeError(new RpcError(RPC.hostUsbMode, 'timeout', 'host.usb_mode timed out'))).toBe('The mower did not answer.');
@@ -205,11 +250,11 @@ describe("root's login over ssh", () => {
   it('takes a password of 8 to 128 characters without control characters, entered twice the same', () => {
     const check = (p: string, again = p) => sshPasswordProblem(p, again);
     expect([check('12345678'), check('a'.repeat(128)), check('grün und blau 🙂')]).toEqual([null, null, null]);
-    expect(check('1234567')).toBe('The password has 8 to 128 characters.');
-    expect(check('a'.repeat(129))).toBe('The password has 8 to 128 characters.');
+    expect(check('1234567')).toBe('The password must have 8 to 128 characters.');
+    expect(check('a'.repeat(129))).toBe('The password must have 8 to 128 characters.');
     // counted in characters, not in bytes
     expect(check('🙂'.repeat(8))).toBeNull();
-    for (const c of ['\n', '\t', '\x00', '\x7f', '\x85']) expect(check(`password${c}`), JSON.stringify(c)).toBe('The password has no control characters.');
+    for (const c of ['\n', '\t', '\x00', '\x7f', '\x85']) expect(check(`password${c}`), JSON.stringify(c)).toBe('The password must not contain control characters.');
     expect(check('password1', 'password2')).toBe("The two passwords don't match.");
     expect(check('password1', '')).toBe("The two passwords don't match.");
   });

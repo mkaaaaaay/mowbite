@@ -9,11 +9,11 @@ async function calibrateByHand(page: Page) {
   // what it checks itself, what's to tick
   const sheet = page.getByRole('dialog', {name: 'Ready to calibrate?'});
   await expect(sheet.getByText('Position accurate to a few centimeters')).toBeVisible();
-  await expect(sheet.getByText('Tick both points above, then it starts.')).toBeVisible();
+  await expect(sheet.getByText('Check both points above, then it starts.')).toBeVisible();
   // the receiver's fix as the planner sees it (planner.calib.check)
   await expect(sheet.getByText('2.1 cm')).toBeVisible();
   await sheet.getByRole('checkbox', {name: /Room to drive/}).check();
-  await expect(sheet.getByText('Tick “You stay with it” too, then it starts.')).toBeVisible();
+  await expect(sheet.getByText('Check “You stay with it” too, then it starts.')).toBeVisible();
   await sheet.getByRole('checkbox', {name: /You stay with it/}).check();
   await sheet.getByRole('button', {name: "Let's go"}).click();
   // recording mode first: into position with the stick, then the recording started
@@ -21,10 +21,10 @@ async function calibrateByHand(page: Page) {
   await page.getByRole('button', {name: 'Start calibration'}).click();
 
   // recording mode on, the planner recording: what's missing on the tiles
-  await expect(page.getByText('Stand 10 s')).toBeVisible();
+  await expect(page.getByText('Stand still 10 s', {exact: true})).toBeVisible();
   await expect(page.getByText('Turn left', {exact: true})).toBeVisible();
   expect((await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state).toBe('AREA_RECORDING');
-  await expect(page.getByText('Let go of the stick')).toBeVisible();
+  await expect(page.getByText('Let go of the joystick')).toBeVisible();
 
   // stood, then runs of 6 m with a whole round on the spot between them, three each way
   const run: [number, number, number] = [0.5, 0, 12];
@@ -34,7 +34,7 @@ async function calibrateByHand(page: Page) {
   // a turn counts once a straight piece follows it
   await expect(page.getByText('2 of 3')).toBeVisible({timeout: 30_000});
   await demoDrive(page, [run]);
-  await expect(page.getByText('Turn round to the right')).toBeVisible({timeout: 30_000});
+  await expect(page.getByText('Turn around to the right')).toBeVisible({timeout: 30_000});
   await demoDrive(page, [right, run, right, run, right, run, [0, 0, 5]]);
 
   // worked out by itself once it's enough
@@ -47,13 +47,13 @@ test('calibrating by hand: driven, worked out, three values applied and set back
   // the values against the ones set now, three of them changed
   await expect(page.getByText('Distance per wheel turn')).toBeVisible();
   await expect(page.getByText(/Unchanged: the difference is smaller than the measuring accuracy/).first()).toBeVisible();
-  await expect(page.getByText('The IMU sits tilted: 0.3° to the side, 4.5° forward. Just a note, OpenMower has no setting for it.')).toBeVisible();
+  await expect(page.getByText('The IMU sits tilted: 0.3° to the side, 4.5° forward. Only a note, OpenMower has no setting for it.')).toBeVisible();
   // left and right on their own (the planner's info), the warning from 2 % apart
   await expect(page.getByText(/^Each wheel on its own: left 2007, right 2056 ticks\/m \(2\.4 % apart\)\.$/)).toBeVisible();
-  await expect(page.getByText(/^Left and right: the right wheel is in effect 2\.4 % smaller/)).toBeVisible();
+  await expect(page.getByText(/^Left and right: the right wheel is effectively 2\.4 % smaller/)).toBeVisible();
   // recording mode ended away from the station: asked once more
   await page.getByRole('button', {name: 'End recording mode'}).click();
-  await expect(page.getByText("It isn't on the station yet, after this the stick doesn't drive it any more.")).toBeVisible();
+  await expect(page.getByText("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.")).toBeVisible();
   await page.getByRole('button', {name: 'End it anyway'}).click();
   // (the demo mower drives home from there by itself, OpenMower stays idle where it is)
   await expect.poll(async () => (await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state).not.toBe('AREA_RECORDING');
@@ -68,9 +68,9 @@ test('calibrating by hand: driven, worked out, three values applied and set back
   // the last calibration on the page, set back to the copy before
   await page.getByRole('button', {name: 'Close'}).click();
   await expect(page.getByRole('heading', {name: 'Last calibration'})).toBeVisible();
-  await page.getByRole('button', {name: 'Set back'}).click();
-  await page.getByRole('button', {name: 'Yes, set back'}).click();
-  await expect(page.getByText(/Set back, OpenMower restarted at/)).toBeVisible({timeout: 20_000});
+  await page.getByRole('button', {name: 'Revert'}).click();
+  await page.getByRole('button', {name: 'Yes, revert'}).click();
+  await expect(page.getByText(/Reverted, OpenMower restarted at/)).toBeVisible({timeout: 20_000});
 });
 
 // the antenna 3 cm further back than entered: the docking station lies off by that, recorded again with the record
@@ -93,7 +93,7 @@ test('the docking station recorded again after the antenna moved: on the record 
   await again.click();
   // the record page, the address without ?station once it's taken: recording mode only with the station's button there
   await expect(page).toHaveURL(/\/record\/?$/);
-  const station = page.getByRole('button', {name: 'Record the docking station again'});
+  const station = page.getByRole('button', {name: 'Record the dock again'});
   await expect(station).toBeVisible();
   expect(await demoState(page)).not.toBe('AREA_RECORDING');
   await station.click();
@@ -110,10 +110,10 @@ test('driving for the calibration recommends sideways on a phone held upright', 
   await sheet.getByRole('checkbox', {name: /Room to drive/}).check();
   await sheet.getByRole('checkbox', {name: /You stay with it/}).check();
   await sheet.getByRole('button', {name: "Let's go"}).click();
-  const hint = page.getByRole('button', {name: 'Sideways recommended'});
+  const hint = page.getByRole('button', {name: 'Landscape recommended'});
   await expect(hint).toBeVisible();
   await hint.click();
-  await expect(page.getByRole('button', {name: 'Upright'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Portrait'})).toBeVisible();
   await expect(hint).toBeHidden();
 });
 
@@ -124,29 +124,29 @@ test('while driving for the calibration the dashboard leads back to it', async (
   await demoDocked(page);
   await page.getByRole('button', {name: 'Start calibration'}).click();
   const sheet = page.getByRole('dialog', {name: 'Ready to calibrate?'});
-  await expect(sheet.getByText('Tick both points above, then it starts.')).toBeVisible();
+  await expect(sheet.getByText('Check both points above, then it starts.')).toBeVisible();
   await sheet.getByRole('checkbox', {name: /Room to drive/}).check();
   await sheet.getByRole('checkbox', {name: /You stay with it/}).check();
   await sheet.getByRole('button', {name: "Let's go"}).click();
   await page.getByRole('button', {name: 'Start calibration'}).click();
-  await expect(page.getByText('Stand 10 s')).toBeVisible();
+  await expect(page.getByText('Stand still 10 s', {exact: true})).toBeVisible();
   await tab(page, '/').click();
   await expect(page.getByRole('link', {name: 'Back to calibration'})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Leave recording mode'})).toBeHidden();
   await page.getByRole('link', {name: 'Back to calibration'}).click();
   await expect(page).toHaveURL(/\/calibration\/?$/);
-  await expect(page.getByText('Stand 10 s')).toBeVisible();
+  await expect(page.getByText('Stand still 10 s', {exact: true})).toBeVisible();
 });
 
 // one on the next mow isn't driven by hand: recording mode started meanwhile is the record page's, not the calibration's
-test('a calibration on the next mowing run leaves recording mode to the record page', async ({page}) => {
+test('a calibration on the next finished mow leaves recording mode to the record page', async ({page}) => {
   test.skip(SIM, 'the demo mower only');
   await page.goto('/calibration/');
   await demoDocked(page);
-  await page.getByText('On the next mowing run').click();
+  await page.getByText('On the next mow').click();
   await page.getByRole('button', {name: 'Start calibration'}).click();
   await page.getByRole('dialog', {name: 'Ready to calibrate?'}).getByRole('button', {name: "Let's go"}).click();
-  await expect(page.getByText("It mows and measures along. You don't need to do anything.")).toBeVisible();
+  await expect(page.getByText("The mower measures while it mows. You don't need to do anything.")).toBeVisible();
   await demoAction(page, 'mower_logic:idle/start_area_recording');
   await tab(page, '/').click();
   const back = page.getByRole('link', {name: 'Back to recording'});
@@ -158,11 +158,11 @@ test('a calibration on the next mowing run leaves recording mode to the record p
 });
 
 // its start is held back like the dashboard's: in an emergency stop and for a moment after it's reset
-test('a calibration on the next mowing run starts mowing only without an emergency stop', async ({page}) => {
+test('a calibration on the next finished mow starts mowing only without an emergency stop', async ({page}) => {
   test.skip(SIM, 'the demo mower only');
   await page.goto('/calibration/');
   await demoDocked(page);
-  await page.getByText('On the next mowing run').click();
+  await page.getByText('On the next mow').click();
   await page.getByRole('button', {name: 'Start calibration'}).click();
   await page.getByRole('dialog', {name: 'Ready to calibrate?'}).getByRole('button', {name: "Let's go"}).click();
   const start = page.getByRole('button', {name: 'Start mowing'});

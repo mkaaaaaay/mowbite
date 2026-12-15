@@ -9,15 +9,15 @@ import styles from '../page.module.css';
 const STEPS: GuideStep[] = [
   {
     title: 'Edit the map',
-    text: 'On the Map tab, tap an area: its points show up, and under the map you find its settings and tools. Nothing changes on the mower until you tap Save map, until then Undo takes every step back and Redo brings it back.',
+    text: 'On the Map tab, tap an area: its points show up, and under the map you find its settings and tools. Nothing changes on the mower until you tap Save map. Until then, Undo takes back every step and Redo brings it back.',
   },
   {
     title: 'Area types',
-    text: "Mowing areas are driven on and mowed, navigation areas only driven on (e.g. a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds round the lawn is only a picture on the map, the mower ignores it. A draft is just a sketch, the mower ignores it too.",
+    text: "Mowing areas are driven on and mowed, navigation areas only driven on (for example a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds around the lawn is only a picture on the map, and a draft is only a sketch: the mower ignores both.",
   },
   {
     title: 'Leaving areas out',
-    text: "Two ways to leave an area out: with don't mow the mower still drives across it, but doesn't mow it. Without the tick at active it ignores the area completely and doesn't even drive on it (standing on it, it gets stuck). An inactive obstacle simply gets mowed over.",
+    text: "There are two ways to leave an area out: with don't mow, the mower still drives across it but doesn't mow it. Without the check mark at active, it ignores the area completely and doesn't even drive on it (if it's standing on it, it can't get off). An inactive obstacle gets mowed over.",
   },
   {
     title: 'Edit points',
@@ -25,23 +25,23 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Snapping',
-    text: "Dragged or set close to another area's corner or edge, a point snaps onto it, so the two meet without a gap. The magnet on the map switches snapping off, on a computer Alt places a single point freely.",
+    text: "If you drag or set a point close to another area's corner or edge, it snaps onto it, so the two meet without a gap. The magnet on the map turns snapping off, on a computer Alt places a single point freely.",
   },
   {
     title: 'Split area',
-    text: 'Tap Split area, set points for a line across the area (start and end outside) and tap Apply split. Both parts keep type and settings. With Cut out a shape you tap the corners of a shape inside the area instead, it becomes an area of its own.',
+    text: 'Tap Split area, set points for a line across the area (start and end outside) and tap Apply split. Both parts keep their type and settings. With Cut out a shape you tap the corners of a shape inside the area instead, it becomes an area of its own.',
   },
   {
     title: 'Merge',
-    text: 'Tap Merge and then the second area, then Apply merge under the map. The two have to touch or overlap. The new area keeps the name, type and settings of the one picked first. Is the second one of another type, it says what that changes and asks once more: an obstacle merged into a mowing area gets mowed over.',
+    text: 'Tap Merge and then the second area, then Apply merge under the map. The two have to touch or overlap. The new area keeps the name, type and settings of the one picked first. If the second one is of another type, the app says what that changes and asks once more: an obstacle merged into a mowing area gets mowed over.',
   },
   {
-    title: 'Take out',
-    text: 'If an area lies over another one, e.g. a path over the lawn, pick the lawn, tap Take out, then the path and Take out under the map. The part under the path drops out of the lawn, the path stays as it is. If it lies fully inside, the rest is split in two through it.',
+    title: 'Subtract',
+    text: 'If an area lies over another one, for example a path over the lawn, pick the lawn, tap Subtract, then the path and Subtract under the map. The part under the path drops out of the lawn, the path stays as it is. If the path lies fully inside the lawn, it splits the rest in two.',
   },
   {
-    title: 'Lay against',
-    text: 'For a whole edge at once: pick e.g. a bed, tap Lay against, then the lawn next to it and Lay against under the map. Its corners close to the lawn move onto the lawn\'s edge, the slider sets how far they may be off. A mowing area stays as it is, unless both are.',
+    title: 'Align',
+    text: "For a whole edge at once: pick a bed, for example, tap Align, then the lawn next to it and Align under the map. The bed's corners close to the lawn move onto the lawn's edge, the slider sets how far away they may be at most. A mowing area stays as it is, unless both are mowing areas.",
   },
   {
     title: 'Reduce points',
@@ -49,15 +49,15 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Mow angle',
-    text: 'The mow angle is the direction of the lanes. With a mowing area picked you set it with the slider (on a phone at the bottom of the map), − and + change it by 1°, the map shows the lanes meanwhile. You can type it in under Mowing settings.',
+    text: 'The mow angle is the direction of the lanes. With a mowing area picked, you set it with the slider (on a phone at the bottom of the map), − and + change it by 1°, and the map shows the lanes while you do. You can type it in under Mowing settings.',
   },
   {
     title: 'Mowing order',
-    text: 'With no area picked (tap next to the areas, or All areas), the list of the areas under the map is the mowing order. With ↑ and ↓ an area comes earlier or later, the numbers on the map change along. This too only counts after Save map.',
+    text: 'With no area picked (tap next to the areas, or All areas), the list of the areas under the map is the mowing order. With ↑ and ↓ an area comes earlier or later, and the numbers on the map change with it. This too only applies after Save map.',
   },
   {
     title: 'Real edges',
-    text: "When recording, the mower keeps the path of its middle: that's the line. Its body reaches further though, up to the dashed line, the real edge. So the green strip between them is lawn too. The dashed line needs your mower's sizes (Settings, Your mower).",
+    text: "When recording, the mower keeps the path of its middle: that's the line. Its body reaches further though, up to the dashed line, the real edge. So the green strip between them is lawn too. The dashed line only shows with your mower's dimensions (Settings › The mower itself, its dimensions). No mower drove a line you drew by hand. For a mowing or navigation area, Drawn line sets what it is for the MowBite Planner: a hard edge that no part of the mower goes past, or the path of the mower's middle, like a recorded area. On MowBite OS a drawn obstacle has this choice too: a hard edge, or like a recorded obstacle, where the mower keeps its middle outside the line and its body may reach a little past it.",
   },
   {
     title: 'Simulate the drive',
@@ -65,15 +65,15 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Map style',
-    text: 'Pick the map style under the map layers, Map settings: Plain shows colored areas, Garden draws the garden from above (off until you pick it). In Garden, paths, obstacles and decoration get a picture matching their name. Select one to change it below the map under Picture on the map, along with its color, size, direction and the ground under it. Light and shadows, the season, the lawn growing back and a mowing edge can be switched on one by one.',
+    text: 'Pick the map style under the map layers, Map settings: Plain shows colored areas, Garden draws the garden from above (off until you pick it). In Garden, paths, obstacles and decoration get a picture matching their name. Select one to change it below the map under Picture on the map, along with its color, size, direction and the ground under it. Light and shadows, the season, the lawn growing back and a mowing edge can be turned on one by one.',
   },
   {
     title: 'Decorate',
-    text: "In the garden style the map settings (layers on the map) have Decorate. It sets pictures that stand by themselves, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't drive round them.",
+    text: "In the Garden style, you find Decorate in the map settings (layers on the map). It places pictures that stand freely on the map, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't avoid them.",
   },
   {
     title: 'Save and backups',
-    text: "Save map sends the map to the mower. With MowBite running as a container on the mower, the old map is backed up first: under the map at Backups (no area picked) Preview shows it and Restore brings it back. Backups and downloaded maps keep the mower's reference point (datum). One made with another reference point or without one is warned of before restoring: its areas would lie off.",
+    text: "Save map sends the map to the mower. With MowBite running as a container on the mower, the old map is backed up first: under the map at Backups (no area picked) Preview shows it and Restore brings it back. Backups and downloaded maps keep the mower's reference point (datum). If a map has a different reference point or none, the app warns you before restoring: its areas would be off.",
   },
 ].map((s, i) => ({...s, Art: EDITOR_ART[i]}));
 

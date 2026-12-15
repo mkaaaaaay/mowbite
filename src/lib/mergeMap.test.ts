@@ -38,6 +38,27 @@ describe('mergeMaps', () => {
     expect(conflicts).toEqual(['a']);
   });
 
+  it('keeps their outline when only properties changed here, and names an area they deleted', () => {
+    const mine = map(area('a', 'Mine'), area('b', 'Back'), area('c', 'Side'));
+    const theirs = map(area('a', 'Front', 5), area('b', 'Back'));
+    const {map: m, conflicts, deletedThere} = mergeMaps(base, mine, theirs);
+    expect(m.areas[0].properties.name).toBe('Mine');
+    expect(m.areas[0].outline[0].x).toBe(5);
+    expect(conflicts).toEqual([]);
+    expect(deletedThere).toEqual([]);
+    const gone = mergeMaps(base, map(area('a', 'Front'), area('b', 'Back'), area('c', 'Changed')), theirs);
+    expect(gone.deletedThere).toEqual(['c']);
+    expect(gone.conflicts).toEqual([]);
+    expect(names(gone.map)).toEqual(['Front', 'Back', 'Changed']);
+  });
+
+  it('keeps my outline and properties where both changed them, theirs where only they did', () => {
+    const mine = map(area('a', 'Mine', 3), area('b', 'Back'), area('c', 'Side'));
+    const {conflicts, map: m} = mergeMaps(base, mine, map(area('a', 'Theirs', 5), area('b', 'Back'), area('c', 'Side')));
+    expect(conflicts).toEqual(['a']);
+    expect(m.areas[0]).toEqual(area('a', 'Mine', 3));
+  });
+
   it('keeps a new mowing order from either side', () => {
     const reordered = map(area('c', 'Side'), area('a', 'Front'), area('b', 'Back'));
     expect(names(mergeMaps(base, reordered, base).map)).toEqual(['Side', 'Front', 'Back']);

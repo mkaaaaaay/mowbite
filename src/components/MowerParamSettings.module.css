@@ -12,6 +12,20 @@
   border-top: 1px solid var(--card-border);
 }
 
+/* a switch that belongs to the one above it, pale while that one is off (its (i) still opens) */
+.under {
+  padding: 0 0 9px 16px;
+  border-top: none;
+}
+
+.locked {
+  opacity: 0.45;
+}
+
+.locked .check {
+  cursor: not-allowed;
+}
+
 .line {
   display: flex;
   align-items: center;

@@ -22,6 +22,15 @@ describe('gpsQuality', () => {
     expect(gpsQuality(999)).toBe('none');
     expect(gpsQuality(undefined)).toBe('none');
   });
+
+  it('takes an accuracy that is no number or below zero for no fix, a limit that is none for the usual one', () => {
+    expect(gpsQuality(NaN)).toBe('none');
+    expect(gpsQuality(null as unknown as number)).toBe('none');
+    expect(gpsQuality(-1)).toBe('none');
+    expect(gpsQuality(Infinity)).toBe('none');
+    expect(gpsQuality(0.35, NaN)).toBe('poor');
+    expect(gpsQuality(0.12, NaN)).toBe('float');
+  });
 });
 
 describe('plainIdle', () => {
@@ -47,6 +56,9 @@ describe('statusText', () => {
     expect(inCalibration(driving)).toBe(true);
     expect(inCalibration({current_state: 'IDLE', current_sub_state: ''})).toBe(false);
     expect(statusText(driving, false, 'unknown')).toBe('Calibration drive running');
+  });
+  it('says MowBite OS drives straight ahead to find its heading', () => {
+    expect(statusText({current_state: 'IDLE', current_sub_state: 'ALIGNING', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Finding its heading');
   });
   it('says a MowBite OS that runs as no mower yet waits for the choice', () => {
     expect(statusText({current_state: 'SETUP', current_sub_state: 'PLATFORM', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Choose the mower');
@@ -97,11 +109,12 @@ describe('chargeStateText', () => {
     expect(chargeStateText('Something new')).toBe('Something new');
   });
 
-  it("has MowBite OS's Fast Charge in german", () => {
+  it("has MowBite OS's Fast Charge without a stage, it comes while pre-charging too", () => {
     vi.stubGlobal('document', {documentElement: {lang: 'en'}});
     setLangChoice('de');
     try {
-      expect(chargeStateText('Fast Charge')).toBe('Schnellladen');
+      expect(chargeStateText('Fast Charge')).toBe('Lädt');
+      expect(chargeStateText('Fast Charge (CC)')).toBe('Schnellladen (CC)');
     } finally {
       setLangChoice('en');
       vi.unstubAllGlobals();

@@ -1,29 +1,35 @@
 # MowBite privacy policy
 
-MowBite is an app for OpenMower robot mowers. It talks directly to your mower in your own network.
+MowBite is an app for robot mowers with OpenMower or MowBite OS. It talks directly to your mower in your own network.
 
-- **No account, no cloud, no tracking.** The app has no analytics, no ads and no server of its own. The developer receives no data from the app.
+- **No account, no cloud, no tracking.** The app has no analytics, no ads and no server of its own. The app sends the developer no data. Only the mower takes part in the device count below, and you can turn that off.
 - **Mower data stays local.** The map, position, tracks, sensor values, schedule and settings are exchanged only between the app and the MowBite container on your mower. The mower's address and your settings are stored on your device.
+- **Device count, on until you turn it off.** At most once a day the mower sends a report to count.mowbite.com: a random ID, made once on the mower and not taken from its hardware, the system (MowBite OS or OpenMower), the model, and the version and update channel of its MowBite software. On MowBite OS the mower's own system sends it, on OpenMower the MowBite Updater with its own version and channel. If sending fails, nothing happens and nothing is sent again. count.mowbite.com runs on Cloudflare: as with any request, Cloudflare sees the IP address and derives the country from it. The counter does not store the IP address and keeps no access log. It keeps only the last report of each ID, with its day and country (two letters, no city or region), and deletes it after 90 days. The data is stored in the EU and only used to count how many mowers use MowBite. You switch the report off in the app under "Count this mower" (on MowBite OS, and with the MowBite Updater from version 1.6.0 in its card), which also deletes the ID; on the MowBite Updater also with count 0 in its configuration. If you switch it on again, a new ID is made. More: https://mowbite.com/privacy/#counter
 - **Optional services you switch on yourself.** Each of them receives your IP address, as with any internet request:
   - Aerial imagery under the map: map tiles are loaded from the imagery service you choose (state or national survey offices, for Finland the servers of Kapsi, Esri with a key of your own, or a source you enter). The service sees which map section is requested, which is roughly where your garden is.
   - Weather and rain forecast: Open-Meteo receives the mower's position, rounded to about a kilometer.
   - Update check, when you tap "Check now" in the settings: asks GitHub for the newest MowBite release. The MowBite Updater on the mower asks GitHub and its image registry (ghcr.io) for new versions by itself every 6 hours.
   - Notifications: sent by the container on your mower to the ntfy server you enter (to ntfy.sh if you enter none), not by the app. A message holds its title, its text and, if entered, MowBite's address in your home network for the links in it. Messages on your phone go through the server of the app that delivers them there (e.g. ntfy).
+  - SMS, on a mower with MowBite OS and a modem: the mower sends SMS through its mobile provider to the numbers you enter. The numbers stay on the mower. An alarm SMS to a number that gets the position holds the mower's coordinates and a Google Maps link; Google only learns the position if the recipient opens the link.
+  - Alarm map link: when you tap "Open in Google Maps" on the alarm card, the last known position of the mower is sent to Google Maps. Google sees it together with your IP address and, if you are signed in, can link it to your account.
 - **Deleting data:** uninstalling the app removes everything it stored on your device.
 
-Questions about privacy: open an issue at https://github.com/mkaaaaaay/mowbite/issues
+Questions about privacy: contact@mowbite.com or an issue at https://github.com/mkaaaaaay/mowbite/issues
 
 ## Datenschutzerklärung (Deutsch)
 
-MowBite ist eine App für Mähroboter mit OpenMower. Sie spricht direkt mit deinem Mäher im eigenen Netz.
+MowBite ist eine App für Mähroboter mit OpenMower oder MowBite OS. Sie spricht direkt mit deinem Mäher im eigenen Netz.
 
-- **Kein Konto, keine Cloud, kein Tracking.** Die App hat keine Analyse, keine Werbung und keinen eigenen Server. Der Entwickler erhält keine Daten aus der App.
+- **Kein Konto, keine Cloud, kein Tracking.** Die App hat keine Analyse, keine Werbung und keinen eigenen Server. Die App schickt dem Entwickler keine Daten. Nur der Mäher nimmt an der Geräte-Zählung unten teil, und die kannst du abschalten.
 - **Mäherdaten bleiben lokal.** Karte, Position, Spuren, Sensorwerte, Zeitplan und Einstellungen werden nur zwischen der App und dem MowBite-Container auf deinem Mäher ausgetauscht. Die Adresse des Mähers und deine Einstellungen liegen auf deinem Gerät.
+- **Geräte-Zählung, an, bis du sie abschaltest.** Höchstens einmal am Tag schickt der Mäher eine Meldung an count.mowbite.com: eine zufällige Kennung, die einmal auf dem Mäher erzeugt wird und nicht aus seiner Hardware stammt, das System (MowBite OS oder OpenMower), das Modell sowie Version und Update-Kanal seiner MowBite-Software. Auf MowBite OS schickt das System des Mähers sie, auf OpenMower der MowBite Updater mit seiner eigenen Version und seinem Kanal. Schlägt das fehl, passiert nichts, und es wird nicht wiederholt. count.mowbite.com läuft über Cloudflare: Wie bei jeder Anfrage sieht Cloudflare die IP-Adresse und leitet daraus das Land ab. Der Zähler speichert die IP-Adresse nicht und führt kein Zugriffsprotokoll. Er behält je Kennung nur die letzte Meldung mit dem Tag und dem Land (zwei Buchstaben, keine Stadt oder Region) und löscht sie nach 90 Tagen. Die Daten liegen in der EU und dienen nur dazu, zu zählen, wie viele Mäher MowBite nutzen. Abschalten lässt sich die Meldung in der App unter „Diesen Mäher mitzählen“ (bei MowBite OS und beim MowBite Updater ab Version 1.6.0 in seiner Karte), dann wird auch die Kennung gelöscht; beim MowBite Updater außerdem mit count 0 in seiner Konfiguration. Schaltest du sie wieder ein, entsteht eine neue Kennung. Mehr: https://mowbite.com/de/privacy/#counter
 - **Dienste, die du selbst einschaltest.** Jeder davon erfährt deine IP-Adresse, wie bei jeder Anfrage im Internet:
   - Luftbilder unter der Karte: Die Kacheln kommen vom gewählten Bilddienst (Landes- oder Staatsvermessung, für Finnland die Server von Kapsi, Esri mit eigenem Schlüssel oder eine eigene Quelle). Der Dienst sieht den angefragten Kartenausschnitt, also ungefähr, wo dein Garten liegt.
   - Wetter und Regenvorhersage: Open-Meteo erhält die auf etwa einen Kilometer gerundete Position des Mähers.
   - Update-Prüfung, wenn du in den Einstellungen auf „Jetzt prüfen“ tippst: fragt GitHub nach der neuesten MowBite-Version. Der MowBite Updater auf dem Mäher fragt GitHub und dessen Image-Registry (ghcr.io) alle 6 Stunden von selbst nach neuen Versionen.
   - Benachrichtigungen: verschickt der Container auf deinem Mäher an den ntfy-Server, den du einträgst (ohne eingetragenen Server an ntfy.sh), nicht die App. Eine Nachricht enthält Titel, Text und, falls eingetragen, die Heimnetz-Adresse von MowBite für die Links darin. Nachrichten auf dein Handy laufen über den Server der App, die sie dort zustellt (z. B. ntfy).
+  - SMS, bei einem Mäher mit MowBite OS und Modem: Der Mäher schickt SMS über seinen Mobilfunkanbieter an die Nummern, die du einträgst. Die Nummern bleiben auf dem Mäher. Eine Alarm-SMS an eine Nummer, die die Position bekommt, enthält die Koordinaten des Mähers und einen Link zu Google Maps; Google erfährt die Position nur, wenn der Empfänger den Link öffnet.
+  - Alarm-Link zur Karte: Wenn du auf der Alarm-Karte „In Google Maps öffnen“ tippst, geht die letzte bekannte Position des Mähers an Google Maps. Google sieht sie zusammen mit deiner IP-Adresse und kann sie, wenn du angemeldet bist, deinem Konto zuordnen.
 - **Daten löschen:** Mit der Deinstallation ist alles weg, was die App auf deinem Gerät gespeichert hat.
 
-Fragen zum Datenschutz: ein Issue auf https://github.com/mkaaaaaay/mowbite/issues anlegen
+Fragen zum Datenschutz: contact@mowbite.com oder ein Issue auf https://github.com/mkaaaaaay/mowbite/issues

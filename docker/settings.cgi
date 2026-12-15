@@ -8,8 +8,6 @@
 # (and its version, for MowBite's page on another origin to read)
 vcors() { cors && printf 'Access-Control-Expose-Headers: X-Settings-Version\r\n'; }
 F=/data/settings.json
-# 0 while nothing is stored yet, so two devices starting from nothing don't overwrite each other either
-version() { if [ -f "$F" ]; then cksum < "$F" | cut -d' ' -f1,2 | tr ' ' -; else echo 0; fi; }
 # first and last character that isn't white space
 ends() { tr -d ' \t\r\n' < "$1" | sed -n '1{s/^\(.\).*/\1/p;}'; tr -d ' \t\r\n' < "$1" | tail -c 1; }
 
@@ -33,14 +31,14 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
     printf 'Content-Type: text/plain\r\n\r\nnot a json object\n'
     exit 0
   fi
-  want=$(printf '%s' "$QUERY_STRING" | tr '&' '\n' | sed -n 's/^v=\([0-9-]*\).*$/\1/p' | head -n1)
+  want=$(want_version)
   # the check and the save at once, and the answer what was saved: two devices saving together take turns
   exec 9> /tmp/settings.lock && flock 9
-  if [ -n "$want" ] && [ -f "$F" ] && [ "$want" != "$(version)" ]; then
+  if [ -n "$want" ] && [ -f "$F" ] && [ "$want" != "$(file_version "$F")" ]; then
     rm -f "$T"
     printf 'Status: 409 Conflict\r\n'
     vcors
-    printf 'X-Settings-Version: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$(version)"
+    printf 'X-Settings-Version: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$(file_version "$F")"
     cat "$F"
     exit 0
   fi
@@ -48,5 +46,5 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 fi
 
 vcors
-printf 'X-Settings-Version: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$(version)"
+printf 'X-Settings-Version: %s\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n' "$(file_version "$F")"
 cat "$F" 2>/dev/null || printf '{}'

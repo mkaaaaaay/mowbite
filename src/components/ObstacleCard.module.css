@@ -18,6 +18,43 @@
   font-size: var(--text-m);
 }
 
+.details,
+.beside {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* in a row of the activity: below its line, on the computer the photo beside the rest */
+.beside {
+  padding: 2px 12px 14px;
+  font-size: var(--text-m);
+}
+
+/* how sure above the buttons, they fit beside each other there */
+.beside .foot > span {
+  flex-basis: 100%;
+}
+
+@media (min-width: 900px) {
+  .beside:has(> .photo) {
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    grid-template-rows: repeat(3, auto) 1fr;
+    gap: 8px 16px;
+    align-items: start;
+  }
+
+  .beside:has(> .photo) > * {
+    grid-column: 2;
+  }
+
+  .beside:has(> .photo) > .photo {
+    grid-column: 1;
+    grid-row: 1 / -1;
+  }
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -75,16 +112,18 @@
 
 .foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .foot > span {
   margin-right: auto;
+  white-space: nowrap;
 }
 
 /* beside the score, as wide as their words */
-.del {
+.foot button {
   width: auto;
   display: inline-flex;
   align-items: center;

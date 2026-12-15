@@ -1,0 +1,89 @@
+/* the page's frame and cards like recording mode's */
+.page {
+  composes: page from '../record/page.module.css';
+}
+
+.main {
+  composes: main from '../record/page.module.css';
+}
+
+.card {
+  composes: card from '../record/page.module.css';
+}
+
+.dim {
+  composes: dim from '../record/page.module.css';
+}
+
+.warn {
+  composes: warn from '../record/page.module.css';
+}
+
+.backdrop {
+  composes: backdrop from '../record/page.module.css';
+}
+
+.dialog {
+  composes: dialog from '../record/page.module.css';
+}
+
+.buttons {
+  composes: buttons from '../record/page.module.css';
+}
+
+.primary {
+  composes: primary from '../record/page.module.css';
+}
+
+.danger {
+  composes: danger from '../record/page.module.css';
+}
+
+.hideOnPhone {
+  composes: hideOnPhone from '../record/page.module.css';
+}
+
+/* blade on and blade off upright: side by side, each at its own place */
+.blade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* the question before it starts: the words scroll, the answers stay at its foot, also on a low screen held sideways */
+.ask {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+}
+
+.ask > div:first-of-type {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ask p {
+  margin: 0;
+}
+
+/* the blade running as the page opens: said above the words, blade off first and filled */
+.runs {
+  color: var(--error);
+  font-weight: 700;
+}
+
+.card .off {
+  border-color: var(--stop-red);
+  background: var(--stop-red);
+  color: #fff;
+}
+
+.card .plain {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}

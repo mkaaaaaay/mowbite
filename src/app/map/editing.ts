@@ -1,4 +1,5 @@
 import type {MowerMap, Point} from '@/hooks/useMowerMap';
+import {inLimits, LIMITS, type Override} from '@/lib/geojson';
 import {fmt, tr} from '@/lib/i18n';
 import {isPin, PIN_SIDE} from '@/lib/mowerBody';
 import {sameContent, sameMap} from '@/lib/sameMap';
@@ -12,7 +13,7 @@ export type UpdateArea = (patch: Partial<AreaProperties>, undoable?: boolean) =>
 // the same points, also when they came back from the mower after a save
 export const sameOutline = (a: Point[], b: Point[]) => a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y));
 
-// map contract: a ring drawn or reshaped by hand is a hard edge (drawn true) without the body that recorded it, one only
+// map contract: a ring drawn or reshaped by hand (drawn true) has no body that recorded it, drawnEdge says what it is, one only
 // recorded by driving is the path of the mower's middle. the rings new or reshaped from prev to next get it, pins aren't rings
 export function markDrawn(next: MowerMap, prev: MowerMap | null): MowerMap {
   const before = new Map(prev?.areas.map((a) => [a.id, a.outline]));
@@ -52,7 +53,11 @@ export type Sent = {map: MowerMap; over: MowerMap | null};
 // the mower's map the editor goes on from: the one sent while the mower's is still the one before, or back as the mower
 // wrote it. another one is a change from somewhere else
 export const mowerMap = (live: MowerMap | null, sent: Sent | null) =>
-  sent && (live === sent.over || (!!live && sameContent(live, sent.map))) ? sent.map : live;
+  sent && (live === sent.over || (!!live && sameContent(live, sent.map, sent.over))) ? sent.map : live;
+
+// the mower's map isn't the one the edits started from (no start at all counts as one when there are edits and a map now)
+export const isExternal = (edited: MowerMap | null, base: MowerMap | null, mower: MowerMap | null) =>
+  !!mower && (base ? !sameMap(base, mower) : !!edited);
 
 // a job the mower interrupted (offered: reset_job) keeps the lanes of the map it had: a replace with more than pins changed ends it
 export const endsJob = (offered: boolean, before: MowerMap | null, next: MowerMap) => offered && !(before && onlyPinsChanged(before, next));
@@ -90,25 +95,52 @@ export function pinTiles(looks: readonly string[]): string[] {
 
 export const AREA_TYPES = [
   {value: 'mow', label: 'Mowing area', hint: 'driven on and mowed'},
-  {value: 'nav', label: 'Navigation area', hint: 'driven on but not mowed, e.g. a path between two lawns'},
-  {value: 'obstacle', label: 'Obstacle', hint: 'no-go zone, keep it inside a mowing area'},
-  {value: 'decor', label: 'Decoration', hint: 'only a picture on the map, the mower ignores it (lying in a lawn, it mows over it)'},
+  {value: 'nav', label: 'Navigation area', hint: 'driven on but not mowed, for example a path between two lawns'},
+  {value: 'obstacle', label: 'Obstacle', hint: 'not driven on, should lie inside a mowing area'},
+  {value: 'decor', label: 'Decoration', hint: 'only a picture on the map, the mower ignores it (if it lies in a lawn, the mower mows over it)'},
   {value: 'draft', label: 'Draft', hint: 'ignored by the mower'},
 ];
 
+// the areas whose drawn line can be the path of the mower's middle: mowing and navigation areas, not one the lanes go
+// around, and obstacles where the planner takes it for them (obstacles, OBSTACLE_EDGE_API), else their line is hard
+export const edgeChoice = (p: AreaProperties, obstacles = false) =>
+  p.drawn === true && (p.type === 'obstacle' ? obstacles : (p.type === 'mow' || p.type === 'nav') && p.mow_around !== true);
+// what the drawn line counts as: its own value, without one what the planner says it takes on an active area or any
+// obstacle. only "centre" is the path of the middle, anything else and nothing at all is a hard edge
+export const drawnEdge = (p: AreaProperties, plannerDefault?: string): 'hard' | 'centre' =>
+  (p.drawn_edge ?? (p.active !== false || p.type === 'obstacle' ? plannerDefault : undefined)) === 'centre' ? 'centre' : 'hard';
+// a change of the area that takes the choice away takes its value along
+export const withEdge = (area: Area, patch: Partial<AreaProperties>, obstacles = false): Partial<AreaProperties> =>
+  area.properties.drawn_edge !== undefined && !edgeChoice({...area.properties, ...patch}, obstacles) ? {...patch, drawn_edge: undefined} : patch;
+
+// an obstacle the mower keeps out of
+export const activeObstacle = (area: Area) => area.properties.type === 'obstacle' && area.properties.active !== false;
 // an active obstacle given another type: the mower no longer keeps out of it and plans over the place
-export const obstacleLost = (area: Area, type: string | undefined) =>
-  area.properties.type === 'obstacle' && area.properties.active !== false && type !== 'obstacle';
+export const obstacleLost = (area: Area, type: string | undefined) => activeObstacle(area) && type !== 'obstacle';
 
 export const typeLabel = (type: string | undefined) => tr(AREA_TYPES.find((t) => t.value === (type ?? 'draft'))?.label ?? '');
 
-// what merging other into area loses, said before it's done: the merged one takes area's type. null for the same type
+// the settings an area has beside its type, with what a missing one counts as, named as they are in the editor
+const MERGED_SETTINGS: [keyof AreaProperties, string, unknown][] = [
+  ['active', 'active', true],
+  ['mowable', "don't mow", true],
+  ['mow_around', 'mow around it', false],
+  ['margin', 'Own safety distance', undefined],
+];
+
+// what merging other into area loses, said before it's done: the merged one takes area's type and settings. null when
+// the type and these settings are the same
 export function mergeLoss(area: Area, other: Area): string | null {
-  if ((area.properties.type ?? 'draft') === (other.properties.type ?? 'draft')) return null;
   const words = {name: other.properties.name || tr('unnamed'), into: area.properties.name || tr('this one'), type: typeLabel(area.properties.type)};
+  if ((area.properties.type ?? 'draft') === (other.properties.type ?? 'draft')) {
+    const odd = MERGED_SETTINGS.filter(([k, , dflt]) => (area.properties[k] ?? dflt) !== (other.properties[k] ?? dflt)).map(([, label]) => tr(label));
+    return odd.length
+      ? tr('{name} has different settings ({settings}). Merged into {into}, it gets the settings of {into}.', {...words, settings: odd.join(', ')})
+      : null;
+  }
   return obstacleLost(other, area.properties.type)
-    ? tr('{name} is an obstacle the mower keeps out of. Merged into {into} it takes its type ({type}) and the mower plans over that place.', words)
-    : tr('{name} is of another type ({from}). Merged into {into} it takes its type ({type}).', {...words, from: typeLabel(other.properties.type)});
+    ? tr('{name} is an obstacle the mower keeps out of. Merged into {into}, it takes that type ({type}) and the mower plans over that place.', words)
+    : tr('{name} is of another type ({from}). Merged into {into}, it takes that type ({type}).', {...words, from: typeLabel(other.properties.type)});
 }
 
 export const DEG = Math.PI / 180;
@@ -124,20 +156,10 @@ export function normDeg(d: number) {
   return d >= -180 && d <= 180 ? d : ((((d + 180) % 360) + 360) % 360) - 180;
 }
 
-export type Override = 'outline_count' | 'outline_overlap_count' | 'outline_offset';
-
-// the limits of the mower's own settings (MowerLogic.cfg). the ones per area go to the planner unchecked
-const LIMITS: Record<Override, {min: number; max: number; whole: boolean}> = {
-  outline_count: {min: 0, max: 255, whole: true},
-  outline_overlap_count: {min: 0, max: 255, whole: true},
-  outline_offset: {min: -1, max: 1, whole: false},
-};
-
 export function overrideError(key: Override, raw: string): string | null {
   if (raw.trim() === '') return null;
-  const v = Number(raw);
+  if (inLimits(key, Number(raw))) return null;
   const {min, max, whole} = LIMITS[key];
-  if (Number.isFinite(v) && v >= min && v <= max && (!whole || Number.isInteger(v))) return null;
   return whole
     ? tr('a whole number from {min} to {max}', {min, max})
     : tr('from {min} to {max} m', {min: fmt(min), max: fmt(max)});

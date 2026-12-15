@@ -1,18 +1,24 @@
 'use client';
 
+import {useHostOffers} from '@/lib/hostOs';
 import {useCameras} from '@/hooks/useCameras';
 import {useMowerSounds} from '@/hooks/useMowerSounds';
 import {obstacleMark} from '@/components/ObstacleGlyph';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {useObstacleHead} from '@/hooks/useObstacles';
+import {sensitivitiesOffered} from '@/lib/obstacles';
 import {SHORT} from '@/lib/camera';
-import {useDockTestSeries} from '@/lib/mowerOs';
+import {useAuth} from '@/lib/auth/ui';
+import {useDockTestSeries, useOsApi} from '@/lib/mowerOs';
+import {REMOTE_STOP_API} from '@/lib/remoteStop';
 import {soundLanguageText} from '@/lib/openMowerSounds';
+import {MANUAL} from '@/lib/manualMowing';
 import {DOCK_TEST_REACH, DOCK_TEST_RUNS, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
-import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP} from '../art';
+import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
-// the dashboard's values, the cameras, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
+// the dashboard's values, the stop button, the login, the cameras, mowing by hand, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
 
 const DUR = SCREEN_LOOP;
 const {card, field, well, text, dim, accent, onAccent} = PAINT;
@@ -179,8 +185,54 @@ function CameraArt() {
 
 const CAMERA_STEP: GuideStep = {
   title: 'Camera',
-  text: "A mower with MowBite OS and cameras can show their picture on the dashboard: tap the camera at the top right of the status card, or tick Camera picture in Settings › App › Appearance › Dashboard. On the picture you switch between the mower's cameras, such as front, side and rear, open it over the whole screen or take it off the dashboard again. Where a camera recognises things, AI view switches the boxes around them in the picture on and off. A tap on the picture puts these buttons away and brings them back. While recording an area, View picks the map or a camera, held sideways at the top. The mower only sends a picture while you look, to at most two at a time. While the blade runs there is no picture for now, the app says why. A camera locked after a crash of the mower's system shows Unlock the camera: tap it twice, but only once it's clear the crash didn't come from the camera.",
+  text: "A mower with MowBite OS and cameras can show their picture on the dashboard: tap the camera at the top right of the status card, or check Camera picture in Settings › App › Appearance › Dashboard. On the picture you switch between the mower's cameras, such as front, side and rear, open it full screen or take it off the dashboard again. Where a camera recognizes things, AI view turns the boxes around them in the picture on and off. A tap on the picture puts these buttons away and brings them back. While recording an area, View picks the map or a camera, in landscape at the top. The mower only sends a picture while someone is watching, to at most two at a time. While the blade runs there is no picture for now, the app says why. A camera locked after a crash of the mower's system shows Unlock the camera: tap it twice, but only once it's clear the crash didn't come from the camera.",
   Art: CameraArt,
+};
+
+// mowing by hand: the stick pushed, blade on asked at the first tap and on at the second, the pill saying so while it
+// turns, blade off tapped and it's back
+function HandArt() {
+  const red = {fill: '#ff8a96'};
+  return (
+    <Scene label={tr('Hand mowing')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <circle cx={32} cy={36} r={5} style={red} />
+      <text x={44} y={41} fontSize={13} fontWeight={600} style={red}>
+        {anim('opacity', DUR, [0, 0.45, 0.48, 0.82, 0.85, 1], [1, 1, 0, 0, 1, 1])}
+        {tr('Hand mowing')}
+      </text>
+      <text x={44} y={41} fontSize={13} fontWeight={600} style={red} opacity={0}>
+        {anim('opacity', DUR, [0, 0.45, 0.48, 0.82, 0.85, 1], [0, 0, 1, 1, 0, 0])}
+        {tr('Blade running')}
+      </text>
+      <circle cx={72} cy={118} r={40} style={well} />
+      <circle cx={72} cy={118} r={15} style={field}>
+        {anim('cy', DUR, [0, 0.1, 0.2, 0.28, 0.55, 0.62, 0.72, 0.78, 1], [118, 96, 96, 118, 118, 96, 96, 118, 118])}
+      </circle>
+      <rect x={124} y={132} width={92} height={34} rx={8} style={field} />
+      <text x={170} y={153} fontSize={11} textAnchor="middle" style={text}>
+        {anim('opacity', DUR, [0, 0.3, 0.32, 0.45, 0.47, 0.85, 0.87, 1], [1, 1, 0, 0, 0.4, 0.4, 1, 1])}
+        {tr('Blade on')}
+      </text>
+      <text x={170} y={153} fontSize={10} fontWeight={600} textAnchor="middle" style={red} opacity={0}>
+        {anim('opacity', DUR, [0, 0.3, 0.32, 0.45, 0.47, 1], [0, 0, 1, 1, 0, 0])}
+        {tr('Sure? Blade on')}
+      </text>
+      <g>
+        {tap(0.8)}
+        <rect x={224} y={132} width={78} height={34} rx={8} style={{...field, stroke: '#ff8a96'}} />
+        <text x={263} y={153} fontSize={11} fontWeight={600} textAnchor="middle" style={red}>
+          {tr('Blade off')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const HAND_STEP: GuideStep = {
+  title: 'Hand mowing',
+  text: "A mower with MowBite OS that offers it lets you mow by hand: tap Mow by hand on the dashboard while it's idle. Each time the app first says what matters. Then you drive with the joystick and turn the blade on with two taps. The blade goes off when you tap Blade off, leave the page or the app, don't drive for a while, and a few seconds after the connection drops. Keep the mower in sight yourself, the camera picture is only a help, and nothing keeps it inside the map. When you're done, tap End mowing by hand. While it runs, every other page shows a bar with Blade off.",
+  Art: HandArt,
 };
 
 // the map with a hedgehog seen on the lawn, its card with the photo coming up as it's tapped
@@ -211,17 +263,21 @@ function ObstaclesArt() {
 
 const OBSTACLES_STEP: GuideStep = {
   title: 'Obstacles',
-  text: "A mower with MowBite OS and an obstacle sensor can show on the map what it saw. Switch it on in Settings › Mower › Obstacles. Each one is a round with a sign for a person, an animal or a thing, it pulses while it's just been seen. Tap the sign: when and how often it was seen and, with photos on, its photo with a box round it, to download as well. Delete one there, or all of them in the settings. Where the mower can, it also stops for them: it stands with the blade off and goes on by itself once the place is free. Set to drive around, it drives around an object that stands still, with the blade on, and the circle round it shows on the map as unmowed; people and animals it never drives around. Set to show, the settings count how often it would have stopped. The camera only looks ahead, it's a help and no replacement for keeping an eye on the mower. The photos stay on the mower and can show people.",
+  text: "A mower with MowBite OS and an obstacle sensor shows the obstacles it saw on the map. The dashboard and the map show only the obstacles of the latest mow. Turn it on in Settings › Mower › Obstacles. Each one is a circle with a sign for a person, an animal or a thing, it pulses when it was seen a moment ago. Tap the sign: when and how often it was seen and, with photos on, its photo with a box around it, to download as well. Delete one there, or all of them in the settings.{cleared} Activity › Obstacles lists what it saw day by day, older sightings too, with the photo where there is one. Where the mower can, it also stops for them: it stands with the blade off and goes on by itself once the place is free. Set to drive around, it drives around an object that stands still, with the blade on, and the circle around it shows on the map as unmowed. It never drives around people and animals.{sensitivity} Set to show, the settings count how often it would have stopped. When the sensor can't see, for example because it's too dark or covered, the dashboard says so with the reason: before a start and, a few seconds on, while the mower is out. It still mows then, but sees nothing in its way. The camera looks ahead. On a mower with a camera behind, that one looks back while it backs into the dock; near the dock the mower then only stops for people and animals. If that camera can't see, the mower waits a few seconds, docks anyway and says so. The camera is a help and no replacement for keeping an eye on the mower. The photos stay on the mower and can show people.",
   Art: ObstaclesArt,
 };
 
+const OBSTACLES_SENSITIVITY =
+  'Sensitivity sets how early and how often it reports obstacles: Careful reports more, Relaxed fewer and can miss something; people and animals are always reported as with Normal.';
+const OBSTACLES_CLEARED = 'One you delete while the mower still sees it only comes back once it was out of sight for a while and is seen again.';
+
 const DOCK_TEST_STEP: GuideStep = {
   title: 'Docking test',
-  text: "A mower with MowBite OS and a dock camera can test docking by the camera alone. Put it in front of the station: at most {cm} cm beside the line straight out of it and less than {deg}° skewed. Then tap Test docking by camera on the dashboard and confirm.{series} It drives off by itself, slowly and with the blade off, without map or GPS: stay at the STOP button. Stop docking on the dashboard or STOP at the mower ends it. If it doesn't get onto the contacts, the activity says why.",
+  text: "A mower with MowBite OS and a dock camera can test docking by the camera alone. Put it in front of the dock: at most {cm} cm beside the line straight out of the dock and less than {deg}° skewed. Then tap Test docking by camera in the settings under The mower itself and confirm.{series} It drives off by itself, slowly and with the blade off, without map or GPS: stay at the STOP button. Stop docking on the dashboard or STOP on the mower ends it. If it doesn't get onto the contacts, the activity says why.",
   Art: DockTestArt,
 };
 // where the mower takes several dockings in a row
-const DOCK_TEST_SERIES = 'Before you confirm you can pick up to {n} dockings in a row: after each it drives out of the station by itself and docks again, the first that fails ends the test.';
+const DOCK_TEST_SERIES = 'Before you confirm, you can pick up to {n} dockings in a row: after each one the mower drives out of the dock by itself and docks again. The first one that fails ends the test.';
 
 // the sounds card of the settings: switched on, the volume and the language, then saved
 function SoundsArt() {
@@ -256,19 +312,240 @@ function SoundsArt() {
 // OpenMower's own sounds, on a mower that has them (1.5.0 on)
 const SOUNDS_STEP: GuideStep = {
   title: 'Sounds',
-  text: 'OpenMower from version 1.5.0 on can speak. Settings › Mower › Sounds switches that on or off and sets the volume and the language. Save hands it to the MowBite Updater: it restarts OpenMower once the mower stands quietly in the dock, from then on it counts. Without the updater the card shows the lines to enter in mower_params.yaml yourself.',
+  text: 'OpenMower 1.5.0 and later can speak. Settings › Mower › Sounds turns that on or off and sets the volume and the language. Save passes it to the MowBite Updater: it restarts OpenMower once the mower rests quietly in the dock, and from then on it applies. Without the updater, the card shows the lines to enter in mower_params.yaml yourself.',
   Art: SoundsArt,
+};
+
+// the support package's sheet: its parts ticked, the track left out, then saved
+function SupportArt() {
+  return (
+    <Scene label={tr('Support package')}>
+      <rect x={12} y={14} width={296} height={172} rx={12} style={card} />
+      <text x={26} y={40} fontSize={14} fontWeight={600} style={text}>
+        {tr('Support package')}
+      </text>
+      <Tick y={68} label={tr('Mower log')} />
+      <Tick y={92} label={tr('Events')} />
+      <Tick y={116} label={tr('Planner log')} />
+      <Tick y={140} label={tr('The driven track')} at={0.25} />
+      <g opacity={0}>
+        {appear(0.6)}
+        <rect x={190} y={150} width={104} height={28} rx={14} style={accent} />
+        <text x={242} y={168} fontSize={12} textAnchor="middle" style={onAccent}>
+          {tr('Save the file')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const SUPPORT_STEP: GuideStep = {
+  title: 'Support package',
+  text: 'If something went wrong, make a support package: from a mow under Activity, or for the last few days in the settings. You see every part before you save it and can leave parts out. The app uploads nothing.',
+  Art: SupportArt,
+};
+
+// the dashboard with the red STOP at the bottom right, pressed, and its answer coming up over it
+function StopArt() {
+  return (
+    <Scene label={tr('Stop button')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <Head name={tr('Back lawn')} />
+      <g opacity={0}>
+        {appear(0.45)}
+        <rect x={60} y={96} width={176} height={40} rx={10} style={field} />
+        <text x={72} y={121} fontSize={12} fontWeight={600} style={text}>
+          {tr('Mower stopped')}
+        </text>
+      </g>
+      <polygon points="262,140 280,140 293,153 293,171 280,184 262,184 249,171 249,153" style={{fill: '#c62828'}}>
+        {anim('opacity', DUR, [0, 0.3, 0.35, 0.4, 1], [1, 1, 0.6, 1, 1])}
+      </polygon>
+      <text x={271} y={166} fontSize={11} fontWeight={800} textAnchor="middle" style={{fill: '#fff'}}>
+        STOP
+      </text>
+    </Scene>
+  );
+}
+
+const STOP_STEP: GuideStep = {
+  title: 'Stop button',
+  text: "On a mower with MowBite OS a red STOP button sits at the bottom right while the mower drives, mows, calibrates or runs a setup step, also in an emergency stop and without the connection. While it stands still, in the dock or on the lawn, the button is gone. One press stops a mower that drives or mows, like STOP on the mower: the emergency stop is on then, and the dashboard says what to do next. Without Wi-Fi the press doesn't reach the mower, then press STOP on the mower. The button doesn't replace STOP on the mower.",
+  Art: StopArt,
+};
+
+// the theft alarm on the dashboard, cleared with a tap
+function AlarmArt() {
+  return (
+    <Scene label={tr('Alarm')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <rect x={26} y={30} width={268} height={84} rx={10} style={{fill: '#c62828'}}>
+        {anim('opacity', DUR, [0, 0.2, 0.25, 0.3, 1], [1, 1, 0.6, 1, 1])}
+      </rect>
+      <text x={40} y={58} fontSize={13} fontWeight={700} style={{fill: '#fff'}}>
+        {tr('Alarm: mower moved')}
+      </text>
+      <text x={40} y={84} fontSize={11} style={{fill: '#fff'}}>
+        {tr('Open in Google Maps')}
+      </text>
+      <g>
+        {tap(0.6)}
+        <rect x={26} y={132} width={150} height={34} rx={17} style={accent} />
+        <text x={101} y={154} fontSize={12} fontWeight={600} textAnchor="middle" style={{fill: '#fff'}}>
+          {tr('Clear the alarm')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const ALARM_STEP: GuideStep = {
+  title: 'Alarm',
+  text: "The alarm tells you when someone moves the mower while it rests in the dock. Once it has stood in the dock for a minute, lifting it or taking it off the charging contacts without a command sets off the alarm. If it then turns up more than 30 m from the dock or more than 2 m outside its areas, the alarm goes up a level: it may have been carried off. The alarm stays, also over a restart, until you clear it in the app. Its push message is on by default and comes at any hour. The app shows the last position the mower knew, not where it is now. The mower can only report while it's on and in reach of your Wi-Fi. The alarm doesn't stop anyone, it only tells you.",
+  Art: AlarmArt,
+};
+
+// a profile in use and the way the data go, in the settings
+function CellularArt() {
+  return (
+    <Scene label={tr('Mobile data')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={30} y={44} fontSize={13} fontWeight={700}>
+        {tr('eSIM profiles')}
+      </text>
+      <rect x={26} y={58} width={268} height={40} rx={10} style={accent}>
+        {anim('opacity', DUR, [0, 0.4, 0.5, 1], [0.5, 0.5, 1, 1])}
+      </rect>
+      <text x={40} y={83} fontSize={12} style={{fill: '#fff'}}>
+        {tr('In use')}
+      </text>
+      <text x={30} y={130} fontSize={12}>
+        {tr('Use mobile data')}
+      </text>
+      <text x={30} y={156} fontSize={11}>
+        {tr('Only without Wi-Fi')}
+      </text>
+    </Scene>
+  );
+}
+
+const CELLULAR_STEP: GuideStep = {
+  title: 'Mobile data',
+  text: 'A Tron with a modem can go online over mobile data: Settings › Mower › Mobile data. Add an eSIM there from the QR code of your provider; the code works only once. Choose when the mower uses mobile data and whether the correction data for RTK may come over it. The app still reaches the mower only over Wi-Fi; over mobile data go the correction data, push messages and SMS. Who gets an SMS is set under Notifications. Updates and the live picture only go over mobile data if you allow it there. At 80 % and at 100 % of your data limit the mower lets you know.',
+  Art: CellularArt,
+};
+
+// what docking learned at the station, in the docking settings
+function LearnArt() {
+  return (
+    <Scene label={tr('Learn from dockings')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <rect x={130} y={40} width={60} height={40} rx={6} style={accent}>
+        {anim('x', DUR, [0, 0.4, 0.6, 1], [130, 130, 138, 138])}
+      </rect>
+      <line x1={160} y1={170} x2={160} y2={84} stroke="currentColor" strokeDasharray="6 6" />
+      <text x={40} y={130} fontSize={12}>
+        {tr('What the mower learned for docking')}
+      </text>
+    </Scene>
+  );
+}
+
+const LEARN_STEP: GuideStep = {
+  title: 'Learn from dockings',
+  text: "On MowBite OS the mower learns from its dockings by position. After each docking with RTK fix it notes where it really stands in the dock and where the contacts begin. After at least 3 such dockings it shifts its line into the dock by that, only within fixed limits. The recorded dock on the map doesn't change. In the settings under Docking you see what it learned and the last docking attempts, and Forget what was learned resets it, as does recording the dock again. If it docks clearly off the recorded dock several times in a row, it stops shifting the line and shows Dock moved?: check the dock, then record it again.",
+  Art: LearnArt,
+};
+
+// the way back to OpenMower in the updates
+function BackArt() {
+  return (
+    <Scene label={tr('Back to OpenMower')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={40} y={60} fontSize={13} fontWeight={700}>
+        {tr('Back to OpenMower')}
+      </text>
+      <g>
+        {tap(0.6)}
+        <rect x={40} y={110} width={200} height={34} rx={17} style={accent} />
+        <text x={140} y={132} fontSize={12} fontWeight={600} textAnchor="middle" style={{fill: '#fff'}}>
+          {tr('Back to OpenMower')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const BACK_STEP: GuideStep = {
+  title: 'Back to OpenMower',
+  text: "While MowBite OS runs in place of OpenMower, Settings › Software and data › Updates offers Back to OpenMower. It works only while the mower is idle in the dock with the blade off and no emergency stop on. Leave it in the dock until it's done, that takes a few minutes. OpenMower gets MowBite OS's map without what it can't take. If that would let OpenMower mow areas that aren't meant to be mowed, it gets its map from before the switch instead. Then the app finds the mower at the same address again, otherwise the updater's own page shows how far it got. To go back to MowBite OS, tap Switch to MowBite OS on the MowBite OS card in the updates.",
+  Art: BackArt,
+};
+
+// the login in the settings: turned on, On/OK pressed at the mower, a password set, then it's on
+function LoginArt() {
+  return (
+    <Scene label={tr('Login')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={26} y={40} fontSize={13} fontWeight={600} style={text}>
+        {tr('Login')}
+      </text>
+      <path d="M272 34v-6a8 8 0 0 1 16 0v6" fill="none" strokeWidth={2.5} style={{stroke: 'var(--accent)'}} />
+      <rect x={267} y={34} width={26} height={18} rx={4} style={accent} />
+      <g>
+        {tap(0.15)}
+        <rect x={26} y={56} width={110} height={30} rx={15} style={accent} />
+        <text x={81} y={75} fontSize={12} textAnchor="middle" style={onAccent}>
+          {tr('Turn on')}
+        </text>
+      </g>
+      <g opacity={0}>
+        {appear(0.3)}
+        <circle cx={52} cy={122} r={20} style={field} />
+        <circle cx={52} cy={122} r={20} fill="none" strokeWidth={2} style={{stroke: 'var(--accent)'}}>
+          {anim('r', DUR, [0, 0.3, 0.45, 1], [20, 20, 30, 30])}
+          {anim('opacity', DUR, [0, 0.3, 0.45, 1], [0, 1, 0, 0])}
+        </circle>
+        <text x={52} y={126} fontSize={10} fontWeight={700} textAnchor="middle" style={text}>
+          {tr('On/OK')}
+        </text>
+      </g>
+      <g opacity={0}>
+        {appear(0.55)}
+        <text x={96} y={104} fontSize={11} style={dim}>
+          {tr('Password')}
+        </text>
+        <rect x={96} y={110} width={198} height={28} rx={8} style={field} />
+        <text x={108} y={129} fontSize={12} style={text}>
+          ••••••••••
+        </text>
+      </g>
+      <g opacity={0}>
+        {appear(0.8)}
+        <path d="M28 165l5 5 9-10" fill="none" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" style={{stroke: 'var(--accent)'}} />
+        <text x={50} y={170} fontSize={12} fontWeight={600} style={text}>
+          {tr('The login is on')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+const LOGIN_STEP: GuideStep = {
+  title: 'Login',
+  text: 'The login is optional. With a login you enter a password once on each device, then the device stays signed in. Turn it on in Settings › Mower › Login: tap “Turn on”, briefly press On/OK on the mower, set a password. STOP works without a login too.',
+  Art: LoginArt,
 };
 
 const STEPS: GuideStep[] = [
   {
     title: 'Your dashboard',
-    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. Which values it shows you pick in Settings › App › Appearance › Dashboard: tick or untick each one. One that's off still shows while it warns.",
+    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. You pick which values it shows in Settings › App › Appearance › Dashboard: check or uncheck each one. One that's off still shows while it warns.",
     Art: ValuesArt,
   },
   {
     title: 'More than one mower',
-    text: 'Each of your mowers with MowBite can be added: in Settings › App › Your mowers, under Add another mower, give it a name and its address in your home network (IP or name) and tap Add mower.',
+    text: 'You can add each of your mowers with MowBite: in Settings › App › Your mowers, under Add another mower, enter a name and its address in your home network (IP or name) and tap Add mower.',
     Art: AddArt,
   },
   {
@@ -281,17 +558,42 @@ const STEPS: GuideStep[] = [
 export default function AppGuidePage() {
   const cameras = useCameras().on;
   const obstacles = !!useRpcMethods()?.has(RPC.obstaclesList);
+  const hand = !!useRpcMethods()?.has(MANUAL.start);
   const dockTest = !!useRpcMethods()?.has(RPC.dockingTest);
+  const alarm = !!useRpcMethods()?.has(RPC.alarmGet);
+  const learn = !!useRpcMethods()?.has(RPC.dockingLearned);
+  const back = !!useRpcMethods()?.has(RPC.openmowerStatus);
+  const cellular = useHostOffers(RPC.hostCellularGet);
   const series = useDockTestSeries() ? ` ${tr(DOCK_TEST_SERIES, {n: DOCK_TEST_RUNS})}` : '';
   const testStep = {...DOCK_TEST_STEP, vars: {...DOCK_TEST_REACH, series}};
   const sounds = useMowerSounds()?.kind === 'openmower';
+  const stop = useOsApi() >= REMOTE_STOP_API;
+  // a mower with the login (mowbite/auth/status), on or off
+  const login = useAuth().status !== null;
+  // api 91: what a deleted one does, and the sensitivity where the mower offers levels
+  const head = useObstacleHead();
+  const obstaclesStep = {
+    ...OBSTACLES_STEP,
+    vars: {
+      cleared: head?.sensitivities ? ` ${tr(OBSTACLES_CLEARED)}` : '',
+      sensitivity: sensitivitiesOffered(head).length > 1 ? ` ${tr(OBSTACLES_SENSITIVITY)}` : '',
+    },
+  };
   const steps = [
     ...STEPS.slice(0, 1),
+    ...(stop ? [STOP_STEP] : []),
+    ...(login ? [LOGIN_STEP] : []),
+    ...(alarm ? [ALARM_STEP] : []),
+    ...(cellular ? [CELLULAR_STEP] : []),
     ...(cameras ? [CAMERA_STEP] : []),
-    ...(obstacles ? [OBSTACLES_STEP] : []),
+    ...(hand ? [HAND_STEP] : []),
+    ...(obstacles ? [obstaclesStep] : []),
     ...(dockTest ? [testStep] : []),
+    ...(learn ? [LEARN_STEP] : []),
+    ...(back ? [BACK_STEP] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
     ...STEPS.slice(1),
+    SUPPORT_STEP,
   ];
   return <Guide steps={steps} done={{label: 'To the dashboard', href: '/'}} />;
 }

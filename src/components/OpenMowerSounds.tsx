@@ -91,7 +91,7 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
       setSent({before, lines});
       again();
     } catch {
-      setError(tr("Not saved: the updater didn't take it. If MowBite or the updater on the mower is older than this app, update it first."));
+      setError(tr("Not saved: the updater didn't accept the change. If MowBite or the updater on the mower is older than this app, update it first."));
     } finally {
       setBusy(false);
     }
@@ -104,7 +104,7 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
 
   return (
     <section className={styles.card} data-om-sounds={file ? 'set' : 'read'}>
-      <p className={styles.dim}>{tr('OpenMower can speak, for example when it starts mowing. Switched off, the mower keeps to the beeps of its firmware.')}</p>
+      <p className={styles.dim}>{tr('OpenMower can speak, for example when it starts mowing. When turned off, the mower only makes the beeps of its firmware.')}</p>
       {file ? (
         <>
           <label className={styles.check}>
@@ -143,11 +143,11 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
             <p className={styles.dim} data-om-sounds-waits="">
               {tr('Not in effect yet: {what}.', {what: waits.map((k) => soundText(k, next)).join(', ')})}{' '}
               {pending
-                ? tr('The updater writes it and restarts OpenMower once the mower stands quietly in the dock.')
-                : tr('It counts once OpenMower has restarted.')}
+                ? tr('The updater writes the change and restarts OpenMower once the mower is idle in the dock.')
+                : tr('The change applies once OpenMower has restarted.')}
             </p>
           )}
-          <p className={styles.dim}>{tr('Saving restarts OpenMower. The updater does that once the mower stands quietly in the dock, and waits up to 30 minutes for it.')}</p>
+          <p className={styles.dim}>{tr('Saving restarts OpenMower. The updater does that once the mower is idle in the dock, and waits up to 30 minutes for it.')}</p>
           <div className={local.soundButtons}>
             <button
               type="button"
@@ -171,8 +171,8 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
           {loaded && (
             <p className={styles.dim}>
               {status
-                ? tr("Your updater can't write them itself: an older one, or it finds no mower_params.yaml it may write.")
-                : tr('To change them from here the mower needs the MowBite Updater.')}
+                ? tr("Your updater can't write them itself: it's too old, or it finds no mower_params.yaml it may write to.")
+                : tr('To change the sounds from here, the mower needs the MowBite Updater.')}
             </p>
           )}
         </>
@@ -190,7 +190,7 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
         <p className={syncFailed ? styles.error : styles.dim} data-om-sounds-firmware={syncFailed ? 'failed' : 'hint'}>
           {syncFailed
             ? tr("OpenMower couldn't load the sounds onto the mower. Its firmware is probably older than 1.5, {cmd} updates it.", {cmd: 'openmower update-firmware'})
-            : tr('Announcements can be missing while the firmware of the mower is older than 1.5, {cmd} updates it.', {cmd: 'openmower update-firmware'})}
+            : tr("Announcements can be missing while the mower's firmware is older than 1.5, {cmd} updates it.", {cmd: 'openmower update-firmware'})}
         </p>
       )}
     </section>

@@ -21,7 +21,8 @@ export type Grade = 'good' | 'ok' | 'bad';
 export function readCoverage(text: string, cell = CELL_M): CoverageCell[] {
   const out: CoverageCell[] = [];
   for (const line of text.split('\n')) {
-    const p = line.trim().split(' ').map(Number);
+    // the first 9 columns, ones a newer mower adds after them are left out
+    const p = line.trim().split(' ').slice(0, 9).map(Number);
     if (p.length !== 9 || !p.every(Number.isFinite) || p[2] <= 0) continue;
     const [col, row, seconds, noFix, none, worst, wn, wsum, wmin] = p;
     out.push({x: col * cell, y: row * cell, seconds, noFix, none, worst, wifi: wn > 0 ? wsum / wn : null, wifiWorst: wn > 0 ? wmin : null});

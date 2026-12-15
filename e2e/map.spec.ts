@@ -56,6 +56,39 @@ test('a point dragged moves the area, undo takes it back', async ({page, isMobil
   await expect.poll(() => pickedOutline(page)).toBe(before);
 });
 
+test('a point only moves with the main button, and a move with no button down ends the drag', async ({page, isMobile}) => {
+  test.skip(isMobile, 'a mouse');
+  await openMap(page);
+  const at = await lawnPoint(page);
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await handles(page)).length).toBeGreaterThan(2);
+  const before = await pickedOutline(page);
+  const [p] = await handles(page);
+  // the right button on a point doesn't pick it up
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down({button: 'right'});
+  await page.mouse.move(p.x + 40, p.y + 30, {steps: 6});
+  await page.mouse.up({button: 'right'});
+  expect(await pickedOutline(page)).toBe(before);
+
+  // (the right button panned the map: the point is elsewhere on the screen now)
+  const [q] = await handles(page);
+  // the left button, then a move that reports nothing pressed (the up went elsewhere): the point stays where it was last
+  const cdp = await page.context().newCDPSession(page);
+  const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number, y: number, buttons: number) =>
+    cdp.send('Input.dispatchMouseEvent', {type, x, y, buttons, button: type === 'mouseMoved' && !buttons ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1});
+  await mouse('mouseMoved', q.x, q.y, 0);
+  await mouse('mousePressed', q.x, q.y, 1);
+  for (let i = 1; i <= 6; i++) await mouse('mouseMoved', q.x + i * 4, q.y + i * 3, 1);
+  await mouse('mouseMoved', q.x + 60, q.y + 50, 0);
+  await expect.poll(() => pickedOutline(page)).not.toBe(before);
+  const ended = await pickedOutline(page);
+  await mouse('mouseMoved', q.x + 90, q.y + 80, 0);
+  await mouse('mouseReleased', q.x + 90, q.y + 80, 0);
+  await cdp.detach();
+  expect(await pickedOutline(page)).toBe(ended);
+});
+
 test('decorating from the map settings: a picture set, moved and taken back', async ({page, isMobile}) => {
   await openMap(page);
   // in the layers of the map
@@ -112,6 +145,21 @@ test('saving over a map that was changed on another phone asks first', async ({p
   await expect(page.getByText('The map on the mower was changed since you started editing here')).toHaveCount(0);
 });
 
+// a hint about the map (an obstacle outside every area the mower drives on) in a card of its own with a title
+test('hints about the map stand in a card with a title', async ({page}) => {
+  await openMap(page);
+  await demoDocked(page);
+  await demoAction(page, 'mower_logic:idle/reset_job');
+  const map = await demoHas<MowerMap>(page, 'map/json');
+  const far = Math.max(...map.areas.flatMap((a) => a.outline.map((p) => p.x))) + 50;
+  const square = [0, 1, 1, 0].map((dx, i) => ({x: far + dx, y: i < 2 ? 0 : 1}));
+  map.areas.push({id: 'far-stone', properties: {name: 'Far stone', type: 'obstacle'}, outline: square});
+  await demoCall(page, 'map.replace', map);
+  const card = page.locator('section', {has: page.getByRole('heading', {name: 'Notes on the map', exact: true})});
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Far stone: lies outside every active mowing and navigation area and has no effect there.');
+});
+
 // a job the mower interrupted keeps the lanes of the old map: saving asks first and drops it, without one it doesn't ask
 test('saving with an interrupted job asks first and drops the job', async ({page}) => {
   await openMap(page);
@@ -130,7 +178,7 @@ test('saving with an interrupted job asks first and drops the job', async ({page
   await name.fill('Changed here');
   // (its label also says whether the map has warnings)
   const save = page.locator('[class*="changesBar"] [class*="saveButton"]');
-  const ask = page.getByText('The interrupted job was planned on the old map, saving ends it.');
+  const ask = page.getByText('The interrupted mow was planned on the old map, saving ends it.');
   await save.click();
   await expect(ask).toBeVisible();
   await expect(save).toHaveText('Save anyway');
@@ -205,4 +253,18 @@ test('a point pulled out of a drawn line goes again when a second finger starts 
   await touch('touchEnd', []);
   await cdp.detach();
   await expect(page.getByText(/\(2 so far\)/)).toBeVisible();
+});
+
+test('a finger let go just as a point was picked up leaves the map usable', async ({page, isMobile}) => {
+  test.skip(!isMobile, 'a finger');
+  await openMap(page);
+  const at = await lawnPoint(page);
+  await page.mouse.click(at.x, at.y);
+  await expect.poll(async () => (await handles(page)).length).toBeGreaterThan(2);
+  const before = await pickedOutline(page);
+  const [p] = await handles(page);
+  // held a little longer than the point takes to be picked up, let go at once, then the next touch drags the point
+  await touchDrag(page, p, p, {hold: 330, steps: 1});
+  await touchDrag(page, p, {x: p.x + 25, y: p.y + 20});
+  await expect.poll(() => pickedOutline(page)).not.toBe(before);
 });

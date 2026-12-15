@@ -2,15 +2,16 @@ import type {MowerMap} from '@/hooks/useMowerMap';
 import {openRings} from './rings';
 
 // area settings only newer openmower versions keep, older ones drop them when saving (pin too, its square says it then)
-export const NEW_AREA_SETTINGS = ['mowable', 'angle_min', 'angle_max', 'mow_around', 'margin', 'planner', 'drawn'] as const;
+export const NEW_AREA_SETTINGS = ['mowable', 'angle_min', 'angle_max', 'mow_around', 'margin', 'planner', 'drawn', 'drawn_edge'] as const;
 // what the app calls them where it says one got dropped (drawn has a text of its own)
 export const DROPPED_WORDS: Record<string, string> = {
   mowable: "don't mow",
-  angle_min: 'angle range',
-  angle_max: 'angle range',
+  angle_min: 'direction range',
+  angle_max: 'direction range',
   mow_around: 'mow around it',
   margin: 'Own safety distance',
   planner: "the area's own planner settings",
+  drawn_edge: 'Drawn line',
 };
 
 // same content. areas the editor didn't touch keep their object, so only changed ones get compared as text
@@ -75,10 +76,14 @@ const keptBy = (mower: MowerMap, sent: MowerMap): MowerMap => ({
   }),
 });
 
-// the mower's map is the one sent there, after it came back (map.replace answering late)
-export function sameContent(mower: MowerMap, sent: MowerMap): boolean {
+// the mower's map is the one sent there, after it came back (map.replace answering late). before: the mower's map when it
+// was sent, its old map coming again isn't the one sent even when what differs is only what an older openmower drops
+export function sameContent(mower: MowerMap, sent: MowerMap, before?: MowerMap | null): boolean {
   const text = (m: MowerMap) => JSON.stringify(canonical(asKept(openRings(m))));
-  return mower === sent || text(mower) === text(keptBy(mower, sent));
+  if (mower === sent) return true;
+  const now = text(mower);
+  if (before && now === text(before) && text(sent) !== now) return false;
+  return now === text(keptBy(mower, sent));
 }
 
 // what the planner plans from is the same: the mowing and navigation areas and the obstacles as the mower keeps them,

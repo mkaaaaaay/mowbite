@@ -1,0 +1,148 @@
+/* the eSIM profiles, one row each, the opened one marked and its settings inside its frame */
+.profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: var(--tile);
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.inUse {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--tint-accent);
+}
+
+.item[data-opened] {
+  border-color: var(--text-secondary);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mark {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.markOn {
+  color: var(--accent);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.opened {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 14px 14px;
+}
+
+.opened > label {
+  align-self: stretch;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.buttons > [data-primary],
+.opened > [data-primary] {
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+/* a choice in one row, its parts the same width */
+.even {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+
+.even button {
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+/* what the mower says itself, on a line of its own */
+.told {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* blocks the same distance apart, in the sheet and under More */
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+details > .stack {
+  margin-top: 10px;
+}
+
+.stack > label,
+.stack > p {
+  align-self: stretch;
+  margin: 0;
+}
+
+.code {
+  display: flex;
+  gap: 8px;
+}
+
+.code input {
+  flex: 1;
+  min-width: 0;
+}
+
+.video {
+  width: 100%;
+  max-height: 50vh;
+  border-radius: 14px;
+  background: #000;
+  object-fit: cover;
+}
+
+/* a long number to read out to a provider */
+.number {
+  margin: 4px 0 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

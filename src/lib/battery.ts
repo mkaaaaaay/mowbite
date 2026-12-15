@@ -2,6 +2,8 @@ import type {Sample} from '@/hooks/useSensorHistory';
 import {apiBase, mowerFetch} from './mowers';
 import {containerFetch} from './updates';
 
+export const BATTERY_PATH = '/cgi-bin/battery';
+
 // the battery over weeks, from what docker/battery.sh keeps: a line per charge and per stretch between charges
 export interface Cycle {
   kind: 'charge' | 'run';
@@ -49,7 +51,7 @@ export function parseLevel(text: string): {pct: number; age: number} | null {
 // null: the container has none (another board, not worked out yet, an older container), undefined: couldn't ask
 export async function loadLevel(): Promise<{pct: number; age: number} | null | undefined> {
   try {
-    const res = await containerFetch(`${apiBase()}/cgi-bin/battery?level`, {cache: 'no-store'});
+    const res = await containerFetch(`${apiBase()}${BATTERY_PATH}?level`, {cache: 'no-store'});
     if (!res) return null;
     if (!res.ok) return undefined;
     if (!res.headers.get('content-type')?.includes('text/plain')) return null;
@@ -62,7 +64,7 @@ export async function loadLevel(): Promise<{pct: number; age: number} | null | u
 // null: not served, an older container or MowBite not running as one
 export async function loadBattery(): Promise<Cycle[] | null> {
   try {
-    const res = await mowerFetch(`${apiBase()}/cgi-bin/battery`, {cache: 'no-store'});
+    const res = await mowerFetch(apiBase() + BATTERY_PATH, {cache: 'no-store'});
     if (!res.ok || !res.headers.get('content-type')?.includes('text/plain')) return null;
     return parseBattery(await res.text());
   } catch {

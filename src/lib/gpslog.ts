@@ -1,4 +1,6 @@
+import {dayPieces} from './dates';
 import {apiBase, mowerFetch} from './mowers';
+import {cgi} from './updates';
 import {gpsQuality, type GpsQuality} from './status';
 
 // the position and gps accuracy the container keeps once a second while the mower is out of the dock
@@ -100,14 +102,10 @@ export function gpsLogSince(): Promise<number | null> {
 }
 
 // at most a day at a time, longer runs are asked in pieces
-export async function gpsLog(from: number, to: number): Promise<GpsSample[]> {
-  const out: GpsSample[] = [];
-  for (let a = Math.floor(from); a < to; a += 86400) {
-    const res = await mowerFetch(`${apiBase()}/cgi-bin/gpslog?from=${a}&to=${Math.ceil(Math.min(to, a + 86400))}`, {cache: 'no-store'});
-    if (!res.ok) throw new Error(String(res.status));
-    out.push(...readGpsLog(await res.text()));
-  }
-  return out;
+export async function gpsLog(from: number, to: number, signal?: AbortSignal): Promise<GpsSample[]> {
+  const days: GpsSample[][] = [];
+  for (const [a, b] of dayPieces(from, to)) days.push(readGpsLog(await (await cgi(`/cgi-bin/gpslog?from=${a}&to=${b}`, {signal, container: false})).text()));
+  return days.flat();
 }
 
 // OpenMower switches the gps off for the dock approach: none there, or the last accuracy repeated, also in the dock

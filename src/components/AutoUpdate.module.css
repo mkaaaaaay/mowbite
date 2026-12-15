@@ -118,6 +118,14 @@
   box-shadow: var(--btn-3d);
 }
 
+/* a way to another screen, as a button */
+a.control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
 button.control {
   cursor: pointer;
   /* two quick taps are two taps, not a zoom */
@@ -177,6 +185,10 @@ select.control {
 /* the model MowBite OS starts as, a line on the card of the switch like a row of the choice */
 .model {
   composes: platform from './setup/StepPlatform.module.css';
+}
+
+/* with its element: over the composed class in whatever order the build joins the files */
+div.model {
   cursor: default;
 }
 
@@ -236,4 +248,10 @@ select.control {
   overflow-x: auto;
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* a list under its headline, the dots within the text's edge */
+.list {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
 }

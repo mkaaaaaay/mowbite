@@ -51,7 +51,8 @@ export function BodyCheck({request, onSpots}: {request: PlanRequest | null; onSp
         {current?.busy ? tr('Checking…') : tr('Check against the mower body')}
       </button>
       {current?.result === null && <span className={styles.dim}>{tr('Only with the MowBite Planner on the mower.')}</span>}
-      {current?.result &&
+      {current?.result && !current.result.checked && <span className={styles.warningText}>{tr('Not checked: the planner sent no result for this plan.')}</span>}
+      {current?.result?.checked &&
         (places.length ? (
           <span className={styles.warningText}>
             {places.length === 1 ? tr('1 spot where the body would stick out') : tr('{n} spots where the body would stick out', {n: places.length})}
@@ -64,7 +65,7 @@ export function BodyCheck({request, onSpots}: {request: PlanRequest | null; onSp
       {recorded && places.some((p) => p.kinds.includes('loop')) && (
         <span className={styles.dim}>
           {tr(
-            "Corners of the outline passes on lines driven along the edge: the check assumes a wall half the mower's width beyond the line everywhere, although the mower drove there itself when recording. More distance of the first pass from the line for the area moves the passes inward.",
+            "Corners of the outline passes on lines driven along the edge: the check assumes a wall half the mower's width beyond the line everywhere, although the mower drove there itself when recording. More distance of the first pass from the line moves the area's passes inward.",
           )}
         </span>
       )}
@@ -98,7 +99,7 @@ export function PlanChecks({checks, on}: {checks: Checks | undefined; on: boolea
   if (!on)
     return (
       <div className={styles.bodyCheck}>
-        <span className={styles.dim}>{tr('Collision check off: the plan stays as it comes.')}</span>
+        <span className={styles.dim}>{tr('Collision check off: the plan stays as it is.')}</span>
         {loopNotes}
       </div>
     );
@@ -119,7 +120,8 @@ export function PlanChecks({checks, on}: {checks: Checks | undefined; on: boolea
           {left === 1 ? tr("1 place left out, the body doesn't fit there at all") : tr("{n} places left out, the body doesn't fit there at all", {n: left})}
         </span>
       )}
-      {fixed + left === 0 && <span className={styles.dim}>{tr('The body fits everywhere.')}</span>}
+      {!checks && <span className={styles.warningText}>{tr('Not checked: the planner sent no result for this plan.')}</span>}
+      {checks && fixed + left === 0 && <span className={styles.dim}>{tr('The body fits everywhere.')}</span>}
       {(checks?.unchecked.length ?? 0) > 0 && (
         <div className={styles.warning}>
           {checks!.unchecked.length === 1
@@ -132,11 +134,11 @@ export function PlanChecks({checks, on}: {checks: Checks | undefined; on: boolea
       {(checks?.jumps.length ?? 0) > 0 && (
         <div className={styles.warning}>
           {checks!.jumps.length === 1
-            ? tr("The path jumps at 1 place (cross on the map). The mower drives the way between the parts itself, without checking the body: it may go straight through a narrow place. Larger distances to obstacles usually help.")
-            : tr("The path jumps at {n} places (crosses on the map). The mower drives the way between the parts itself, without checking the body: it may go straight through a narrow place. Larger distances to obstacles usually help.", {n: checks!.jumps.length})}
+            ? tr("The plan jumps at 1 place (cross on the map). The mower drives the way between the parts itself, without checking the body: it may go straight through a narrow place. Larger distances to obstacles usually help.")
+            : tr("The plan jumps at {n} places (crosses on the map). The mower drives the way between the parts itself, without checking the body: it may go straight through a narrow place. Larger distances to obstacles usually help.", {n: checks!.jumps.length})}
         </div>
       )}
-      {(checks?.turns.length ?? 0) > 0 && <span className={styles.dim}>{tr('{n} turns still in the field of lanes', {n: checks!.turns.length})}</span>}
+      {(checks?.turns.length ?? 0) > 0 && <span className={styles.dim}>{tr('{n} turns stay inside the lanes', {n: checks!.turns.length})}</span>}
       {loopNotes}
       {others.map((w, i) => (
         <span key={i} className={styles.dim}>

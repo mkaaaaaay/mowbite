@@ -1,6 +1,6 @@
 import type {SensorInfo} from '@/hooks/useMowerSensors';
 import {describe, expect, it} from 'vitest';
-import {along, bladeSpin, outOfRange, sensorDial, tempLimits, type Dial} from './sensorLimits';
+import {along, bladeSpin, bladeState, outOfRange, passedLimit, sensorDial, tempLimits, type Dial} from './sensorLimits';
 
 // a sensor as OpenMower sends it, a limit left out is 0 with its has_* 0
 const sensor = (l: {min?: number; max?: number; low?: number; high?: number}, what = 'VOLTAGE'): SensorInfo => ({
@@ -111,6 +111,13 @@ describe('outOfRange', () => {
     expect(outOfRange(battery, '24', 'IDLE')).toBe(false);
   });
 
+  it('says which limit it passed, the one set also while charging gives slack', () => {
+    expect(passedLimit(battery, '22.9', 'IDLE')).toBe(23);
+    expect(passedLimit(battery, '29.9', 'MOWING')).toBe(battery.upper_critical_value);
+    expect(passedLimit(battery, '24', 'IDLE')).toBeUndefined();
+    expect(passedLimit(sensor({high: 3}, 'CURRENT'), '4.86', 'IDLE')).toBe(3);
+  });
+
   it("takes OpenMower's charge end of the battery as normal on the charger", () => {
     const v = {...sensor({min: 24.5, max: 28.5, low: 23, high: 29}), sensor_id: 'om_v_battery'};
     expect(outOfRange(v, '29.01', 'IDLE')).toBe(true);
@@ -163,5 +170,14 @@ describe('bladeSpin', () => {
     expect(shown('DOCKING', -2500)).toEqual([-1, false]);
     expect(shown('IDLE', 100)).toEqual([1, false]);
     expect(bladeSpin(NaN)).toBe(0);
+  });
+});
+
+describe('bladeState', () => {
+  it('knows the blade is off only with a rpm to say so', () => {
+    expect(bladeState(undefined)).toBe('unknown');
+    expect(bladeState(0)).toBe('off');
+    expect(bladeState(99)).toBe('off');
+    expect(bladeState(-3000)).toBe('turning');
   });
 });

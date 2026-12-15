@@ -2,6 +2,8 @@ import {useEffect, useSyncExternalStore} from 'react';
 import FEATURES from './containerFeatures.json';
 import {apiBase, mowerFetch, pageFromMower, readMower, readStored, writeMower, writeStored} from './mowers';
 import {isMowbiteOs, systemInfo} from './mowerOs';
+import {RPC} from './openmower';
+import {callRpc, isMissingMethod} from './rpc';
 
 // Looks on github for a newer release, only when "Check now" is tapped (it tells github your ip).
 
@@ -11,6 +13,12 @@ const DISMISSED_KEY = 'updateDismissed';
 const BEHIND_KEY = 'mowerBehindDismissed';
 
 export const APP_VERSION = process.env.APP_VERSION ?? '0.0.0';
+// under the switch that counts the mower (the updater's conf count, on MowBite OS count.get/count.set)
+export const COUNT_TEXT =
+  'To count how many mowers use MowBite, the mower sends MowBite a random ID, its system and model, and the version and update channel of its MowBite software, at most once a day. The counter keeps the country the request came from, but no IP address. Turned off, it sends nothing and the ID is deleted.';
+// whether MowBite OS counts the mower (api 93): on from the start, off deletes its ID
+export const loadCount = () => callRpc<{enabled: boolean}>(RPC.countGet).then((r) => r.enabled);
+export const saveCount = (enabled: boolean) => callRpc<{enabled: boolean}>(RPC.countSet, {enabled}).then((r) => r.enabled);
 // the api of MowBite OS it works with (osApi in package.json): an OS of the same break from min on, one without a break
 // from min to max
 export const OS_API: {min: number; max: number; break: number} | null = process.env.APP_OS_API ? JSON.parse(process.env.APP_OS_API) : null;
@@ -183,6 +191,24 @@ export async function containerFetch(url: string, init?: RequestInit): Promise<R
   if (current().none) return null;
   const res = await mowerFetch(url, init);
   if (res.status === 404 && !openMower404) void askMower();
+  return res;
+}
+
+export class HttpError extends Error {
+  constructor(readonly status: number) {
+    super(String(status));
+  }
+}
+
+// the mower hasn't got it: a cgi that isn't there, a method it doesn't know
+export const notThere = (e: unknown) => (e instanceof HttpError && e.status === 404) || isMissingMethod(e);
+
+// a cgi of the mower's container, HttpError when it isn't ok (404 also with no container at all). the gps log is also
+// served by MowBite OS without one: container false asks the mower anyway
+export async function cgi(path: string, init: {signal?: AbortSignal; container?: boolean} = {}): Promise<Response> {
+  const ask = init.container === false ? mowerFetch : containerFetch;
+  const res = await ask(apiBase() + path, {cache: 'no-store', signal: init.signal});
+  if (!res?.ok) throw new HttpError(res?.status ?? 404);
   return res;
 }
 

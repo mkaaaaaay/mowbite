@@ -94,26 +94,26 @@ export default function TrackPicker({
 
       {selected === null && lastRun && (
         <span className={styles.info}>
-          {tr('Shows the last run ({when}) until the next one starts.', {
+          {tr('Shows the last mow ({when}) until the next one starts.', {
             when: `${dayLabel(new Date(lastRun * 1000))}, ${clock(lastRun)}`,
           })}
         </span>
       )}
 
       {selected === null && trips.shown.length > 0 && (
-        <span className={styles.info}>{tr('Earlier trips of this job are faded under the trail.')}</span>
+        <span className={styles.info}>{tr('Earlier trips of this mow lie faded under the track.')}</span>
       )}
 
       {selected === null && trips.older > 0 && (
         <button className={styles.clear} aria-pressed={trips.whole} onClick={() => setWholeJob(!trips.whole)}>
           {trips.whole
             ? tr('Only the trips of the last {days} days', {days: RECENT_TRIPS / 86400})
-            : tr('Whole job ({n} older trips)', {n: trips.older})}
+            : tr('Whole mow ({n} older trips)', {n: trips.older})}
         </button>
       )}
 
       {selected === null && onClearLive && (
-        <button className={styles.clear} onClick={onClearLive} title={tr('Only hides it here, the mower keeps the recording.')}>
+        <button className={styles.clear} onClick={onClearLive} title={tr('Only hides the track here, the mower keeps the recording.')}>
           {tr('Clear live track')}
         </button>
       )}
@@ -122,7 +122,7 @@ export default function TrackPicker({
         <span className={styles.info}>
           {segments === null || segments === undefined
             ? tr('loading…')
-            : tr('{mowed} m mowed, {driven} m driven without blades', {mowed: Math.round(mowed ?? 0), driven: Math.round(driven ?? 0)})}
+            : tr('{mowed} m mowed, {driven} m driven without the blade', {mowed: Math.round(mowed ?? 0), driven: Math.round(driven ?? 0)})}
         </span>
       )}
     </div>

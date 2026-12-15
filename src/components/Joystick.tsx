@@ -1,6 +1,7 @@
 'use client';
 
 import {useEffect, useRef, useState} from 'react';
+import {pressGone, takesPress} from '@/lib/pointerPress';
 import styles from './Joystick.module.css';
 
 // thumb stick, reports x/y in -1..1 (y up is positive) while held and 0/0 when let go. disabled ends a press and takes
@@ -54,17 +55,24 @@ export default function Joystick({
       style={{width: size, height: size}}
       data-no-swipe
       onPointerDown={(e) => {
-        if (disabled) return;
+        if (disabled || !takesPress(e)) return;
         e.currentTarget.setPointerCapture(e.pointerId);
         move(e);
       }}
-      onPointerMove={(e) => knob && move(e)}
+      onPointerMove={(e) => knob && (pressGone(e) ? release() : move(e))}
       onPointerUp={release}
       onPointerCancel={release}
       onLostPointerCapture={release}
+      onContextMenu={(e) => e.preventDefault()}
     >
       <span className={styles.cross} />
-      <div className={styles.knob} style={{transform: `translate(${knob?.x ?? 0}px, ${knob?.y ?? 0}px)`}} />
+      <div className={styles.knob} style={{transform: `translate(${knob?.x ?? 0}px, ${knob?.y ?? 0}px)`}}>
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
     </div>
   );
 }

@@ -81,6 +81,14 @@ describe('a setting of the mower kept by the container', () => {
     expect(line('docking_retry_count')).toBe('/mower_logic/docking_retry_count 6');
   });
 
+  it("is set back on the mower to the kept value when the container doesn't take the new one, it would set that one again", async () => {
+    cgi.file = 'enabled 1\n/mower_logic/gps_timeout 20\n';
+    const {setOpenMowerParam} = await load();
+    cgi.fail = true;
+    await expect(setOpenMowerParam('gps_timeout', 15)).rejects.toThrow('set back to the value MowBite has saved');
+    expect(sets.at(-1)).toEqual({'/mower_logic/gps_timeout': 20});
+  });
+
   it('keeps what the mower took as the value set, not its float', async () => {
     const {setOpenMowerParam} = await load();
     await setOpenMowerParam('tool_width', 0.18);
@@ -94,7 +102,7 @@ describe('a setting of the mower kept by the container', () => {
     cgi.file = 'enabled 1\n/mower_logic/gps_timeout 15\n';
     cgi.getFail = true;
     const posts = cgi.posts;
-    await expect(setOpenMowerParam('docking_retry_count', 6)).rejects.toThrow("Set on the mower, but MowBite couldn't keep it");
+    await expect(setOpenMowerParam('docking_retry_count', 6)).rejects.toThrow("Set on the mower, but MowBite couldn't save it past a restart");
     expect(cgi.posts).toBe(posts);
     expect(cgi.file).toBe('enabled 1\n/mower_logic/gps_timeout 15\n');
     expect(sets.at(-1)).toEqual({'/mower_logic/docking_retry_count': 6});

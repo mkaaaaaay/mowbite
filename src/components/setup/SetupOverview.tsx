@@ -6,9 +6,26 @@ import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {calibrationWay} from '@/lib/calibration';
 import {skipSsh, sshSkipped, useHostSsh} from '@/lib/hostOs';
 import {tr} from '@/lib/i18n';
-import {causeText, currentStep, isDone, isSummary, stepHref, nameById, nameOf, unmet, whyText, type Setup, type SetupStep, type StepState} from '@/lib/setup';
+import {RPC} from '@/lib/openmower';
+import {
+  causeText,
+  currentStep,
+  firmwareSourceText,
+  isDone,
+  isSummary,
+  stepHref,
+  nameById,
+  nameOf,
+  unmet,
+  whyText,
+  type Setup,
+  type SetupStep,
+  type StepState,
+} from '@/lib/setup';
 import Link from 'next/link';
 import {useState} from 'react';
+import {FirmwareShare} from './FirmwareShare';
+import {SetupReportShare} from './SetupReportShare';
 import {StateMark, stateWord, useMoved} from './StateMark';
 import styles from './SetupOverview.module.css';
 
@@ -38,10 +55,15 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
   const lockMoved = useMoved(safety.open);
   const releasing = setup.steps.some((s) => isSummary(s) && s.state === 'running');
   // an OS whose program has no step for the calibration drive (before api 67): a line of the app's own under the stages
-  const calibration = calibrationWay(useRpcMethods(), true) === 'os' && !setup.steps.some((s) => s.id === 'calibration');
+  const methods = useRpcMethods();
+  const calibration = calibrationWay(methods, true) === 'os' && !setup.steps.some((s) => s.id === 'calibration');
+  // the whole setup as a file to share (api 91)
+  const [reporting, setReporting] = useState(false);
   // SSH for root offered while it's off, until skipped for this mower
   const ssh = useHostSsh();
   const [sshAsked, setSshAsked] = useState(() => !sshSkipped());
+  // the firmware measured and released: its stage is gone then, the result stays to share
+  const [sharing, setSharing] = useState(false);
   return (
     <section className={styles.overview} aria-label={tr('Setup')}>
       <p className={styles.lock} data-open={safety.open} data-moved={lockMoved || undefined}>
@@ -60,11 +82,16 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
                   .join(' · ')}
               </span>
             )}
+            {!!safety.other_firmware?.length && (
+              <span data-other-firmware>
+                {tr("The board reports other firmware than measured. The mower still drives and mows by itself, but this firmware isn't measured. Repeat the marked steps.")}
+              </span>
+            )}
           </span>
         ) : (
           <span>
             <b>{tr('Safety measurement missing')}</b>
-            <span>{releasing ? tr('Releasing: MowBite OS is starting again') : whyText(safety.why)}</span>
+            <span>{releasing ? tr('Releasing: MowBite OS is restarting') : whyText(safety.why)}</span>
             {safety.closed?.map((c) => (
               <span key={`${c.step}-${c.t}`} data-cause={c.reason}>
                 {causeText(c, setup.steps, lang)}
@@ -87,7 +114,7 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
         </div>
         {next && next.id !== selected && (
           <Link href={stepHref(next.id)} className={styles.next} data-primary>
-            {tr('Go on: {step}', {step: nameOf(next, lang)})}
+            {tr('Continue: {step}', {step: nameOf(next, lang)})}
           </Link>
         )}
         <ol className={styles.stages}>
@@ -112,7 +139,11 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
                           <StateMark state={s.state} size="small" />
                           <span className={styles.name}>{nameOf(s, lang)}</span>
                           <span className={styles.note}>
-                            {s.state === 'running' && s.progress ? tr('{n} of {m}', {n: s.progress.n, m: s.progress.of}) : stateWord(s.state)}
+                            {s.state === 'running' && s.progress
+                              ? tr('{n} of {m}', {n: s.progress.n, m: s.progress.of})
+                              : safety.other_firmware?.includes(s.id)
+                                ? tr('measured with other firmware')
+                                : stateWord(s.state)}
                           </span>
                         </button>
                       </li>
@@ -123,11 +154,27 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
             );
           })}
         </ol>
+        {safety.firmware_source === 'measured' && (
+          <div className={styles.own} data-own="firmware">
+            <div className={styles.stage}>
+              <StateMark state="ok" />
+              <span className={styles.text}>
+                <b>{tr('Firmware released')}</b>
+                <span>{firmwareSourceText('measured')}</span>
+              </span>
+            </div>
+            {!!setup.firmware?.runs && (
+              <button type="button" className={styles.reset} onClick={() => setSharing(true)} data-share-result>
+                {tr('Share the result')}
+              </button>
+            )}
+          </div>
+        )}
         {calibration && (
           <Link href="/calibration" className={styles.stage} data-own="calibration">
             <span className={styles.text}>
               <b>{tr('Calibration drive')}</b>
-              <span>{tr('The mower measures its sizes itself on a drive.')}</span>
+              <span>{tr('The mower measures its dimensions itself on a drive.')}</span>
             </span>
             <ChevronIcon size={16} />
           </Link>
@@ -137,7 +184,7 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
             <Link href="/settings#ssh" className={styles.stage}>
               <span className={styles.text}>
                 <b>{tr('Turn on SSH access?')}</b>
-                <span>{tr('Optional: log in to the mower from a computer as root.')}</span>
+                <span>{tr('Optional: sign in to the mower from a computer as root.')}</span>
               </span>
               <ChevronIcon size={16} />
             </Link>
@@ -154,6 +201,13 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
           </div>
         )}
       </div>
+      {methods?.has(RPC.setupExport) && (
+        <button type="button" className={styles.reset} onClick={() => setReporting(true)} data-setup-report-open>
+          {tr('Setup report')}
+        </button>
+      )}
+      {sharing && <FirmwareShare onClose={() => setSharing(false)} />}
+      {reporting && <SetupReportShare onClose={() => setReporting(false)} />}
     </section>
   );
 }

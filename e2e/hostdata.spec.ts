@@ -30,10 +30,10 @@ test.describe('MowBite OS off and started again', () => {
     await demoFlag(page, 'mowbiteDemoHostOs', 'halted');
     await page.goto('/settings/#update');
     const box = page.locator('#update [data-os]');
-    await expect(box).toContainText("MowBite OS isn't running: another MowBite OS holds the mower's data.");
+    await expect(box).toContainText("MowBite OS isn't running: another MowBite OS is using the mower's data right now.");
     await box.getByRole('button', {name: 'Restart MowBite OS'}).click();
     await expect(box).toHaveAttribute('data-os', 'running');
-    await expect(box).toContainText('MowBite OS is starting again.');
+    await expect(box).toContainText('MowBite OS is restarting.');
   });
 
   test('while it runs: only idle without an emergency stop, after asking', async ({page}) => {
@@ -54,7 +54,7 @@ test.describe('MowBite OS off and started again', () => {
     await button.click();
     await page.waitForTimeout(700);
     await group.getByRole('button', {name: 'Sure? Restart MowBite OS'}).click();
-    await expect(group).toContainText('MowBite OS is starting again.');
+    await expect(group).toContainText('MowBite OS is restarting.');
     await expect(group.locator('[data-os]')).toHaveAttribute('data-os', 'running');
   });
 });
@@ -106,5 +106,45 @@ test.describe('data on the mower', () => {
     await page.waitForTimeout(700);
     await data.getByRole('button', {name: 'Sure? Delete all tracks'}).click();
     await expect(data.getByRole('status')).toHaveText('0 files deleted');
+  });
+});
+
+// api 97: the way back to OpenMower through the updater, only where MowBite OS offers it
+test.describe('back to OpenMower', () => {
+  test.skip(SIM, 'the demo mower only');
+
+  test('switched back after asking, then how far it is', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoBack', 'ready');
+    await page.goto('/settings/#update');
+    const card = page.locator('#update [data-openmower-back]');
+    await expect(card).toHaveAttribute('data-openmower-back', 'ready');
+    await expect(card).toContainText('OpenMower got the map of MowBite OS.');
+    await card.locator('[data-openmower-back-start]').click();
+    await expect(card).toContainText("MowBite OS shuts down and OpenMower starts with the current map. Anything it doesn't support is left out.");
+    // set apart from the rest of the question
+    await expect(card.locator('p', {hasText: "OpenMower doesn't know MowBite OS's locks"})).toHaveClass(/warn/);
+    await card.getByRole('button', {name: 'Back to OpenMower', exact: true}).click();
+    await expect(card).toHaveAttribute('data-openmower-back', 'running');
+    await expect(card).toContainText('Going back to OpenMower: 40 %');
+    await expect(card).toContainText('Starting OpenMower');
+    await expect(card).toContainText("If it doesn't come back, open the updater's own page");
+    await expect(card.getByRole('link', {name: "The updater's own page"})).toHaveAttribute('href', /:8083\/\?theme=/);
+  });
+
+  test('a stopped switch says why and is tried again', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoBack', 'failed');
+    await page.goto('/settings/#update');
+    const card = page.locator('#update [data-openmower-back]');
+    await expect(card).toContainText("The mower wasn't idle in the dock. MowBite OS keeps running.");
+    await expect(card.locator('[data-openmower-back-start]')).toHaveText('Try again');
+  });
+
+  test('none where the OS has no updater beside it', async ({page}) => {
+    await demoWith(page, 'Os');
+    await page.goto('/settings/#update');
+    await expect(page.locator('#update')).toBeVisible();
+    await expect(page.locator('[data-openmower-back]')).toHaveCount(0);
   });
 });

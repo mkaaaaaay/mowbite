@@ -297,6 +297,7 @@ function start() {
         if (!keepsTrail(shownJob(), id)) {
           track = EMPTY;
           earlier = [];
+          tripAt = Date.now() / 1000;
         }
         jobId = id;
         lastJob = null;
@@ -376,6 +377,12 @@ export function useLastRunJob(): string | null {
     () => (jobId === null ? (lastJob?.id ?? null) : null),
     () => null,
   );
+}
+
+// when the job the trail shows started (unix seconds): its first trip, null before that is known
+const shownJobStart = () => (jobId === null ? (lastJob?.at ?? null) : (earlier[0]?.at ?? (tripAt || null)));
+export function useTrailJobStart(): number | null {
+  return useSyncExternalStore(subscribe, shownJobStart, () => null);
 }
 
 // the job the trail shown is of: the one running, or the last one while none runs

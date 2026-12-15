@@ -69,9 +69,9 @@ function NewerOpenMower() {
   const missing = [
     ...(methods.has(RPC.areaPlan)
       ? []
-      : ['progress and time left while mowing', 'the mowing plan from the mower in the map editor', "areas set to don't mow"]),
+      : ['progress and time left while mowing', 'the mowing plan from the mower in the map editor', "areas set to “don't mow”"]),
     ...(methods.has(RPC.logs) ? [] : ['the ROS log next to problems']),
-    ...(knowsAction(ACTION.resetJob) ? [] : ['dropping an interrupted job']),
+    ...(knowsAction(ACTION.resetJob) ? [] : ['discarding interrupted mows']),
   ];
   if (!missing.length) return null;
   return <p className={styles.versions}>{tr('A newer OpenMower on the mower also brings: {list}.', {list: missing.map((m) => tr(m)).join(', ')})}</p>;
@@ -130,6 +130,11 @@ const behindText = (mower: string | null, missing: string[]) =>
     list: missing.map((m) => tr(m)).join(', '),
   });
 
+// the app's version where MowBite OS updates it, a few taps on it open the credits
+export function AppVersion() {
+  return <CreditsTrigger className={styles.versions}>{`MowBite ${APP_VERSION}`}</CreditsTrigger>;
+}
+
 export function UpdateSettings({cardClass}: {cardClass: string}) {
   const {u, app, mower, missing, appOld, mowerOld, storeOld} = useOutdated();
 
@@ -174,7 +179,7 @@ export function UpdateSettings({cardClass}: {cardClass: string}) {
               </button>
             </div>
           )}
-          <span className={styles.versions}>{tr('Android asks whether to install it, your settings stay.')}</span>
+          <span className={styles.versions}>{tr('Android asks whether to install it. Your settings are kept.')}</span>
         </div>
       )}
 
@@ -233,7 +238,7 @@ export function LegalFooter({className}: {className?: string}) {
         {tr('Privacy policy')}
       </a>
       <span>
-        © 2026 mkay · {tr('Under the PolyForm Noncommercial 1.0.0: free to use, change and pass on for noncommercial purposes, commercial use needs a license of its own. It comes without any warranty.')}{' '}
+        © 2026 mkay · {tr('Under the PolyForm Noncommercial 1.0.0: free to use, change and pass on for noncommercial purposes. Commercial use needs its own license. It comes with no warranty.')}{' '}
         <a href={LICENSE_URL} target="_blank" rel="noreferrer">
           {tr('License and source code')}
         </a>

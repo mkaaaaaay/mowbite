@@ -64,7 +64,7 @@ export function demoMap(): MowerMap {
       },
       {
         id: 'demo-path',
-        properties: {name: tr('Path'), type: 'nav'},
+        properties: {name: tr('Path'), type: 'nav', drawn: true},
         outline: rounded([[1.2, 7], [2.4, 7], [2.4, 10.4], [1.2, 10.4]], 0.15, 2),
       },
       {

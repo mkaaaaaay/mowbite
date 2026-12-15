@@ -1,6 +1,17 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+
+const asked = vi.hoisted(() => [] as unknown[]);
+vi.mock('./rpc', async (real) => ({
+  ...(await real<typeof import('./rpc')>()),
+  callRpc: async (_method: string, params: unknown) => {
+    asked.push(params);
+    return {url: 'http://mower:8890/cam?t=2', protocol: 'mjpeg', expires: 0};
+  },
+}));
 import {
   afterClosed,
+  leave,
+  openStream,
   ANSWER_MS,
   blockedHere,
   cameraLabel,
@@ -8,6 +19,7 @@ import {
   cameraReason,
   closed,
   fallbackProtocol,
+  FRAMES_MS,
   giveBack,
   pickProtocol,
   pictureRatio,
@@ -381,10 +393,20 @@ describe('a stream of a camera', () => {
     open = true;
     onconnectionstatechange: (() => void) | null = null;
     secured = {state: 'connected', onstatechange: null as (() => void) | null};
+    decoded = 0;
+    noStats = false;
     constructor() {
       Peer.made.push(this);
     }
     addTransceiver() {}
+    getStats = async () => {
+      if (this.noStats) throw new Error('no stats');
+      return new Map<string, unknown>([
+        ['pair', {type: 'candidate-pair'}],
+        ['sound', {type: 'inbound-rtp', kind: 'audio', framesDecoded: 500}],
+        ['video', {type: 'inbound-rtp', kind: 'video', framesDecoded: this.decoded}],
+      ]);
+    };
     getReceivers = () => [{transport: this.secured}];
     createOffer = async () => this.localDescription;
     setLocalDescription = async () => {};
@@ -465,5 +487,168 @@ describe('a stream of a camera', () => {
       await refused;
       expect(Peer.made[0].open).toBe(false);
     }
+  });
+
+  // the clock the pictures are timed by stands still with the timers
+  const stoodClock = () => vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance']});
+  const times = (shown: ReturnType<typeof vi.fn>) => shown.mock.calls.map(([at]) => at as number);
+
+  // stands in for a <video> that tells each frame it shows, asked for one at a time. presented: when the frame went
+  // onto the screen, now unless the test says
+  type Told = (now: number, frame: {presentationTime: number}) => void;
+  class Video {
+    asked: Told | null = null;
+    handles = 0;
+    cancelled: number[] = [];
+    requestVideoFrameCallback(told: Told) {
+      this.asked = told;
+      return ++this.handles;
+    }
+    cancelVideoFrameCallback(handle: number) {
+      this.cancelled.push(handle);
+      this.asked = null;
+    }
+    frame(presented = performance.now()) {
+      const told = this.asked;
+      this.asked = null;
+      told?.(performance.now(), {presentationTime: presented});
+    }
+  }
+
+  it('over webrtc tells each picture the video shows with its time, none once closed', async () => {
+    stoodClock();
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('fetch', async () => new Response('the answer', {status: 201}));
+    Peer.made = [];
+    const video = new Video();
+    const shown = vi.fn();
+    const close = await playWhep(whep, video as unknown as HTMLVideoElement, nothing, shown);
+    const t0 = performance.now();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(shown).not.toHaveBeenCalled();
+    video.frame();
+    await vi.advanceTimersByTimeAsync(700);
+    video.frame();
+    // told late, it's as old as the frame is on the screen; a time ahead of the clock counts as now
+    await vi.advanceTimersByTimeAsync(60);
+    video.frame(t0 + 770);
+    video.frame(t0 + 5000);
+    expect(times(shown)).toEqual([t0 + 40, t0 + 740, t0 + 770, t0 + 800]);
+    // (the frames are counted only where the video tells none)
+    Peer.made[0].decoded = 5;
+    await vi.advanceTimersByTimeAsync(FRAMES_MS * 4);
+    expect(shown).toHaveBeenCalledTimes(4);
+    await close();
+    expect(video.asked).toBeNull();
+    expect(video.cancelled).toEqual([video.handles]);
+    video.frame();
+    expect(shown).toHaveBeenCalledTimes(4);
+  });
+
+  it('over webrtc counts the decoded frames where the video tells none: a new picture is as old as the count before', async () => {
+    stoodClock();
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('fetch', async () => new Response('the answer', {status: 201}));
+    Peer.made = [];
+    const shown = vi.fn();
+    const close = await playWhep(whep, {} as HTMLVideoElement, nothing, shown);
+    const peer = Peer.made[0];
+    const t0 = performance.now();
+    const count = (n = 1) => vi.advanceTimersByTimeAsync(FRAMES_MS * n);
+    await count();
+    expect(shown).not.toHaveBeenCalled();
+    peer.decoded = 3;
+    await count();
+    expect(times(shown)).toEqual([t0 + FRAMES_MS]);
+    // none decoded since: nothing told
+    await count(2);
+    expect(shown).toHaveBeenCalledTimes(1);
+    peer.decoded = 4;
+    await count();
+    expect(times(shown)).toEqual([t0 + FRAMES_MS, t0 + FRAMES_MS * 4]);
+    // a count that fails tells nothing, the next one goes by the last that worked
+    peer.noStats = true;
+    peer.decoded = 9;
+    await count();
+    expect(shown).toHaveBeenCalledTimes(2);
+    peer.noStats = false;
+    await count();
+    expect(times(shown)).toEqual([t0 + FRAMES_MS, t0 + FRAMES_MS * 4, t0 + FRAMES_MS * 5]);
+    await close();
+    peer.decoded = 20;
+    await count(4);
+    expect(shown).toHaveBeenCalledTimes(3);
+  });
+
+  it('over webrtc watches no pictures where nobody asks for them', async () => {
+    stoodClock();
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('fetch', async () => new Response('the answer', {status: 201}));
+    Peer.made = [];
+    const video = new Video();
+    await playWhep(whep, video as unknown as HTMLVideoElement, nothing);
+    await playWhep(whep, {} as HTMLVideoElement, nothing);
+    const counts = Peer.made.map((p) => vi.spyOn(p, 'getStats'));
+    await vi.advanceTimersByTimeAsync(FRAMES_MS * 4);
+    expect(video.handles).toBe(0);
+    expect(counts.map((c) => c.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  it('over webrtc stops watching the pictures of a connection that never came about', async () => {
+    stoodClock();
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('fetch', async () => new Response('', {status: 400}));
+    Peer.made = [];
+    const video = new Video();
+    const shown = vi.fn();
+    await expect(playWhep(whep, video as unknown as HTMLVideoElement, nothing, shown)).rejects.toMatchObject({status: 400});
+    expect(video.asked).toBeNull();
+    Peer.made[0].decoded = 3;
+    await vi.advanceTimersByTimeAsync(FRAMES_MS * 4);
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  it('tells each picture of an mjpeg stream with the time it was drawn', async () => {
+    stoodClock();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    vi.stubGlobal(
+      'fetch',
+      open((c) => (feed = c)),
+    );
+    const img = image();
+    img.held = true;
+    const shown = vi.fn();
+    const close = await playMjpeg(url, img, shown, nothing);
+    const t0 = performance.now();
+    feed.enqueue(bytes(part('one')));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(img.put).toHaveLength(1);
+    expect(shown).not.toHaveBeenCalled();
+    img.drawn();
+    feed.enqueue(bytes(part('two')));
+    await vi.advanceTimersByTimeAsync(1200);
+    // one that is no picture changes nothing on the page
+    img.bad = true;
+    img.drawn();
+    expect(times(shown)).toEqual([t0 + 300]);
+    await close();
+  });
+});
+
+describe('openStream', () => {
+  it('frees the place of the stream last left, once, only where the mower takes it', async () => {
+    asked.length = 0;
+    leave('http://mower:8890/cam?t=1');
+    await openStream('rear', 'mjpeg', undefined, true);
+    await openStream('rear', 'mjpeg', undefined, true);
+    leave('http://mower:8890/cam?t=2');
+    await openStream('front', 'mjpeg', false);
+    await openStream('front', 'mjpeg', false, true);
+    expect(asked).toEqual([
+      {id: 'rear', protocol: 'mjpeg', replaces: 'http://mower:8890/cam?t=1'},
+      {id: 'rear', protocol: 'mjpeg'},
+      {id: 'front', protocol: 'mjpeg', detections: false},
+      {id: 'front', protocol: 'mjpeg', detections: false},
+    ]);
   });
 });

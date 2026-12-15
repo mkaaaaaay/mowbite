@@ -12,3 +12,10 @@ export function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 }
+
+// base64url without padding, as MowBite OS's login sends bytes; anything else is refused
+export const toB64url = (bytes: Uint8Array) => toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export function fromB64url(text: string): Uint8Array<ArrayBuffer> {
+  if (!/^[A-Za-z0-9_-]*$/.test(text) || text.length % 4 === 1) throw new Error('not base64url');
+  return fromBase64(text.replace(/-/g, '+').replace(/_/g, '/'));
+}

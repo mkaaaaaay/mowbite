@@ -18,7 +18,7 @@ export function CalibrationStop({running, fixed}: {running: boolean; fixed?: boo
       </button>
       {said === 'unconfirmed' ? (
         <p className={styles.unconfirmed} role="alert">
-          {tr('The stop is not confirmed. Press STOP at the mower.')}
+          {tr('The stop is not confirmed. Press STOP on the mower.')}
         </p>
       ) : (
         said === 'sent' && <p className={styles.sent}>{tr('Stop sent, waiting for the mower…')}</p>

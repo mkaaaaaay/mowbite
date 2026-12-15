@@ -149,14 +149,14 @@ describe("the night's window", () => {
 describe('a version in words', () => {
   it('has its number and day, MowBite OS only the day, one without either its revision', () => {
     expect(versionLabel(v('abc', '1.4.0'))).toMatch(/^1\.4\.0 of \d\d\/\d\d\/2026$/);
-    expect(versionLabel(v('abc'))).toMatch(/^Version of \d\d\/\d\d\/2026$/);
+    expect(versionLabel(v('abc'))).toMatch(/^Version from \d\d\/\d\d\/2026$/);
     expect(versionLabel({revision: '0123456789abcdef', version: null, date: null})).toBe('0123456');
   });
 
   it('names one without a number by its day, short on a button and in full in a sentence', () => {
     expect(versionName(v('abc'))).toMatch(/^\d\d\/\d\d$/);
-    expect(partVersion('MowBite OS', v('abc'))).toMatch(/^MowBite OS of \d\d\/\d\d\/2026$/);
-    expect(versionInText(v('abc'))).toMatch(/^the version of \d\d\/\d\d\/2026$/);
+    expect(partVersion('MowBite OS', v('abc'))).toMatch(/^MowBite OS from \d\d\/\d\d\/2026$/);
+    expect(versionInText(v('abc'))).toMatch(/^the version from \d\d\/\d\d\/2026$/);
     expect(partVersion('MowBite Planner', v('abc', '1.3.2'))).toBe('MowBite Planner 1.3.2');
     expect(versionInText(v('abc', '1.3.2'))).toBe('1.3.2');
   });
@@ -170,8 +170,8 @@ describe('the last look on the net', () => {
   });
 
   it('is not asked yet before the first, looking while it downloads', () => {
-    expect(netLook(origin())).toEqual({text: 'Not looked on the net yet.', bad: false});
-    expect(netLook(origin({downloading: true, result: 'ok', checked_at: 1794000000})).text).toBe('Looking on the net now…');
+    expect(netLook(origin())).toEqual({text: 'Not checked online yet.', bad: false});
+    expect(netLook(origin({downloading: true, result: 'ok', checked_at: 1794000000})).text).toBe('Checking online now…');
   });
 
   it('tells how it ended and when, all but ok as gone wrong', () => {

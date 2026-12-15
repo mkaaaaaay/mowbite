@@ -1,5 +1,6 @@
 'use client';
 
+import {NEWER_LOGIN, reason} from '@/lib/auth/login';
 import {tr, useLang} from '@/lib/i18n';
 import {apiBase} from '@/lib/mowers';
 import {useMowbiteOs} from '@/lib/mowerOs';
@@ -23,24 +24,29 @@ const CHANNELS: {key: PushChannel; label: string}[] = [
   {key: 'info', label: 'Info'},
 ];
 
+// the login's own word: the sheet for the password closed, or a login newer than this app
+const loginSaid = (e: unknown) => (reason(e) === 'AUTH_CONFIRM_NEEDED' || reason(e) === NEWER_LOGIN ? (e as Error).message : null);
 // why signing up didn't work, as the connector says it
-const failure = (reason: string) =>
-  reason === 'timeout'
+const failure = (why: string) =>
+  why === 'timeout'
     ? tr("The delivering app didn't answer. Open it once, then try again.")
-    : reason === 'NETWORK'
+    : why === 'NETWORK'
       ? tr("The delivering app couldn't reach its server. Is the phone online?")
-      : reason === 'ACTION_REQUIRED'
-        ? tr('The delivering app wants something done first, open it.')
-        : tr('Signing up with the delivering app failed ({why}).', {why: reason});
+      : why === 'ACTION_REQUIRED'
+        ? tr('The delivering app needs something from you first, open it.')
+        : tr('Signing up with the delivering app failed ({why}).', {why});
 
 export function PhonePushSettings({
   saved,
   reload,
+  unlock,
   styles,
 }: {
   saved: NotifyConfig;
   // the mower's settings asked for again, with the phones signed up
   reload: () => Promise<unknown>;
+  // with the login set: the password, then the phones it held back
+  unlock: () => Promise<unknown>;
   styles: Styles;
 }) {
   useLang();
@@ -63,10 +69,12 @@ export function PhonePushSettings({
     return () => document.removeEventListener('visibilitychange', back);
   }, [refresh]);
 
+  const count = saved.hidden?.pushes ?? saved.pushes.length;
   const head = (
     <>
       <h3 className={local.sub}>{tr('On this phone, as MowBite messages')}</h3>
       <p className={styles.dim}>{tr("With MowBite's icon, sorted into problems, reminders and info, a tap opens MowBite. Away from home too.")}</p>
+      {count > 0 && <p className={styles.dim}>{count === 1 ? tr('1 phone signed up') : tr('{n} phones signed up', {n: count})}</p>}
     </>
   );
   if (!os) {
@@ -98,7 +106,7 @@ export function PhonePushSettings({
       if (permission !== 'granted') permission = (await p.requestNotifications()).permission;
       if (permission !== 'granted') {
         refresh();
-        return setState({error: tr("Notifications are off for MowBite. Allow them in Android's settings, then switch this on again.")});
+        return setState({error: tr("Notifications are off for MowBite. Allow them in Android's settings, then turn this on again.")});
       }
       if (!chosen) return setState({error: tr('Pick the app that delivers them.')});
       await p.register({distributor: chosen});
@@ -109,11 +117,11 @@ export function PhonePushSettings({
       rememberEndpoint(api, endpoint);
       await reload();
       refresh();
-      setState({done: tr('Signed up. Send a test to see it arrives.')});
+      setState({done: tr('Signed up. Send a test to see if it arrives.')});
     } catch (e) {
       refresh();
       const why = e instanceof Error ? e.message : String(e);
-      setState({error: /^(timeout|NETWORK|ACTION_REQUIRED|INTERNAL_ERROR|VAPID_REQUIRED)$/.test(why) ? failure(why) : tr('The mower did not answer.')});
+      setState({error: loginSaid(e) ?? (/^(timeout|NETWORK|ACTION_REQUIRED|INTERNAL_ERROR|VAPID_REQUIRED)$/.test(why) ? failure(why) : tr('The mower did not answer.'))});
     }
   };
 
@@ -125,8 +133,8 @@ export function PhonePushSettings({
       rememberEndpoint(api, null);
       await reload();
       setState({done: tr("Signed off. This mower doesn't send to this phone any more.")});
-    } catch {
-      setState({error: tr('The mower did not answer.')});
+    } catch (e) {
+      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
     }
   };
 
@@ -139,11 +147,11 @@ export function PhonePushSettings({
         r === 'sent'
           ? {done: tr('Sent. It should be on the phone in a moment.')}
           : r === 'failed'
-            ? {error: tr("The mower couldn't reach the delivering server. Does the mower get on the internet?")}
-            : {error: tr('This phone is no longer signed up with the mower. Switch the messages off and on again here.')},
+            ? {error: tr("The mower couldn't reach the delivering server. Can the mower reach the internet?")}
+            : {error: tr('This phone is no longer signed up with the mower. Turn the messages off and on again here.')},
       );
-    } catch {
-      setState({error: tr('The mower did not answer.')});
+    } catch (e) {
+      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
     }
   };
 
@@ -152,7 +160,7 @@ export function PhonePushSettings({
       {head}
       <p className={local.info}>
         {tr(
-          'All it takes is the ntfy app on this phone: install it once, no need to open it or subscribe to anything. It delivers the messages in the background. Then switch them on here.',
+          'All it takes is the ntfy app on this phone: install it once, no need to open it or subscribe to anything. It delivers the messages in the background. Then turn them on here.',
         )}
       </p>
       {list.length === 0 ? (
@@ -161,6 +169,18 @@ export function PhonePushSettings({
           <div className={local.actions}>
             <button className={styles.pillButton} onClick={() => void withPush((p) => p.openStore({id: NTFY}))}>
               {tr('Get ntfy')}
+            </button>
+          </div>
+        </>
+      ) : saved.hidden?.pushes ? (
+        // the login holds back which phones: whether this one is among them only after the password
+        <>
+          <p>
+            <b>{tr('Not known yet')}</b> · {tr("You only see whether this phone is signed up once you've entered the password.")}
+          </p>
+          <div className={local.actions}>
+            <button className={styles.pillButton} onClick={() => void unlock()}>
+              {tr('Check and change')}
             </button>
           </div>
         </>
@@ -184,13 +204,13 @@ export function PhonePushSettings({
             />
             {tr('Messages from this mower on this phone')}
           </label>
-          {!saved.enabled && <p className={styles.dim}>{tr('Push messages are switched off above.')}</p>}
+          {!saved.enabled && <p className={styles.dim}>{tr('Push messages are turned off above.')}</p>}
           {on && chosenName && <p className={styles.dim}>{tr('Delivered by {app}.', {app: chosenName})}</p>}
           {/* ntfy shows a lasting notification while it waits for messages, android wants one for that */}
           {on && (status.distributor ?? chosen) === NTFY && (
             <p className={styles.dim}>
               {tr(
-                "ntfy keeps a notification 'Listening for incoming notifications' up for it. To hide it, press and hold it and switch off only its category 'Background service', the messages still come.",
+                "ntfy keeps a notification 'Listening for incoming notifications' up for it. To hide it, press and hold it and turn off only its category 'Background service', the messages still come.",
               )}
             </p>
           )}

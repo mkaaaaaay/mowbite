@@ -2,7 +2,7 @@ import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {PIN_SIDE, pinAt} from '@/lib/mowerBody';
 import {angleInRange} from '@/lib/mowStripes';
 import {describe, expect, it} from 'vitest';
-import {DEG, decorRedo, decorUndo, endsJob, goneLooks, jobLeft, markDrawn, mergeLoss, mowerMap, normDeg, obstacleLost, onlyPinsChanged, saveQuestion, overrideError, PIN_TILES, pinSquare, pinsFrom, pinTiles} from './editing';
+import {DEG, decorRedo, decorUndo, drawnEdge, edgeChoice, endsJob, activeObstacle, goneLooks, isExternal, jobLeft, markDrawn, mergeLoss, mowerMap, normDeg, obstacleLost, onlyPinsChanged, saveQuestion, overrideError, PIN_TILES, pinSquare, pinsFrom, pinTiles, withEdge} from './editing';
 
 describe('overrideError', () => {
   it('takes empty (global value) and values within the mower limits', () => {
@@ -203,6 +203,13 @@ describe('saveQuestion', () => {
 describe('an obstacle given up', () => {
   const area = (type: string, more: object = {}): MapArea => ({id: type, properties: {type, name: type, ...more}, outline: []});
 
+  it('is an obstacle the mower keeps out of: active, or without a setting', () => {
+    expect(activeObstacle(area('obstacle'))).toBe(true);
+    expect(activeObstacle(area('obstacle', {active: true}))).toBe(true);
+    expect(activeObstacle(area('obstacle', {active: false}))).toBe(false);
+    expect(activeObstacle(area('mow'))).toBe(false);
+  });
+
   it('is an active obstacle getting another type', () => {
     expect(obstacleLost(area('obstacle'), 'decor')).toBe(true);
     expect(obstacleLost(area('obstacle'), 'obstacle')).toBe(false);
@@ -214,8 +221,69 @@ describe('an obstacle given up', () => {
     expect(mergeLoss(area('mow'), area('obstacle'))).toMatch(/obstacle the mower keeps out of.*plans over that place/);
   });
 
+  it('names other settings of the same type merged in', () => {
+    expect(mergeLoss(area('obstacle'), area('obstacle', {active: false}))).toMatch(/obstacle has different settings \(active\)\. Merged into obstacle/);
+    expect(mergeLoss(area('mow', {margin: 0.2}), area('mow', {mow_around: true}))).toMatch(/\(mow around it, Own safety distance\)/);
+    expect(mergeLoss(area('mow', {active: true}), area('mow', {mowable: true}))).toBeNull();
+  });
+
   it('names another type merged in, nothing for the same type', () => {
     expect(mergeLoss(area('mow'), area('nav'))).toMatch(/nav is of another type/);
     expect(mergeLoss(area('mow'), area('mow'))).toBeNull();
   });
 });
+
+describe('what a drawn line stands for', () => {
+  const area = (properties: MapArea['properties']): MapArea => ({id: 'a', properties, outline: []});
+  it('is a choice for drawn mowing and navigation areas only', () => {
+    expect(edgeChoice({type: 'mow', drawn: true})).toBe(true);
+    expect(edgeChoice({type: 'nav', drawn: true})).toBe(true);
+    expect(edgeChoice({type: 'mow'})).toBe(false);
+    expect(edgeChoice({type: 'obstacle', drawn: true})).toBe(false);
+    expect(edgeChoice({type: 'mow', drawn: true, mowable: false, mow_around: true})).toBe(false);
+  });
+  it('counts as its own value, without one as what the planner takes on an active area', () => {
+    expect(drawnEdge({type: 'mow', drawn: true})).toBe('hard');
+    expect(drawnEdge({type: 'mow', drawn: true}, 'centre')).toBe('centre');
+    expect(drawnEdge({type: 'mow', drawn: true, active: false}, 'centre')).toBe('hard');
+    expect(drawnEdge({type: 'mow', drawn: true, drawn_edge: 'hard'}, 'centre')).toBe('hard');
+    expect(drawnEdge({type: 'mow', drawn: true, drawn_edge: 'centre'}, 'hard')).toBe('centre');
+    expect(drawnEdge({type: 'mow', drawn: true, drawn_edge: 'soft'}, 'centre')).toBe('hard');
+    expect(drawnEdge({type: 'mow', drawn: true}, 'soft')).toBe('hard');
+  });
+  it('goes with a change that takes the choice away', () => {
+    const centre = area({type: 'mow', drawn: true, drawn_edge: 'centre'});
+    expect(withEdge(centre, {type: 'obstacle'})).toEqual({type: 'obstacle', drawn_edge: undefined});
+    expect(withEdge(centre, {mow_around: true})).toEqual({mow_around: true, drawn_edge: undefined});
+    expect(withEdge(centre, {type: 'nav'})).toEqual({type: 'nav'});
+    expect(withEdge(area({type: 'mow', drawn: true}), {type: 'obstacle'})).toEqual({type: 'obstacle'});
+  });
+  // a planner that takes it for obstacles too (MowBite OS from OBSTACLE_EDGE_API on): without a value as its default says
+  it('is a choice for a drawn obstacle where the planner takes it, as its default says without a value', () => {
+    expect(edgeChoice({type: 'obstacle', drawn: true}, true)).toBe(true);
+    expect(edgeChoice({type: 'obstacle'}, true)).toBe(false);
+    expect(edgeChoice({type: 'decor', drawn: true}, true)).toBe(false);
+    expect(drawnEdge({type: 'obstacle', drawn: true}, 'centre')).toBe('centre');
+    expect(drawnEdge({type: 'obstacle', drawn: true, active: false}, 'centre')).toBe('centre');
+    expect(drawnEdge({type: 'obstacle', drawn: true, drawn_edge: 'hard'}, 'centre')).toBe('hard');
+    expect(drawnEdge({type: 'obstacle', drawn: true})).toBe('hard');
+    const centre = area({type: 'mow', drawn: true, drawn_edge: 'centre'});
+    expect(withEdge(centre, {type: 'obstacle'}, true)).toEqual({type: 'obstacle'});
+    expect(withEdge(area({type: 'obstacle', drawn: true, drawn_edge: 'hard'}), {type: 'decor'}, true)).toEqual({type: 'decor', drawn_edge: undefined});
+  });
+});
+
+describe('isExternal', () => {
+  const m = (id: string): MowerMap => ({areas: [], docking_stations: [{id, position: {x: 0, y: 0}, heading: 0}]});
+  it('the mower changed since the edits started', () => {
+    expect(isExternal(m('a'), m('b'), m('a'))).toBe(true);
+    expect(isExternal(m('a'), m('a'), m('a'))).toBe(false);
+  });
+
+  it('edits that started with no map on the mower, which has one now', () => {
+    expect(isExternal(m('a'), null, m('b'))).toBe(true);
+    expect(isExternal(null, null, m('b'))).toBe(false);
+    expect(isExternal(m('a'), null, null)).toBe(false);
+  });
+});
+

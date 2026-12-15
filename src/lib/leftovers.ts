@@ -91,6 +91,32 @@ export function stillArmed(jobId: string | undefined, now = Date.now() / 1000): 
   return armedAway && armedAway.jobId === jobId && armedAway.until > now ? {found: armedAway.found, seconds: armedAway.until - now} : null;
 }
 
+// the start after the planner armed the leftovers (kept armed until the mower is seen mowing): not when the card is gone or the request called off meanwhile (the
+// planner keeps them ready for a while, the card says so again) and not offline (the start would be dropped without a word)
+export function startArmed(
+  jobId: string | undefined,
+  armed: Leftovers,
+  {gone, connected, start}: {gone: () => boolean; connected: () => boolean; start: () => void},
+): 'away' | 'offline' | 'started' {
+  if (gone()) {
+    keepArmed(jobId, armed);
+    return 'away';
+  }
+  if (!connected()) return 'offline';
+  start();
+  keepArmed(jobId, armed);
+  return 'started';
+}
+
+// a start the mower didn't take within this long (s): the card says so, with what's still armed
+export const START_WAIT_S = 30;
+// the card after its start: once the mower is seen mowing it's gone, else notStarted gets what's still armed then.
+// returns the call-off
+export function watchStart(jobId: string | undefined, notStarted: (away: {found: Leftovers; seconds: number} | null) => void): () => void {
+  const t = setTimeout(() => notStarted(stillArmed(jobId)), START_WAIT_S * 1000);
+  return () => clearTimeout(t);
+}
+
 // null when the mower has no MowBite Planner that knows it. Planning every area takes the mower a while. arming goes out
 // only while connected, a later one would leave the next start just the leftovers
 export async function askLeftovers(req: {jobId?: string; arm?: boolean} = {}): Promise<Leftovers | null> {

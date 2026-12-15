@@ -50,6 +50,7 @@ const STUBS = {
   '@/lib/settings': 'module.exports = {saveSettings() {}, syncSettings() {}, settingsStore: {get: () => ({}), subscribe: () => () => {}}};',
   '@/lib/areaPlan': 'module.exports = {};',
   '@/lib/plannerProgress': 'module.exports = {askPlan: async () => null};',
+  '@/components/RemoteStop': 'module.exports = {__esModule: true, default: () => null};',
   // a css module's class names as they are (import styles from: its default)
   css: 'const names = new Proxy({}, {get: (_, k) => (k === "default" ? names : String(k))}); module.exports = names;',
 };

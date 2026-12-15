@@ -3,7 +3,7 @@
 import {rememberArmed} from '@/hooks/useLeftoversBefore';
 import type {MowerMap} from '@/hooks/useMowerMap';
 import {fmt, tr} from '@/lib/i18n';
-import {askLeftovers, keepArmed, stillArmed, type Leftovers} from '@/lib/leftovers';
+import {askLeftovers, startArmed, stillArmed, watchStart, type Leftovers} from '@/lib/leftovers';
 import {loadPlannerSettings, slic3rPlans, usePlannerSettings} from '@/lib/mowerBody';
 import {getMqttClient} from '@/lib/mqttClient';
 import {RPC} from '@/lib/openmower';
@@ -37,11 +37,13 @@ export function LeftoversCard({
   // (armed while it was gone: said again)
   const [state, setState] = useState<{busy?: boolean; found?: Leftovers; error?: string; started?: boolean}>(() => {
     const away = stillArmed(jobId);
-    return away ? {found: away.found, error: tr('Ready but not started. A start within {s} s mows just the leftovers.', {s: Math.round(away.seconds)})} : {};
+    return away ? {found: away.found, error: tr('Ready but not started. A start within {s} s mows only the leftovers.', {s: Math.round(away.seconds)})} : {};
   });
   const planner = usePlannerSettings();
   // still shown: a start after the planner's answer goes out only then
   const shownRef = useRef(true);
+  // the request the answer is waited for: Close calls it off, a start after its answer doesn't go out
+  const asked = useRef(0);
   useEffect(() => {
     shownRef.current = true;
     return () => {
@@ -51,6 +53,18 @@ export function LeftoversCard({
   useEffect(() => {
     if (known && planner === undefined) loadPlannerSettings().catch(() => {});
   }, [known, planner]);
+  // still here a while after the start: the mower didn't take it
+  useEffect(() => {
+    if (!state.started) return;
+    return watchStart(jobId, (away) =>
+      setState((s) => ({
+        found: away?.found ?? s.found,
+        error: away
+          ? tr("The mower didn't start. If you start it within {s} s, it mows only the leftovers.", {s: Math.round(away.seconds)})
+          : tr("The mower didn't start."),
+      })),
+    );
+  }, [state.started, jobId]);
   // OpenMower's slic3r planner plans no leftovers
   if (!known || slic3rPlans(planner)) return null;
 
@@ -67,19 +81,18 @@ export function LeftoversCard({
   };
   const mow = async () => {
     setState({...state, busy: true});
+    const mine = ++asked.current;
+    const called = () => asked.current !== mine;
     try {
       const armed = await askLeftovers({jobId, arm: true});
-      if (!armed || armed.armed <= 0) return setState({error: tr("The planner didn't take it.")});
+      if (!armed || armed.armed <= 0) return called() || setState({error: tr("The planner didn't accept the request.")});
       if (jobId) rememberArmed(jobId);
-      if (!shownRef.current) return keepArmed(jobId, armed);
-      // (offline the start would be dropped without a word, the planner keeps them ready for a while)
-      if (!getMqttClient().connected)
-        return setState({found: armed, error: tr('Not started, no connection to the mower. A start within {s} s mows just the leftovers.', {s: Math.round(armed.armed)})});
-      onStart();
-      keepArmed(jobId, null);
-      setState({found: armed, started: true});
+      const how = startArmed(jobId, armed, {gone: () => !shownRef.current || called(), connected: () => getMqttClient().connected, start: onStart});
+      if (how === 'offline')
+        setState({found: armed, error: tr('Not started, no connection to the mower. A start within {s} s mows only the leftovers.', {s: Math.round(armed.armed)})});
+      else if (how === 'started') setState({found: armed, started: true});
     } catch (e) {
-      fail(e);
+      if (!called()) fail(e);
     }
   };
 
@@ -92,14 +105,14 @@ export function LeftoversCard({
     <div className={styles.leftovers}>
       {!found && (
         <button className={styles.leftoversButton} disabled={!live || state.busy} onClick={() => void check()}>
-          {state.busy ? tr('Looking at the track…') : tr('Check the last mow for leftovers')}
+          {state.busy ? tr('Checking the track…') : tr('Check the last mow for leftovers')}
         </button>
       )}
       {found && (
         <span>
           {left.length === 0
             ? tr('Nothing worth another pass is left from the last mow.')
-            : tr('{m2} m² left in {n} passes: {areas}.', {
+            : tr('{m2} m² left in {n} lanes: {areas}.', {
                 m2: fmt(found.m2, found.m2 < 1 ? 2 : 1),
                 n: found.passes,
                 areas: left.map((a) => `${name(a.id)} (${fmt(a.m2, a.m2 < 1 ? 2 : 1)} m²)`).join(', '),
@@ -107,21 +120,27 @@ export function LeftoversCard({
           {leftOut.length > 0 && <small>{tr('Left out, hardly mowed last time: {areas}. A normal start mows them.', {areas: names(leftOut)})}</small>}
           {/* (the planner's own words why, in English) */}
           {other.length > 0 && (
-            <small>{other.map((a) => tr('{area}: the planner found no passes ({why})', {area: name(a.id), why: a.message ?? ''})).join(' · ')}</small>
+            <small>{other.map((a) => tr('{area}: the planner found no lanes ({why})', {area: name(a.id), why: a.message ?? ''})).join(' · ')}</small>
           )}
           {left.length > 0 && interrupted && !state.started && (
-            <small>{tr('An interrupted job is still open, a start goes on with it. Drop it first to mow just the leftovers.')}</small>
+            <small>{tr('An interrupted mow is still open, a start continues it. Discard it first to mow only the leftovers.')}</small>
           )}
         </span>
       )}
       {found && left.length > 0 && !interrupted && !state.started && (
         <button className={styles.leftoversButton} disabled={!live || state.busy} onClick={() => void mow()}>
-          {state.busy ? tr('Starting…') : tr('Mow just the leftovers')}
+          {state.busy ? tr('Starting…') : tr('Mow only the leftovers')}
         </button>
       )}
-      {state.started && <small>{tr('Started. The mower drives only those passes and skips the other areas.')}</small>}
+      {state.started && <small>{tr('Started. The mower drives only those lanes and skips the other areas.')}</small>}
       {found && !state.started && (
-        <button className={styles.leftoversButton} disabled={state.busy} onClick={() => setState({})}>
+        <button
+          className={styles.leftoversButton}
+          onClick={() => {
+            asked.current++;
+            setState({});
+          }}
+        >
           {tr('Close')}
         </button>
       )}

@@ -23,6 +23,8 @@ export interface OsCalibMower {
   // the sizes as robot.geometry has them now, by its keys, their version, and a change of them (robot.geometry.set's answer)
   sizes: () => Record<string, number>;
   version: () => number;
+  // the keys the drive leaves as they are (calibration_fixed)
+  fixed: () => string[];
   setSizes: (settings: Record<string, number>) => {version: number};
   geometry: () => unknown;
   // values taken with calibration.apply (true) or a new drive (false), for the setup's step
@@ -82,12 +84,18 @@ export function demoOsCalib(mower: OsCalibMower) {
     ];
   };
 
-  const values = (wanted: unknown) => {
+  // a fixed one skipped, a warning where its estimate is over 2 sigma off it
+  const values = (wanted: unknown, warnings: string[]) => {
     const sizes = mower.sizes();
+    const fixed = mower.fixed();
     return FOUND.map(([name, key, unit, off, sigma, ok]) => {
       const old = sizes[key];
       const value = wanted === 'out_of_range' && key === 'ticks_per_m' ? 12000 : round(old + off);
-      return {name, key, value, unit, old, sigma, quality: ok ? 'good' : 'poor', ok, warning: ok ? null : `too uncertain: ${value} +- ${sigma} ${unit}, needs +- 0.005`};
+      if (fixed.includes(key)) {
+        if (Math.abs(off) > 2 * sigma) warnings.push(`${name} is fixed at ${old}, but the drive says ${value} +- ${sigma} ${unit}: is it set right?`);
+        return {name, key, value: null, unit, old, sigma: null, quality: 'poor', ok: false, warning: 'fixed on this mower: not changed by the calibration', skipped: true};
+      }
+      return {name, key, value, unit, old, sigma, quality: ok ? 'good' : 'poor', ok, warning: ok ? null : `too uncertain: ${value} +- ${sigma} ${unit}, needs +- 0.005`, skipped: false};
     });
   };
 
@@ -96,8 +104,10 @@ export function demoOsCalib(mower: OsCalibMower) {
     const t = mower.now();
     const wanted = demoFlags().mowbiteDemoCalibResult;
     const done = reason === 'DONE';
-    const status = !done || wanted === 'failed' ? 'failed' : wanted === 'not_evaluated' ? 'not_evaluated' : 'done';
-    const found = status === 'done' ? values(wanted) : [];
+    const status = !done || wanted === 'failed' ? 'failed' : wanted === 'not_evaluated' || wanted === 'partial' ? wanted : 'done';
+    const usable = status === 'done' || status === 'partial';
+    const warnings: string[] = [];
+    const found = usable ? values(wanted, warnings) : [];
     const ok = found.filter((v) => v.ok).length;
     result = {
       id: `calib-${Math.round(t)}`,
@@ -108,10 +118,10 @@ export function demoOsCalib(mower: OsCalibMower) {
       recording: `/data/calibration/recordings/calib-${Math.round(t)}.jsonl.gz`,
       geometry_version: version,
       applied: null,
-      ...(status === 'done' && {ready: true, version: 1, based_on: {m: ROUNDS * SPACE.lane_length, turns: (ROUNDS * SPIN) / (2 * Math.PI), runs: ROUNDS}, warnings: [], info: {speed_ratio: 0.97}}),
+      ...(usable && {ready: status === 'done', version: 1, based_on: {m: ROUNDS * SPACE.lane_length, turns: (ROUNDS * SPIN) / (2 * Math.PI), runs: ROUNDS}, warnings, info: {speed_ratio: 0.97}}),
       ...(done && status === 'failed' && {error: 'no gps lines'}),
       values: found,
-      station_again: found.some((v) => v.ok && v.key.startsWith('antenna_') && Math.abs(v.value - v.old) > STATION_LIMIT),
+      station_again: found.some((v) => v.ok && v.value !== null && v.key.startsWith('antenna_') && Math.abs(v.value - v.old) > STATION_LIMIT),
       summary:
         status === 'not_evaluated'
           ? 'Not evaluated: the recording is kept for later'
@@ -119,7 +129,7 @@ export function demoOsCalib(mower: OsCalibMower) {
             ? `The drive stopped: ${reason}`
             : status === 'failed'
               ? 'The evaluation found no usable values'
-              : `${ok} of ${found.length} values ok`,
+              : `${ok} of ${found.filter((v) => !v.skipped).length} values ok`,
     };
     return result as {status: string; summary: string};
   };
@@ -200,7 +210,7 @@ export function demoOsCalib(mower: OsCalibMower) {
         const keys = (params as {keys?: unknown} | null)?.keys;
         if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string')) throw refuse(-32602, 'INVALID_PARAMS', 'keys must be a list of keys', {field: 'keys'});
         if (mower.busy() || run) throw refuse(-32600, 'BUSY', `The mower is busy: ${mower.busy() ?? 'calibrating'}`);
-        if (!result || result.status !== 'done') throw refuse(-32600, 'NO_RESULT', 'There is no evaluated calibration to take from');
+        if (!result || (result.status !== 'done' && result.status !== 'partial')) throw refuse(-32600, 'NO_RESULT', 'There is no evaluated calibration to take from');
         const since = (result.applied as {geometry_version: number} | null)?.geometry_version ?? (result.geometry_version as number);
         if (mower.version() !== since) throw refuse(-32600, 'OUTDATED', 'The geometry changed since: drive again', {geometry_version: since, version: mower.version()});
         const found = result.values as {key: string; value: number; ok: boolean}[];

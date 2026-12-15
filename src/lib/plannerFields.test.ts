@@ -125,9 +125,9 @@ describe('rounds typed in', () => {
   });
 
   it('are turned down with why above its max, below 0 or not a number', () => {
-    expect(roundsOf('300', {max: 255}).error).toBe('Only 0 to 255 rounds, it stays as it was.');
-    expect(roundsOf('-1', {max: 255}).error).toBe('Only 0 to 255 rounds, it stays as it was.');
-    expect(roundsOf('-1', undefined).error).toBe('At least 0 rounds, it stays as it was.');
+    expect(roundsOf('300', {max: 255}).error).toBe('Only 0 to 255 passes, it stays as it was.');
+    expect(roundsOf('-1', {max: 255}).error).toBe('Only 0 to 255 passes, it stays as it was.');
+    expect(roundsOf('-1', undefined).error).toBe('At least 0 passes, it stays as it was.');
     expect(roundsOf('x', {max: 255}).error).toBe('Not a number, it stays as it was.');
   });
 });

@@ -184,6 +184,10 @@ export function noteworthy(e: MowerEvent, state?: string, os = false): boolean {
   return why !== null && why !== 'paused';
 }
 
+// in the activity's lists also what happened to the login: a sign-in or a press taken back is no problem, but it says
+// who was at the mower
+export const listed = (e: MowerEvent, state?: string, os = false) => noteworthy(e, state, os) || e.type.startsWith('AUTH_');
+
 // the reasons in an EMERGENCY event, mower_logic sends them as the number of bits (32 on MowBite OS). a bit without a
 // name comes as BIT_<n>, none is left out
 export function emergencyFlags(code: unknown): string[] {
@@ -201,8 +205,8 @@ const PRESSED = ['STOP', 'LIFT', 'LIFT_MULTIPLE', 'COLLISION', 'COLLISION_MULTIP
 export const CONTINUE_WHEN: Record<string, string> = {
   RAIN: 'Continuing works once the rain has stopped.',
   MOTOR_HOT: 'Continuing works once the mow motor has cooled down.',
-  BATTERY_HOT: 'Continuing works once the battery has cooled down.',
-  DARK: 'Continued, it mows on in the dark.',
+  BATTERY_HOT: 'Continuing only works once the battery has cooled down.',
+  DARK: 'If you continue it, it mows on in the dark.',
 };
 // MowBite OS's pauses that go on once the position is good again
 const POSITION_PAUSE = ['NO_POSITION', 'POSE_LOST', 'POSITION_ACCURACY', 'HEADING', 'NO_HEADING'];
@@ -229,12 +233,12 @@ const REFUSALS: [RegExp, string, string[]][] = [
   [/^Position accuracy ([\d.]+|nan) m, points need ([\d.]+) m or better$/i, 'position accurate to {acc} m, points need {max} m or better', ['acc', 'max']],
   [
     /^Position accuracy ([\d.]+|nan) m, the docking station needs ([\d.]+) m or better$/i,
-    'position accurate to {acc} m, the docking station needs {max} m or better',
+    'position accurate to {acc} m, the dock needs {max} m or better',
     ['acc', 'max'],
   ],
-  [/^Only ([\d.]+) m from the first point, at least ([\d.]+) m needed for the heading$/, 'only {d} m from the first point, the direction needs at least {min} m', ['d', 'min']],
+  [/^Only ([\d.]+) m from the first point, at least ([\d.]+) m needed for the heading$/, 'only {d} m from the first point, the heading needs at least {min} m', ['d', 'min']],
   [/^Only ([\d.]+) m from the last point, more than ([\d.]+) m needed$/, 'only {d} m from the last point, more than {min} m needed', ['d', 'min']],
-  [/^The recording has reached (\d+) points, close the ring$/, 'the line has {n} points, the maximum: close it', ['n']],
+  [/^The recording has reached (\d+) points, close the ring$/, 'the line has {n} points, no more allowed: close it', ['n']],
   [/^The last change of the map is still being saved$/, 'the last change of the map is still being saved', []],
   [/^No position$/, 'no position', []],
   [/^No outline recorded$/, 'no outline recorded yet', []],
@@ -370,23 +374,23 @@ const SIZE_NAMES: Record<string, string> = {
 const spinupFailed = (os: boolean) =>
   os
     ? tr(
-        "The mow motor didn't reach its speed in time, so the mower triggered an emergency stop. Often grass is wound round the blade or the blade is blocked, or the motor or its controller is faulty.",
+        "The mow motor didn't reach its speed in time, so the mower triggered an emergency stop. Often grass is wound around the blade or the blade is blocked, or the motor or its controller is faulty.",
       )
     : tr(
-        "The mow motor didn't reach its speed in time (mower_logic/mower_spinup_timeout), so the mower triggered an emergency stop. Often grass is wound round the blade or the blade is blocked, or the motor or its controller is faulty.",
+        "The mow motor didn't reach its speed in time (mower_logic/mower_spinup_timeout), so the mower triggered an emergency stop. Often grass is wound around the blade or the blade is blocked, or the motor or its controller is faulty.",
       );
 
 // MowBite OS started on an older backup of its data (backupOf: when that was made, unix s). confirm: the map changed
 // since the update, nothing mows by itself until it's confirmed in the app
 export const rollbackWent = (backupOf: number | undefined) =>
   backupOf
-    ? tr('MowBite OS took its data back to the backup of {when}.', {when: numericDayClock(backupOf)})
-    : tr('MowBite OS took its data back to an older backup.');
+    ? tr('MowBite OS reset its data to the backup from {when}.', {when: numericDayClock(backupOf)})
+    : tr('MowBite OS reset its data to an older backup.');
 export const rollbackMap = (confirm: boolean) =>
   confirm
-    ? tr('The map is the one of then, changes since the update are missing.')
+    ? tr('The map is the one from back then, changes since the update are missing.')
     : tr("Map and planner settings haven't changed since the update, the mower mows as usual.");
-export const rollbackHeld = () => tr("Until it's confirmed the mower doesn't mow by itself.");
+export const rollbackHeld = () => tr("Until it's confirmed, the mower won't mow by itself.");
 export const rollbackText = (backupOf: number | undefined, confirm: boolean) =>
   [rollbackWent(backupOf), rollbackMap(confirm), ...(confirm ? [rollbackHeld()] : [])].join(' ');
 const rollbackHelp = (e: MowerEvent, confirm: boolean) =>
@@ -395,32 +399,33 @@ const rollbackHelp = (e: MowerEvent, confirm: boolean) =>
 // what a reason is about and what to do, a sentence or two each. stop button, lift and bumper share one (PRESSED)
 export const EMERGENCY_HELP: Record<string, string> = {
   TIMEOUT_INPUTS:
-    "The board's inputs (stop buttons, lift sensors and bumpers) didn't report in time, so it can't tell whether one was set off. Check the cables to them, then reset it.",
+    "The board's inputs (STOP buttons, lift sensors and bumpers) didn't report in time, so it can't tell whether one was set off. Check the cables to them, then reset the emergency stop.",
   TIMEOUT_HIGH_LEVEL:
-    "The board heard nothing from the mower's software for too long: it was still starting, restarting or had crashed, or the connection to the board dropped. Once the software runs again, reset it.",
-  SERVICE_NOT_READY: "A part of the board's firmware wasn't ready yet, usually right after switching on. Wait a moment, then reset it.",
+    "The board heard nothing from the mower's software for too long: it was still starting, restarting or had crashed, or the connection to the board dropped. Once the software runs again, reset the emergency stop.",
+  SERVICE_NOT_READY: "A part of the board's firmware wasn't ready yet, usually right after turning on. Wait a moment, then reset the emergency stop.",
   FIRMWARE_INCOMPATIBLE:
     "The board's firmware doesn't fit the mower's software, so the motors stay off. Update the firmware or the software so they fit, a reset doesn't help before that.",
   MOWER_RPM_LIMIT:
-    'The mow motor turned outside its allowed speed. Check the blade (grass wound round it, blocked or loose) and the mow motor, then reset it.',
+    'The mow motor turned outside its allowed speed. Check the blade (grass wound around it, blocked or loose) and the mow motor, then reset the emergency stop.',
   TILT: 'It stood tilted further than allowed, on a slope or lifted on one side, so the wheels and the blade went off. Stand it level: a reset only goes through below its release angle.',
   FENCE:
     "While driving on its own it got too far out of the area it may drive in, or into an obstacle, and the path follower hadn't stopped it. Check the map and the GPS at that spot. The reset always goes through.",
   STUCK:
-    "The wheels turned, but by the GPS the mower didn't move along with them: stuck, slipping on wet grass or caught on something. Free it and have a look at the spot, then reset it.",
+    "The wheels turned, but by the GPS the mower didn't move along with them: stuck, slipping on wet grass or caught on something. Free it and have a look at the spot, then reset the emergency stop.",
   IMU_TIMEOUT: "The IMU's data stopped coming, without it the tilt can't be watched. Once can be a hiccup, if it happens again check the IMU and its connection.",
-  MOWER_NOT_STOPPED: 'The blade was switched off but kept turning faster than allowed. Let it run down, then check that the mow motor stops when told to.',
+  MOWER_NOT_STOPPED: 'The blade was turned off but kept turning faster than allowed. Let it run down, then check that the mow motor stops when told to.',
   WHEEL_RUNAWAY:
-    "A wheel turned against the drive command: on after a stop, faster than told or the wrong way. Usual causes: pushed, rolling down a slope, or a faulty motor controller on a wheel. Which wheel and how fast is in the log from that moment.",
+    "A wheel turned against the drive command: still turning after a stop, faster than told or the wrong way. Usual causes: pushed, rolling down a slope, or a faulty motor controller on a wheel. Which wheel and how fast is in the log from that moment.",
   FOREIGN_HOST:
-    "Another computer or program is talking to the mower's board, for example another mower software still running. Stop it: a reset only goes through once MowBite OS alone talks to the board.",
-  DRIVER_STALL: 'The hardware driver hung for too long, so it stopped to be safe. Once can be a load peak, if it happens again the log from that moment says more.',
+    "Another computer or program is talking to the mower's board, for example another mower software still running. End the program or disconnect the computer: a reset only goes through once only MowBite OS talks to the board.",
+  DRIVER_STALL: 'The hardware driver hung for too long, so the mower stopped to be safe. Once can be a load peak, if it happens again the log from that moment says more.',
   INPUTS_LEARNING:
-    'The mower is watching its inputs to assign them. No sensor stops anything meanwhile, so it does not drive or mow. Finish or stop the assignment in the setup, MowBite OS restarts after it.',
+    'The mower is watching its inputs to assign them. Meanwhile no sensor triggers a stop, so it does not drive or mow. Finish or cancel the assignment in the setup, MowBite OS restarts after it.',
   BOARD_NOT_HEARD:
-    'No board of the chosen mower reports at its port, so MowBite OS sends nothing there. Check that the right mower is chosen and the board has power, else choose another mower in the setup. It ends by itself once the board answers.',
+    "No matching board reports at the chosen mower's port, so MowBite OS sends nothing there. Check that the right mower is chosen and the board has power, otherwise choose another mower in the setup. This ends by itself once the board answers.",
+  REMOTE_STOP: 'A stop sent over the network set off the emergency stop while the mower was driving, mowing or working. Look at the mower and around it before carrying on.',
   UNEXPECTED_RESTART:
-    "MowBite OS wasn't shut down properly while the mower was working, or the kernel crashed. It waits for a reset, also after switching it off and on. Look at the mower and around it, then reset it, the activity says what happened.",
+    "MowBite OS wasn't shut down properly while the mower was working, or the kernel crashed. The mower waits for a reset, also after turning it off and on. Look at the mower and around it, then reset the emergency stop. The activity says what happened.",
 };
 
 // FIRMWARE_INCOMPATIBLE on OpenMower, with its command
@@ -439,15 +444,15 @@ function restartText(e: MowerEvent): string | undefined {
   const said = cause ? [tr(cause)] : [];
   if (e.reason === 'NODE_STALLED' && typeof e.stalled?.node === 'string') said.push(tr('The part that hung: {node}.', {node: e.stalled.node}));
   if (e.reason === 'KERNEL_CRASH' && e.detail) said.push(tr('The kernel said: "{detail}".', {detail: e.detail}));
-  if (e.hold === false) said.push(tr('It was idle, so nothing is held and it goes on by itself.'));
+  if (e.hold === false) said.push(tr('The mower was idle, so nothing is locked and it continues by itself.'));
   else if (e.hold) {
-    if (e.reason === 'KERNEL_CRASH') said.push(tr("It doesn't drive or mow until it's reset, whatever it did before."));
+    if (e.reason === 'KERNEL_CRASH') said.push(tr("It doesn't drive or mow until the emergency stop is reset, whatever it did before."));
     else if (e.state_before === 'IDLE') said.push(tr('It still waits for the reset after an earlier restart.'));
-    else if (e.reason === 'POWER_LOSS') said.push(tr("Any such interruption while it works holds it until it's reset. That's on purpose, not a fault."));
-    else said.push(tr("It was working, so it doesn't drive or mow until it's reset."));
+    else if (e.reason === 'POWER_LOSS') said.push(tr("Any such interruption while it works locks the mower until the emergency stop is reset. That's on purpose, not a fault."));
+    else said.push(tr("It was working, so it doesn't drive or mow until the emergency stop is reset."));
     said.push(tr('Look at the mower and around it, then reset the emergency stop.'));
   }
-  if (e.reason === 'KERNEL_CRASH' || e.reason === 'OS_CRASH' || e.reason === 'NODE_STALLED') said.push(tr('If it happens again, keep the log for a report.'));
+  if (e.reason === 'KERNEL_CRASH' || e.reason === 'OS_CRASH' || e.reason === 'NODE_STALLED') said.push(tr('If it happens again, save the log for a report.'));
   return said.join(' ') || undefined;
 }
 
@@ -456,7 +461,7 @@ export const NOT_DRIVEN_HELP: Record<string, string> = {
   MANUAL_POINT:
     'At least one point was set by hand, so nothing shows that the mower drove the line forward. The area is mowed as usual, only without the exact edge. For the exact edge, record the area again driving forward with automatic points.',
   NO_HEADING:
-    "The mower didn't know its heading yet while recording. The area is mowed as usual, only without the exact edge. Drive straight for a few metres first, then record again for the exact edge.",
+    "The mower didn't know its heading yet while recording. The area is mowed as usual, only without the exact edge. Drive straight for a few meters first, then record again for the exact edge.",
   INTERRUPTED:
     'Automatic points were off for a while, points were undone, or the position was inaccurate, missing or jumped. The area is mowed as usual, only without the exact edge. For the exact edge, record the area again driving forward without a break.',
   REVERSED:
@@ -468,20 +473,20 @@ export const NOT_DRIVEN_HELP: Record<string, string> = {
   DIRECTION:
     "A piece of the line doesn't follow the heading of the mower, for example after reversing or a step sideways. The area is mowed as usual, only without the exact edge. For the exact edge, record the area again driving forward all the way.",
   SHARP_TURN:
-    "The line turns by more than 120 degrees at one spot, where it isn't certain which way the mower turned. The area is mowed as usual, only without the exact edge. Drive turns as a curve and record again for the exact edge.",
+    "The line turns by more than 120 degrees at one spot, where it isn't certain which way the mower turned. The area is mowed as usual, only without the exact edge. Drive turnarounds as curves and record again for the exact edge.",
 };
 
 // why reset_emergency didn't let go and what to do
-const NO_ANSWER_HELP = "A part of MowBite OS didn't answer. Try again in a moment, the log from that moment says more.";
+const NO_ANSWER_HELP = "A part of MowBite OS didn't answer. Try again in a moment. The log from that moment has more.";
 export const RESET_REFUSED_HELP: Record<string, string> = {
   STILL_TILTED: 'Stand it level, then reset it again.',
-  TILT_UNKNOWN: "Without fresh data from the IMU it can't tell whether it stands level. Try again in a moment, if it stays so check the IMU and its connection.",
-  FOREIGN_HOST: 'Stop the other computer or program talking to the board first, then reset it again.',
-  RESTART_HOLD_STAYS: "The mower couldn't delete its hold from its storage, so it stays. Try again in a moment, if it stays the log from that moment says more.",
-  STILL_ACTIVE: 'It took the reset, but the emergency stop stayed on, for example because it is lifted or STOP is still pressed. Put it down, let go of STOP, then reset it again.',
-  LATCH_CHANGED: 'Another emergency reason came up after STOP was pressed, so the emergency stop stays. Check the mower, then reset it again.',
-  LEARNING: 'The emergency stays while the mower assigns its inputs. Finish or stop the assignment in the setup.',
-  SILENT: 'A safety check of the setup is running, the emergency stays until it is over. Then reset it again.',
+  TILT_UNKNOWN: "Without fresh IMU data the mower can't check whether it's standing level. Try again in a moment. If it stays that way, check the IMU and its connection.",
+  FOREIGN_HOST: 'First disconnect the other computer or end the program that talks to the board, then reset the emergency stop again.',
+  RESTART_HOLD_STAYS: "The mower couldn't delete its saved lock, so the emergency stop stays. Try again in a moment. If it stays, the log from that moment has more.",
+  STILL_ACTIVE: 'The mower accepted the reset, but the emergency stop stays on, for example because the mower is lifted or STOP is still pressed. Put it down, let go of STOP, then reset the emergency stop again.',
+  LATCH_CHANGED: 'Another emergency stop reason came up after STOP was pressed, so the emergency stop stays. Check the mower, then reset the emergency stop again.',
+  LEARNING: 'The emergency stop stays on while the mower assigns its inputs. Finish or cancel the assignment in the setup.',
+  SILENT: 'A safety check of the setup is running, the emergency stop stays on until it is over. Then reset the emergency stop again.',
   NO_ANSWER: NO_ANSWER_HELP,
   DRIVER_MISSING: NO_ANSWER_HELP,
   SAFETY_MISSING: NO_ANSWER_HELP,
@@ -498,7 +503,7 @@ function stillHolding(bits: unknown): string {
 // the gesture that releases the emergency with STOP at the mower, where it has one (system.info stop_release)
 export function stopReleaseText(r: StopRelease): string {
   const s = (v: number) => fmt(v, Number.isInteger(v) ? 0 : 1);
-  return tr('Or reset it at the mower: leave STOP alone for {free} s, then hold it for at least {hold} s and let go before {max} s.', {
+  return tr('Or reset the emergency stop on the mower: leave STOP alone for {free} s, then hold it for at least {hold} s and let go before {max} s.', {
     free: s(r.free_s),
     hold: s(r.hold_s),
     max: s(r.max_hold_s),
@@ -520,12 +525,14 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       if (e.state !== 'PAUSED' || !e.reason || !os) return undefined;
       if (e.resume === 'auto')
         return POSITION_PAUSE.includes(e.reason)
-          ? tr('It goes on by itself once the position has been good for a moment.')
+          ? tr('It continues by itself once the position has been good for a while.')
           : e.reason === 'OBSTACLE'
-            ? tr('It goes on by itself once the camera has seen the place free for a while.')
+            ? tr('It continues by itself once the camera has seen the spot clear for a while.')
             : tr('It goes on by itself once that is over.');
+      if (e.reason === 'NO_WAY_AROUND')
+        return tr('It waits where it is. Take the obstacle away, then continue: it drives its plan as before and no longer avoids the spot.');
       if (e.reason === 'SCHEDULE')
-        return tr("The schedule ended mowing, but it can't go home by itself from here, so it waits where it is. Continue it or take it home, the next plan carries on with the job.");
+        return tr("The schedule ended mowing, but it can't go home by itself from here, so it waits where it is. Continue it or bring it home, the next plan continues the mow.");
       // a reason to go home, but it has no way there (no docking station, no contacts at the back)
       if (homeReason(e.reason) && e.reason !== 'MANUAL') {
         const wait = tr("It can't go home by itself from here, so it waits where it is until you continue it.");
@@ -539,7 +546,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       return e.what === 'restored' ? rollbackHelp(e, !!e.confirm) : undefined;
     case 'GEOMETRY_CHANGED': {
       const small = (e.below_default ?? []).map((k) => tr(SIZE_NAMES[k] ?? readable(k)));
-      return small.length ? tr('Set smaller than from the factory: {sizes}.', {sizes: small.join(', ')}) : undefined;
+      return small.length ? tr('Set smaller than the factory values: {sizes}.', {sizes: small.join(', ')}) : undefined;
     }
     case 'UNDOCKING_FAILED':
       if (e.reason === 'no_gps')
@@ -547,7 +554,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
           'It got out of the dock but had no RTK fix in time and stopped. Check the NTRIP corrections and whether the GPS antenna has a clear sky view there.',
         );
       return tr(
-        "It couldn't drive the short way out of the dock (backwards, then turning) and gave up. Usual causes: the mower's idea of its heading is off while it stands in the dock, it's blocked (wheels, grass, bumper), or it's still in emergency mode.",
+        "It couldn't drive the short way out of the dock (backward, then turning) and gave up. Usual causes: the mower's idea of its heading is off while it stands in the dock, it's blocked (wheels, grass, bumper), or it's still in an emergency stop.",
       );
     case 'DOCKING_RETRY':
     case 'DOCKING_FAILED': {
@@ -559,11 +566,27 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       return e.run < e.of ? tr('The test ended here, the runs after it were not driven.') : tr('The test ended here.');
     case 'DOCKING_DIRECT':
       return tr(
-        'The planner gave no way to the docking station ({why}), so it drives the straight way to the point in front of it ({m} m). It checked before that the mower fits along it.',
+        'The planner gave no path to the dock ({why}), so the mower drives straight to the point in front of it ({m} m). It was checked first that the mower fits along that way.',
         {why: reasonText({...e, reason: e.cause}), m: fmt(e.distance ?? 0, 0)},
       );
     case 'DOCKING_WITHOUT_MARKER':
       return dockCameraText(e);
+    // MowBite OS's catalog has these words
+    case 'DOCK_OUTSIDE_AREAS':
+      return e.reason === 'STATION_OUTSIDE'
+        ? tr('Record a navigation area around the docking station that touches the mowing area.')
+        : tr('Record the mowing area or a navigation area up to and around the docking station.');
+    case 'DRIVE':
+      if (e.reason !== 'TRANSIT_FAILED') return undefined;
+      if (e.cause === 'START_OUTSIDE') return tr('Drive the mower back into an area by remote control, then try again.');
+      if (e.cause === 'NOT_READY') return tr('Try again in a moment.');
+      if (!e.cause || e.cause === 'NO_WAY' || e.cause === 'GOAL_OUTSIDE')
+        return tr('Record the mowing area or a navigation area up to the goal, and keep obstacle areas away from the way.');
+      return undefined;
+    case 'OBSTACLE_BUMPED':
+      return tr("It avoids the spot until it's back in the dock. If no way leads past it, it pauses.");
+    case 'REMOTE_STOP':
+      return tr('A stop that needs no login stopped the mower. It drives again only once the emergency stop is reset in the app or STOP is held on the mower.');
     case 'NAVIGATION_ERROR':
       return tr(
         "It couldn't follow the mowing path and the recovery didn't help, so it paused. Often something is in the way, or the path runs too close to an obstacle or the edge.",
@@ -590,22 +613,22 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       if (flags.includes('HIGH_LEVEL'))
         return os
           ? tr(
-              'Software above the board latched it, a part of MowBite OS or a tool, or the board still held it from before. The log from that moment says why. It has to be reset before it drives again.',
+              'Software above the board triggered the emergency stop (a part of MowBite OS or a tool), or the board still held it from before. The log from that moment says why. The emergency stop has to be reset before it drives again.',
             )
           : tr(
-              'OpenMower stopped the mower itself, for example because the position, the wheel data or a motor controller stopped coming. The ROS log from that moment says why. It has to be reset before it drives again.',
+              'OpenMower stopped the mower itself, for example because the position, the wheel data or a motor controller stopped coming. The ROS log from that moment says why. The emergency stop has to be reset before it drives again.',
             );
       if (flags.some((f) => BIT.test(f)))
-        return tr("A reason MowBite doesn't know yet, a newer version may. The log from that moment says more. It has to be reset before it drives again.");
+        return tr("A reason MowBite doesn't know yet, a newer version may. The log from that moment says more. The emergency stop has to be reset before it drives again.");
       if (flags.some((f) => PRESSED.includes(f)))
-        return tr('Stop button, lift, tilt or a bumper. It has to be released and reset before it drives again.');
+        return tr('STOP button, lifting, tilting or a bumper. Free the mower and reset the emergency stop so it can drive again.');
       return undefined;
     }
     // the emergency stop stays as it was
     case 'EMERGENCY_RESET_REFUSED': {
       const holding = e.reason === 'STILL_ACTIVE' ? stillHolding(e.bits) : '';
       if (holding) return tr('Still active: {what}. Clear that, let go of STOP, then reset it again.', {what: holding});
-      return tr(RESET_REFUSED_HELP[e.reason ?? ''] ?? "MowBite OS kept the emergency stop. Try again in a moment, the log from that moment says more.");
+      return tr(RESET_REFUSED_HELP[e.reason ?? ''] ?? "MowBite OS didn't clear the emergency stop. Try again in a moment, the log from that moment says more.");
     }
     case 'UNEXPECTED_RESTART':
       return restartText(e);
@@ -615,7 +638,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       // MowBite OS pauses, OpenMower stops with an emergency
       return os
         ? tr(
-            "The mow motor didn't reach its speed in time, so mowing paused. Often grass is wound round the blade or the blade is blocked, or the motor or its controller is faulty.",
+            "The mow motor didn't reach its speed in time, so mowing paused. Often grass is wound around the blade or the blade is blocked, or the motor or its controller is faulty.",
           )
         : spinupFailed(false);
     case 'AREA_RECORDED':
@@ -623,7 +646,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       return tr(NOT_DRIVEN_HELP[e.driven_reason ?? ''] ?? "It wasn't driven forward in one go. The area is mowed as usual, only without the exact edge.");
     case 'RECORDED_BODY_KEPT':
       return tr(
-        "The mower's new sizes couldn't be saved with the areas recorded on it, they keep the old ones. Change the sizes again, or record the areas again for the exact edge.",
+        "The mower's new dimensions couldn't be saved with the areas recorded with it, they keep the old ones. Change the dimensions again, or record the areas again for the exact edge.",
       );
     case 'RECORDING_REFUSED':
       if (e.reason === 'REVERSING')
@@ -632,7 +655,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
         );
       return e.action === 'point'
         ? tr(
-            'While the position is that inaccurate the mower records no points. Once it is good again the line goes on, straight from the last good point.',
+            "While the position is that inaccurate, the mower records no points. Once it's good again, the line continues straight from the last good point.",
           )
         : tr('The recording stays open, nothing recorded so far is lost. Once the reason is gone, try the step again.');
     case 'AREA_SKIPPED':
@@ -646,14 +669,14 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       return e.reason === 'NO_DOCK_CONTACT'
         ? tr("It lost the charging contacts for more than 10 s without driving itself: pushed, lifted, or the contacts don't touch well. It doesn't drive off by itself.")
         : tr(
-            "It stands on the contacts, but no charge current comes. Check that the docking station has power (socket, timer, power supply) and the contacts are clean. Once it charges again, the activity says Docked.",
+            "It's standing on the contacts, but no charging current flows. Check that the dock has power (socket, timer, power supply) and the contacts are clean. Once it charges again, the activity shows Docked.",
           );
     case 'DOCKING':
       if (e.reason === 'TEST')
-        return tr('It docks by the dock camera alone from where it stood, without map or position, slowly and with the blade off. Stop docking or STOP at the mower ends it.');
+        return tr('It docks by the dock camera alone from where it stood, without map or position, slowly and with the blade off. Stop docking or STOP on the mower ends it.');
       if (e.reason === 'PLANNER_TIMEOUT' || e.reason === 'PLANNER_MISSING')
-        return tr("The planner didn't answer while mowing, so it goes to the docking station. The job is kept: start mowing again later, if it stays so, restart MowBite OS.");
-      if (e.reason === 'SCHEDULE') return tr('The time of the plan is over or its areas are paused. The next plan goes on with the job.');
+        return tr("The planner didn't answer while mowing, so the mower is going to the dock. The mow is kept: start mowing again later. If it stays that way, restart MowBite OS.");
+      if (e.reason === 'SCHEDULE') return tr("The plan's time is up or its areas are paused. The next plan continues the mow.");
       if (isReasonCode(e.reason))
         return e.reason === 'MANUAL'
           ? undefined
@@ -672,9 +695,9 @@ function dockTryText(e: MowerEvent): string | undefined {
       const seen =
         typeof e.current === 'number' && typeof e.limit === 'number'
           ? tr('It got onto the charging contacts, but only {a} A came, at least {limit} A were expected.', {a: fmt(e.current, 2), limit: fmt(e.limit, 2)})
-          : tr('It got onto the charging contacts, but no charge current came.');
+          : tr('It got onto the charging contacts, but no charging current flowed.');
       const then = e.type === 'DOCKING_FAILED' ? tr('It gave up and stays on the contacts.') : tr('It backs out and tries again.');
-      return `${seen} ${then} ${tr('Check that the docking station has power (socket, timer, power supply) and the contacts are clean.')}`;
+      return `${seen} ${then} ${tr('Check that the dock has power (socket, timer, power supply) and the contacts are clean.')}`;
     }
     const camera = dockCameraText(e);
     if (camera) return camera;
@@ -685,13 +708,13 @@ function dockTryText(e: MowerEvent): string | undefined {
       const why = reasonText({...e, reason: e.cause});
       const way =
         e.direct_blocked === true
-          ? tr("The planner gave no way to the docking station ({why}) and the straight way there wasn't free.", {why})
+          ? tr("The planner gave no path to the dock ({why}) and the straight way there wasn't clear.", {why})
           : e.direct_blocked === false
-            ? tr("The planner gave no way to the docking station ({why}) and it didn't get there on the straight way either.", {why})
-            : tr('The planner gave no way to the docking station ({why}).', {why});
+            ? tr("The planner gave no path to the dock ({why}) and the mower didn't get there on the straight way either.", {why})
+            : tr('The planner gave no path to the dock ({why}).', {why});
       const then =
         e.type === 'DOCKING_FAILED'
-          ? tr('It waits where it is. Send it home again later, if it stays so, restart MowBite OS.')
+          ? tr('It waits where it is. Send it home again later. If it stays that way, restart MowBite OS.')
           : tr('It tries again.');
       return `${way} ${then}`;
     }
@@ -711,7 +734,7 @@ function dockTryText(e: MowerEvent): string | undefined {
 // what the mower does after the dock camera didn't lead it in, by event
 export const AFTER_CAMERA: Record<string, string> = {
   DOCKING_FAILED: 'It gave up and waits where it is.',
-  DOCKING_WITHOUT_MARKER: 'It docks by its position this time, that is less exact.',
+  DOCKING_WITHOUT_MARKER: 'This time it docks by its position, which is less exact.',
 };
 
 // the dock camera didn't lead it in: what was wrong, what the camera said and what helps, the catalog's words;
@@ -953,7 +976,7 @@ export const OUTCOMES: Record<Outcome, {label: string; tone: 'good' | 'neutral' 
   done: {label: 'Finished', tone: 'good'},
   paused: {label: 'Sent home', tone: 'neutral'},
   battery: {label: 'Back to charge', tone: 'neutral'},
-  rain: {label: 'Stopped for rain', tone: 'neutral'},
+  rain: {label: 'Back because of rain', tone: 'neutral'},
   hot: {label: 'Mow motor too hot', tone: 'bad'},
   battery_hot: {label: 'Battery too hot', tone: 'bad'},
   dark: {label: 'Back at sunset', tone: 'neutral'},

@@ -27,14 +27,14 @@ export function DashboardItems({settings, styles}: {settings: Settings; styles: 
           {it.label}
         </label>
       ))}
-      <small className={styles.dim}>{tr("One that's off still shows while it warns. Some only show while the mower drives or charges.")}</small>
+      <small className={styles.dim}>{tr("A value that's turned off still shows while it warns. Some only show while the mower drives or charges.")}</small>
       {cameras && (
         <>
           <label className={styles.check}>
             <input type="checkbox" checked={!!settings.dashboard?.camera} onChange={(e) => showDashCamera(e.target.checked)} />
             {tr('Camera picture')}
           </label>
-          <small className={styles.dim}>{tr('The mower sends it only while the dashboard is open, at most two can watch at a time.')}</small>
+          <small className={styles.dim}>{tr('The mower sends the picture only while the dashboard is open. At most two devices can watch at a time.')}</small>
         </>
       )}
     </div>

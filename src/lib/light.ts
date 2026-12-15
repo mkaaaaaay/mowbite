@@ -1,4 +1,5 @@
 import {RPC} from './openmower';
+import {percent, type QuietStatus, type QuietTime} from './quiet';
 import {callRpc} from './rpc';
 
 // the lights of a mower with MowBite OS (light.*): an effect for each state, kept on the mower. what there is (states,
@@ -12,7 +13,7 @@ export interface LightEffect {
 }
 export type LightProfile = Record<string, LightEffect>;
 
-export interface Lights {
+export interface Lights extends QuietStatus<Quiet> {
   states: string[];
   effects: string[];
   profile: LightProfile;
@@ -21,6 +22,14 @@ export interface Lights {
   limits: {colors: number; min_period: number; max_period: number; max_preview: number};
   leds: number;
 }
+
+// the lights out or dimmed in the quiet time. an emergency stop, the stop ready signal and a scheduled start show as
+// ever
+export interface Quiet extends QuietTime {
+  effect: 'off' | 'dim';
+  brightness: number; // 1..100 % of the profile's
+}
+export const fittedQuiet = (q: Quiet): Quiet => ({...q, brightness: percent(q.brightness)});
 
 // how many colors an effect uses: those with 2 show the second instead of dark, a gradient spreads all, a rainbow has its own
 const USED: Record<string, number> = {off: 0, solid: 1, pulse: 1, blink: 2, chase: 2, fade: 2, comet: 2, scanner: 2, flash: 2, level: 2, rainbow: 0};
@@ -52,5 +61,6 @@ export const sameEffect = (a?: LightEffect, b?: LightEffect) => JSON.stringify(a
 export const loadLights = () => callRpc<Lights>(RPC.lightGet);
 export const saveLights = (profile: LightProfile) => callRpc<{profile: LightProfile}>(RPC.lightSet, {profile});
 export const resetLights = () => callRpc<{profile: LightProfile}>(RPC.lightReset);
+export const saveQuiet = (quiet: Quiet) => callRpc<{quiet: Quiet}>(RPC.lightQuiet, {quiet: fittedQuiet(quiet)});
 export const previewLight = (effect: LightEffect, duration?: number) =>
   callRpc<{duration: number; emergency: boolean}>(RPC.lightPreview, duration ? {effect, duration} : {effect});

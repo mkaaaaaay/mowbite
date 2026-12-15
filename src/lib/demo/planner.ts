@@ -3,7 +3,8 @@ import {IGNORED, RECORDED_LOOP} from '../recordedLoop';
 import {demoFlags} from './flags';
 
 // planner.settings(.set) for the click tests (window.mowbiteDemoPlanner), stored from mowbiteDemoPlannerSet; with
-// mowbiteDemoLoopIgnored the reason it goes without the recorded outline pass. jobOpen: the demo has a job
+// mowbiteDemoLoopIgnored the reason it goes without the recorded outline pass, with mowbiteDemoDrawnDefault its
+// drawn_edge_default. jobOpen: the demo has a job
 
 type Key = {value: unknown; type: string; unit?: string; choices?: string[]};
 const num = (value: number): Key => ({value, type: 'number', unit: 'm'});
@@ -19,7 +20,12 @@ const DEFAULTS: Record<string, Key> = {
   back_out: {value: true, type: 'boolean'},
   recorded_loop: {value: false, type: 'boolean'},
   recorded_loop_margin: num(0),
+  edge_margin: num(0.1),
+  obstacle_margin: num(0.1),
+  planner: {value: 'mowbite', type: 'string', choices: ['mowbite', 'slic3r']},
 };
+// OpenMower's slic3r planner only next to OpenMower
+const offered = () => Object.entries(DEFAULTS).filter(([k]) => k !== 'planner' || !demoFlags().mowbiteDemoOs);
 
 export function demoPlanner(jobOpen: () => boolean) {
   const stored: Record<string, unknown> = {...(demoFlags().mowbiteDemoPlannerSet as Record<string, unknown> | undefined)};
@@ -30,12 +36,13 @@ export function demoPlanner(jobOpen: () => boolean) {
     const backWhy = demoFlags().mowbiteDemoBackOutIgnored as string | undefined;
     return {
       settings: Object.fromEntries(
-        Object.entries(DEFAULTS).map(([k, d]) => [
+        offered().map(([k, d]) => [
           k,
           {...d, value: k in stored ? stored[k] : d.value, default: d.value, stored: k in stored, settable: true, ...(k === RECORDED_LOOP && why && {ignored: why}), ...(k === 'back_out' && backWhy && {ignored: backWhy})},
         ]),
       ),
       job_open: jobOpen(),
+      ...(typeof demoFlags().mowbiteDemoDrawnDefault === 'string' && {drawn_edge_default: demoFlags().mowbiteDemoDrawnDefault}),
     };
   };
   return {
@@ -43,7 +50,7 @@ export function demoPlanner(jobOpen: () => boolean) {
       [RPC.plannerSettings]: get,
       [RPC.plannerSettingsSet]: (params: unknown) => {
         for (const [k, v] of Object.entries((params ?? {}) as Record<string, unknown>)) {
-          if (!(k in DEFAULTS)) throw new Error(`${k} is no setting`);
+          if (!offered().some(([o]) => o === k)) throw new Error(`${k} is no setting`);
           if (v === null) delete stored[k];
           else stored[k] = v;
         }

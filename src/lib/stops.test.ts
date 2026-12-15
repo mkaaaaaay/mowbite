@@ -16,8 +16,8 @@ describe('the stop book', () => {
     expect(stopReasonText('DOCKING/RAIN')).toBe('rain');
     expect(stopReasonText('EMERGENCY/COLLISION')).toBe('emergency stop: bumper');
     expect(stopReasonText('EMERGENCY/BIT_30')).toBe('emergency stop: bit 30');
-    expect(stopReasonText('UNKNOWN')).toBe('no event told why');
-    expect(stopReasonText('STANDSTILL')).toBe('stood still while busy');
+    expect(stopReasonText('UNKNOWN')).toBe('no event gave the reason');
+    expect(stopReasonText('STANDSTILL')).toBe('stood still while working');
     expect(stopReasonText('MARK')).toBe('marked by you');
     expect(stopReasonText('UNDOCKING_FAILED')).toBe('leaving the dock failed');
   });

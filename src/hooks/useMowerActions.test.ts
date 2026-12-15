@@ -25,9 +25,12 @@ vi.mock('@/lib/mqttClient', () => ({
 }));
 
 vi.mock('./useMowerState', () => ({liveNow: () => mower.connected && !mower.stale}));
+const os = vi.hoisted(() => ({info: undefined as {name: string; api?: number} | undefined}));
+vi.mock('@/lib/mowerOs', async (orig) => ({...(await orig<typeof import('@/lib/mowerOs')>()), knownSystemInfo: () => os.info}));
 vi.mock('@/lib/osUpdate', () => ({runningMisfit: () => mower.misfit}));
 
 const {sendCall, sendCommand, commandNote, heldUntil, lockedAfter, setsOff} = await import('./useMowerActions');
+const {MOWBITE_OS, omActionId, ownActionId} = await import('@/lib/openmower');
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('a command to the mower', () => {
@@ -38,6 +41,30 @@ describe('a command to the mower', () => {
     mower.stale = false;
     mower.misfit = null;
     mower.answer = () => Promise.resolve({state: 'MOWING', sub_state: ''});
+    os.info = undefined;
+  });
+
+  it("goes out by MowBite OS's own id from api 70 on, one without an own id as it is", () => {
+    mower.methods = null;
+    os.info = {name: MOWBITE_OS, api: 69};
+    sendCommand('mower_logic:idle/start_mowing');
+    os.info = {name: MOWBITE_OS, api: 70};
+    sendCommand('mower_logic:idle/start_mowing');
+    sendCommand('mower_logic/reset_emergency');
+    sendCommand('mower_logic:area_recording/finish_navigation_area');
+    sendCommand('mower_logic:area_recording/auto_point_collecting_disable');
+    sendCommand('mower_logic:area_recording/start_manual_mowing');
+    os.info = {name: 'OpenMower', api: 70};
+    sendCommand('mower_logic:mowing/pause');
+    expect(mower.actions).toEqual([
+      'mower_logic:idle/start_mowing',
+      'mowing.start',
+      'emergency.reset',
+      'recording.save:nav',
+      'recording.auto_points:off',
+      'mower_logic:area_recording/start_manual_mowing',
+      'mower_logic:mowing/pause',
+    ]);
   });
 
   it('goes out as the action on OpenMower, before rpc.methods came, and for a call the mower does not name', () => {
@@ -104,9 +131,9 @@ describe('a command to the mower', () => {
     expect(commandNote()).toMatchObject({text: "The mower didn't answer (yet).", warn: true});
     // the answer a while after
     mower.calls[3].late?.({state: 'IDLE', sub_state: '', job_id: ''});
-    expect(commandNote()?.text).toBe('The mower answered late: done after all.');
+    expect(commandNote()?.text).toBe('The mower answered late, the command was carried out after all.');
     mower.calls[3].late?.(new RpcError('mowing.reset_job', -32600, 'no job', {event: 'COMMAND_REFUSED', reason: 'NO_JOB', severity: 'info'}));
-    expect(commandNote()?.text).toBe('Not done: there is no interrupted job');
+    expect(commandNote()?.text).toBe('Not done: there is no interrupted mow');
     // a newer command sent meanwhile: the earlier one's late answer doesn't speak for it
     mower.answer = () => Promise.resolve({state: 'DOCKING', sub_state: ''});
     sendCommand('mower_logic:mowing/pause');
@@ -172,7 +199,7 @@ describe('a command to the mower', () => {
     sendCall('docking.start');
     await settle();
     expect(mower.calls[1]).toMatchObject({method: 'docking.start', params: {client: 'app'}});
-    expect(commandNote()).toMatchObject({text: 'Not heading home: no docking station on the map', warn: true, event: 'DRIVE_REFUSED', eventId: 'e9'});
+    expect(commandNote()).toMatchObject({text: 'Not heading home: no dock on the map', warn: true, event: 'DRIVE_REFUSED', eventId: 'e9'});
   });
   it('sends nothing that sets the mower off to a MowBite OS whose interface this app does not speak, stopping still goes', () => {
     mower.methods = new Set(['mowing.start', 'mowing.pause', 'emergency.reset']);
@@ -180,7 +207,7 @@ describe('a command to the mower', () => {
     sendCommand('mower_logic:idle/start_mowing');
     sendCommand('mower_logic/reset_emergency');
     expect(mower.calls).toEqual([]);
-    expect(commandNote()?.text).toMatch(/^Not sent\. This version of the app was built for another break of the interface/);
+    expect(commandNote()?.text).toMatch(/^Not sent\. This version of the app was built for another major version of the interface/);
     sendCommand('mower_logic:mowing/pause');
     expect(mower.calls.map((c) => c.method)).toEqual(['mowing.pause']);
   });
@@ -236,5 +263,16 @@ describe('the lock after a tap', () => {
     expect(heldUntil(1000, 2200)).toBe(3200);
     // a change long after the tap didn't come of it
     expect(heldUntil(1000, 20000)).toBe(2000);
+  });
+});
+
+describe("MowBite OS's own ids of the actions", () => {
+  it('are read back as OpenMower\'s, whichever the bridge speaks', () => {
+    for (const id of ['mower_logic:idle/start_mowing', 'mower_logic/reset_emergency', 'mower_logic:area_recording/finish_mowing_area'])
+      expect(omActionId(ownActionId(id))).toBe(id);
+    expect(ownActionId('mower_logic:area_recording/finish_mowing_area')).toBe('recording.save:mow');
+    expect(omActionId('recording.auto_points:on')).toBe('mower_logic:area_recording/auto_point_collecting_enable');
+    expect(omActionId('mower_logic:mowing/pause')).toBe('mower_logic:mowing/pause');
+    expect(omActionId('something.new')).toBe('something.new');
   });
 });

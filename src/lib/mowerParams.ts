@@ -1,7 +1,7 @@
 import {dec, tr} from './i18n';
-import type {BladeHeight} from './mowerOs';
+import {isMowbiteOs, knownSystemInfo, type BladeHeight} from './mowerOs';
 import {mowerFetch, apiBase} from './mowers';
-import {HEIGHT_AT_ONCE_API, PARAM, RPC} from './openmower';
+import {HEIGHT_AT_ONCE_API, OWN_LOGIC, OWN_NAMES_API, PARAM, RPC} from './openmower';
 import {FIRST_PASS} from './plannerFields';
 import {callRpc} from './rpc';
 import {containerFetch} from './updates';
@@ -48,8 +48,14 @@ export interface ParamField {
   confirmChoice?: {text: string; when: (from: number, to: number) => boolean}[];
   // only where system.info has blade_height, in its range (ParamRow)
   bladeHeight?: boolean;
+  // a switch it belongs to: drawn under that one, locked with its value kept while that one is off
+  under?: string;
+  // a choice's values this mower offers where it says so itself (ParamGroupRows)
+  offered?: number[];
 }
 
+// a value of a choice to offer: up to max, among those offered, and the one it has
+export const choiceShown = (f: ParamField, i: number, value: number) => i === value || (i <= (f.max ?? Infinity) && (f.offered?.includes(i) ?? true));
 // the question a choice asks before it changes from one value to another, null when it changes right away
 export const choiceQuestion = (f: ParamField, from: number, to: number) => f.confirmChoice?.find((c) => c.when(from, to))?.text ?? null;
 
@@ -63,13 +69,13 @@ export const PARAM_GROUPS: {key: ParamGroup; title: string}[] = [
 ];
 
 export const PARAM_FIELDS: ParamField[] = [
-  {key: 'outline_count', group: 'mowing', label: 'Outline passes', help: 'Rounds along the edge of an area and around its obstacles before the lanes. An area can have its own number.', type: 'int', min: 0, max: 20, def: 3},
-  {key: 'outline_overlap_count', group: 'mowing', label: 'Overlapping passes', help: 'How many of the outline passes the lanes reach into, so nothing is left standing between the lanes and the rounds along the edge.', type: 'int', min: 0, max: 20, def: 0},
+  {key: 'outline_count', group: 'mowing', label: 'Outline passes', help: 'Outline passes along the edge of an area and around its obstacles before the lanes. An area can have its own number.', type: 'int', min: 0, max: 20, def: 3},
+  {key: 'outline_overlap_count', group: 'mowing', label: 'Overlapping passes', help: 'How many outline passes the lanes overlap, so nothing is left standing between the lanes and the outline passes.', type: 'int', min: 0, max: 20, def: 0},
   {key: 'outline_offset', group: 'mowing', label: FIRST_PASS, help: 'How far the middle of the mower stays inside the line on the first outline pass. 0: the middle on the line, negative mows beyond it.', type: 'double', min: -1, max: 1, def: 0, unit: 'cm', scale: 100, step: 1},
   {key: 'tool_width', group: 'mowing', label: 'Lane spacing', help: "OpenMower's tool_width: how far the lanes are apart. Narrower than the blade, so they overlap.", type: 'double', min: 0.1, max: 2, def: 0.14, unit: 'cm', scale: 100, step: 1},
   {key: 'mow_angle_offset', group: 'mowing', label: 'Mowing direction turned by', help: "Added to every area's direction. The schedule can set it for each start time.", type: 'double', min: -180, max: 180, def: 0, unit: '°', step: 5},
   {key: 'mow_angle_offset_is_absolute', group: 'mowing', label: 'That is the direction itself, for every area', help: "Off: it's added to the direction each area has or the mower picks for it. On: all areas are mowed in that direction, counted from east.", type: 'bool', def: false},
-  {key: 'mow_angle_increment', group: 'mowing', label: 'Turn further after every whole mowing run', help: 'Added each time all areas are done, so the lanes run another way next time. 0 keeps the direction.', type: 'double', min: 0, max: 180, def: 0, unit: '°', step: 5},
+  {key: 'mow_angle_increment', group: 'mowing', label: 'Turn further after every complete mow', help: 'Added each time all areas are done, so the lanes run another way next time. 0 keeps the direction.', type: 'double', min: 0, max: 180, def: 0, unit: '°', step: 5},
 
   {key: 'rain_mode', group: 'auto', label: 'When the rain sensor is wet', type: 'choice', def: 0, osDef: 1, choices: ['Keep mowing', 'Go home', 'Go home and wait until dry', 'Pause automatic mode']},
   {key: 'rain_delay_minutes', group: 'auto', label: 'Wait after the rain', help: 'With "wait until dry": how long it has to be dry before it mows on.', type: 'int', min: 30, max: 1440, def: 30, unit: 'min', step: 10},
@@ -79,32 +85,42 @@ export const PARAM_FIELDS: ParamField[] = [
     key: 'dock_at_sunset',
     group: 'auto',
     label: 'Go home at sunset',
-    help: 'When the sun sets while it mows, it goes home. Started or continued in the dark on purpose, or at a start time allowed in the dark, it mows on. A change counts from the next mow.',
+    help: "When the sun sets while it's mowing, it goes home. If it was started or continued in the dark on purpose, or at a start time allowed in the dark, it mows on. A change applies from the next mow.",
     type: 'bool',
     def: true,
     reported: true,
-    confirmOff: 'Switch it off? It then mows on into the night, when hedgehogs and other animals are out.',
+    confirmOff: 'Turn it off? It then mows on into the night, when hedgehogs and other animals are out.',
   },
-  {key: 'automatic_mode', group: 'auto', label: 'Starting by itself', help: "OpenMower's own automatic, apart from MowBite's schedule: with a schedule leave it on manual, or both start the mower.", osHidden: true, type: 'choice', def: 0, choices: ['Manual: only when started', 'Semi-automatic: after a start it mows the whole map, charging in between', 'Automatic: mows whenever it can'], confirmChoice: [{text: 'Change it? The mower then sets off again by itself, also when nobody is around.', when: (from, to) => to > 0 && to !== from}]},
+  {key: 'automatic_mode', group: 'auto', label: 'Starting by itself', help: "OpenMower's own automatic mode, separate from MowBite's schedule. If you use the schedule, leave it on manual, otherwise both start the mower.", osHidden: true, type: 'choice', def: 0, choices: ['Manual: only when started', 'Semi-automatic: after a start it mows the whole map, charging in between', 'Automatic: mows whenever it can'], confirmChoice: [{text: 'Change it? The mower then sets off again by itself, even when nobody is around.', when: (from, to) => to > 0 && to !== from}]},
 
   {key: 'gps_timeout', group: 'gps', label: 'Mows on without a fix for 10 s plus', help: "After the fix is lost, OpenMower still takes it as good for 10 s, then the mower drives on for this long on wheel odometry, the blade still on: with 10 s for about 20 s. Then it stops with the blade off and waits for the fix.", osLabel: 'Docking waits for a good position for', osHelp: 'Mowing pauses as soon as the position is bad. Docking waits this long for a good position, then it gives up.', type: 'double', min: 0, max: 60, def: 10, osMin: 1, unit: 's', step: 1},
-  {key: 'max_position_accuracy', group: 'gps', label: 'Required GPS accuracy', help: "OpenMower's max_position_accuracy: a position less accurate than this counts as no fix. An RTK fix is at a few cm.", osHelp: 'A position less accurate than this counts as no fix. An RTK fix is at a few cm.', type: 'double', min: 0.01, max: 1, def: 0.2, osMax: 0.3, osDef: 0.1, unit: 'cm', scale: 100, step: 1},
+  {key: 'max_position_accuracy', group: 'gps', label: 'Required GPS accuracy', help: "OpenMower's max_position_accuracy: a position less accurate than this counts as no fix. An RTK fix is within a few cm.", osHelp: 'A position less accurate than this counts as no fix. An RTK fix is within a few cm.', type: 'double', min: 0.01, max: 1, def: 0.2, osMax: 0.3, osDef: 0.1, unit: 'cm', scale: 100, step: 1},
   {key: 'gps_wait_time', group: 'gps', label: 'Wait after the fix is back', type: 'double', min: 0, max: 60, def: 10, unit: 's', step: 1},
 
   {key: 'docking_approach_distance', group: 'docking', label: 'Approach in a straight line from', help: 'How far in front of the dock the mower lines up before it drives in.', type: 'double', min: 0, max: 5, def: 1.5, osMin: 0.5, osMax: 2, unit: 'm', step: 0.1},
   {key: 'docking_distance', group: 'docking', label: 'Drives in at most this far', help: 'How far it drives forward looking for the charging contacts.', type: 'double', min: 0, max: 100, def: 2, unit: 'm', step: 0.1},
   {key: 'docking_retry_count', group: 'docking', label: 'Retries when docking', help: 'How often it backs out and tries again before it gives up.', type: 'int', min: 0, max: 50, def: 4, osMax: 5},
+  // MowBite OS only (api 96), what it learned is under it (DockLearned)
+  {
+    key: 'docking_learning',
+    group: 'docking',
+    label: 'Learn from dockings',
+    help: 'When docking by position, the mower notes after each docking with RTK fix where it really stands in the dock and where the contacts begin. From that it shifts its line into the dock, only within fixed limits. The recorded dock on the map stays as it is. Off: it docks along the recorded line again, what it learned is kept, and the list of docking attempts goes on.',
+    type: 'bool',
+    def: true,
+    reported: true,
+  },
   {key: 'undock_distance', group: 'docking', label: 'Backs out of the dock by', type: 'double', min: 0, max: 100, def: 2, osMin: 0.5, osMax: 2, unit: 'm', step: 0.1},
 
   {key: 'motor_hot_temperature', group: 'motor', label: 'Too hot to mow from', help: 'The mow motor pauses and the mower goes home.', type: 'double', min: 20, max: 150, def: 70, unit: '°C', step: 1},
   {key: 'motor_cold_temperature', group: 'motor', label: 'Cool enough again at', type: 'double', min: 20, max: 150, def: 40, unit: '°C', step: 1},
-  {key: 'mow_height_mm', group: 'motor', label: 'Cutting height', help: "Counts from the next start of the blade. 0 is the mower's own height.", osHelpFrom: {api: HEIGHT_AT_ONCE_API, help: "Counts at once, also while the blade runs. 0 is the mower's own height."}, type: 'int', min: 0, max: 150, def: 0, unit: 'mm', step: 1, bladeHeight: true},
+  {key: 'mow_height_mm', group: 'motor', label: 'Cutting height', help: "Applies from the next start of the blade. 0 is the mower's own height.", osHelpFrom: {api: HEIGHT_AT_ONCE_API, help: "Applies at once, also while the blade runs. 0 is the mower's own height."}, type: 'int', min: 0, max: 150, def: 0, unit: 'mm', step: 1, bladeHeight: true},
   // MowBite OS only, for its incidents
   {
     key: 'journal_enabled',
     group: 'journal',
     label: 'Keep a journal',
-    help: 'MowBite OS keeps a journal of its processes on the mower, so an incident (an emergency stop, a failed docking, a crash) can be looked into later. A change counts from the next start.',
+    help: 'MowBite OS keeps a journal of its processes on the mower, so an incident (an emergency stop, a failed docking, a crash) can be looked into later. A change applies from the next start.',
     type: 'bool',
     def: true,
     reported: true,
@@ -114,7 +130,7 @@ export const PARAM_FIELDS: ParamField[] = [
     key: 'obstacle_mode',
     group: 'obstacles',
     label: 'Obstacles the sensors see',
-    help: 'Show: on the map with what the mower did, it mows on as before. Stop: it stands with the blade off while one is in the way and goes on once the place is free. Drive around: as stop, but an object that stands still is driven around with the blade on, the circle round it stays unmowed; people and animals never. Only what this mower can do is offered.',
+    help: 'Show: they appear on the map with what the mower did, and it mows on as before. Stop: it stands with the blade off while one is in the way and goes on once the place is free. Drive around: like Stop, but an object that stands still is driven around with the blade on, the circle around it stays unmowed. For people and animals it always stops. Only what this mower can do is offered.',
     type: 'choice',
     def: 0,
     choices: ['Off', 'Show on the map', 'Stop for them', 'Drive around them'],
@@ -128,6 +144,20 @@ export const PARAM_FIELDS: ParamField[] = [
     ],
     reported: true,
   },
+  // how readily the sensors report an object (api 91), only the levels vision.obstacles.list offers
+  {
+    key: 'obstacle_sensitivity',
+    group: 'obstacles',
+    label: 'Sensitivity',
+    help: 'How early and how often the mower reports an obstacle, and so how often it stops, drives around or shows one on the map. Careful reports more and often earlier, and so also stops more often for nothing. Relaxed reports fewer: it can then miss something in its way. People and animals are always reported as with Normal. Only what this mower can do is offered.',
+    type: 'choice',
+    def: 1,
+    choices: ['Careful', 'Normal', 'Relaxed'],
+    confirmChoice: [
+      {text: 'Change it? The mower then reports fewer obstacles and can miss something in its way. People and animals stay as with Normal.', when: (from, to) => from !== 2 && to === 2},
+    ],
+    reported: true,
+  },
   {
     key: 'obstacle_photos',
     group: 'obstacles',
@@ -136,6 +166,17 @@ export const PARAM_FIELDS: ParamField[] = [
     type: 'bool',
     def: true,
     reported: true,
+  },
+  // off: no picture kept in which the sensor saw a person (api 85)
+  {
+    key: 'obstacle_photos_people',
+    group: 'obstacles',
+    label: 'Keep photos of people',
+    help: "Off: photos in which the camera detected a person aren't kept, nor those from a second before and after. The entry stays, without a photo. People it didn't detect can still be in photos. Photos kept before stay.",
+    type: 'bool',
+    def: false,
+    reported: true,
+    under: 'obstacle_photos',
   },
 ];
 
@@ -191,10 +232,10 @@ export function paramError(f: ParamField, text: string): string | null {
   if ((f.min === undefined || v >= f.min) && (f.max === undefined || v <= f.max)) return null;
   const unit = f.unit ? ` ${f.unit}` : '';
   return f.min !== undefined && f.max !== undefined
-    ? tr('Only {min} to {max}{unit}, it stays as it was.', {min: showParam(f, f.min), max: showParam(f, f.max), unit})
+    ? tr('Only {min} to {max}{unit}, the old value stays.', {min: showParam(f, f.min), max: showParam(f, f.max), unit})
     : f.min !== undefined
-      ? tr('At least {min}{unit}, it stays as it was.', {min: showParam(f, f.min), unit})
-      : tr('At most {max}{unit}, it stays as it was.', {max: showParam(f, f.max!), unit});
+      ? tr('At least {min}{unit}, the old value stays.', {min: showParam(f, f.min), unit})
+      : tr('At most {max}{unit}, the old value stays.', {max: showParam(f, f.max!), unit});
 }
 
 export function showParam(f: ParamField, value: number): string {
@@ -203,9 +244,11 @@ export function showParam(f: ParamField, value: number): string {
 }
 
 // the mower answers with what its node took, a value out of range comes back clamped. os: MowBite OS takes only numbers,
-// a switch as 0|1
+// a switch as 0|1, and its own names from that api on
 export async function setParams(values: Record<string, number | boolean>, os = false): Promise<Record<string, number | boolean>> {
-  const params = Object.fromEntries(Object.entries(values).map(([key, v]) => [paramName(key), os ? Number(v) : v]));
+  const i = os ? knownSystemInfo() : null;
+  const own = isMowbiteOs(i) && (i!.api ?? 0) >= OWN_NAMES_API;
+  const params = Object.fromEntries(Object.entries(values).map(([key, v]) => [own ? OWN_LOGIC + key : paramName(key), os ? Number(v) : v]));
   const applied = await callRpc<Record<string, number | boolean>>(RPC.setParams, {params}, 15000);
   return Object.fromEntries(Object.entries(applied ?? {}).map(([name, v]) => [name.slice(name.lastIndexOf('/') + 1), v]));
 }
@@ -240,9 +283,9 @@ export const serializeKept = (k: KeptParams) =>
 const endpoint = () => apiBase() + '/cgi-bin/params';
 
 // null: not served, an older container or MowBite not running as one, nothing is kept then
-export async function loadKept(): Promise<KeptParams | null> {
+export async function loadKept(signal?: AbortSignal): Promise<KeptParams | null> {
   try {
-    const res = await containerFetch(endpoint(), {cache: 'no-store'});
+    const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
     if (!res?.ok || !res.headers.get('content-type')?.includes('text/plain')) return null;
     return parseKept(await res.text());
   } catch {

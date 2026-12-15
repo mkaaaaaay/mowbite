@@ -141,6 +141,18 @@ describe('the map as geojson', () => {
     expect(() => mapFromGeoJson({type: 'FeatureCollection', features: [dock]}, datum, null)).toThrow(/no heading/);
   });
 
+  it('turns the heading of a station into -pi..pi and leaves out values beyond the limits of the settings', () => {
+    const json = mapToGeoJson(MAP, datum) as unknown as Json;
+    const dock = JSON.parse(JSON.stringify(json.features[2]));
+    dock.properties = {id: 'dock', type: 'docking_station', heading: 90};
+    const lawn = JSON.parse(JSON.stringify(json.features[0]));
+    lawn.properties = {...lawn.properties, outline_offset: 7, outline_count: -1, outline_overlap_count: 4};
+    const {map} = mapFromGeoJson({type: 'FeatureCollection', features: [dock, lawn]}, datum, MAP);
+    expect(map.docking_stations[0].heading).toBeCloseTo(90 - 28 * Math.PI, 9);
+    expect(map.areas[0].properties).toMatchObject({outline_count: 2, outline_overlap_count: 4});
+    expect(map.areas[0].properties.outline_offset).toBeUndefined();
+  });
+
   it("leaves the planner's settings and an area's margin of a file out, an area there keeps its own", () => {
     const own: MowerMap = {...MAP, areas: [{...MAP.areas[0], properties: {...MAP.areas[0].properties, planner: {body_fit: true}, margin: 0.3}}, MAP.areas[1]]};
     const json = mapToGeoJson(own, datum) as unknown as Json;

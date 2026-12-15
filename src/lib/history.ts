@@ -31,6 +31,16 @@ export const historyOf = (date: string, files: string[] = []) => {
   );
 };
 
+// the events in [from, to] (unix s), from every file day that may hold some, in time order
+export async function historyIn(from: number, to: number): Promise<MowerEvent[]> {
+  const files = await historyDays();
+  const want = new Set([utcDay(to * 1000 + EAST)]);
+  for (let ms = from * 1000 - WEST; ms < to * 1000 + EAST; ms += 86400e3) want.add(utcDay(ms));
+  const days: MowerEvent[][] = [];
+  for (const f of files.filter((f) => want.has(f)).sort()) days.push(((await historyOf(f, files)) ?? []).filter((e) => e.t >= from && e.t <= to));
+  return days.flat().sort((a, b) => a.t - b.t);
+}
+
 // something happened: the list and the file still being written are asked for again, older files are kept
 export function forgetToday() {
   forget('events:list');

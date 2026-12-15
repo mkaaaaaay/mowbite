@@ -4,6 +4,7 @@ import {useOsSounds} from '@/hooks/useMowerSounds';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {tr} from '@/lib/i18n';
 import {RPC} from '@/lib/openmower';
+import {MoonIcon} from '@/components/icons';
 import {anim, appear, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
@@ -139,7 +140,47 @@ function OwnSoundArt() {
           {tr('{n} s, {from}', {n: 4, from: tr('your own')})}
         </text>
         <text x={36} y={166} fontSize={12} textDecoration="underline" style={dim}>
-          {tr('Sound of the manufacturer')}
+          {tr("Manufacturer's sound")}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+function QuietArt() {
+  // the pressed button moves from Never to Set times, then the two times show
+  const pressed = anim('x', DUR, [0, 0.25, 0.32, 1], [34, 34, 118, 118]);
+  return (
+    <Scene label={tr('Quiet time')}>
+      <rect x={20} y={14} width={280} height={172} rx={12} style={card} />
+      <circle cx={46} cy={42} r={15} style={{fill: 'color-mix(in srgb, var(--violet) 14%, transparent)'}} />
+      <g transform="translate(36 32) scale(0.85)" style={{color: 'var(--violet)'}}>
+        <MoonIcon size={24} />
+      </g>
+      <text x={70} y={47} fontSize={14} fontWeight={600} style={text}>
+        {tr('Quiet time')}
+      </text>
+      <rect x={32} y={66} width={256} height={34} rx={9} style={well} />
+      <rect x={34} y={68} width={84} height={30} rx={7} style={card}>
+        {pressed}
+      </rect>
+      {[tr('Never'), tr('Set times'), tr('At night')].map((t, i) => (
+        <text key={i} x={76 + i * 84} y={88} fontSize={11} textAnchor="middle" style={text}>
+          {t}
+        </text>
+      ))}
+      <g opacity={0}>
+        {appear(0.4)}
+        <rect x={32} y={114} width={122} height={34} rx={8} style={field} />
+        <text x={44} y={136} fontSize={13} style={text}>
+          22:00
+        </text>
+        <rect x={166} y={114} width={122} height={34} rx={8} style={field} />
+        <text x={178} y={136} fontSize={13} style={text}>
+          06:30
+        </text>
+        <text x={32} y={170} fontSize={11} style={dim}>
+          {tr('Until {time} the next morning.', {time: '06:30'})}
         </text>
       </g>
     </Scene>
@@ -154,18 +195,33 @@ const LIGHTS: GuideStep[] = [
   },
   {
     title: 'Try it, then save',
-    text: "Tap Show on the mower: it shows there for a few seconds, nothing is saved yet. If you like it, tap Save, Discard puts it back. During an emergency stop the lights show that instead, it looks the same on every mower and can't be changed. All back to the defaults resets every state.",
+    text: "Tap Show on the mower: it shows there for a few seconds, nothing is saved yet. If you like it, tap Save, Discard puts it back. During an emergency stop the lights show that instead, it looks the same on every mower and can't be changed. Back to default puts one state back, All states back to default every state.",
     Art: TryArt,
   },
 ];
+const QUIET: GuideStep = {
+  title: 'Quiet time',
+  text: 'Under Quiet time pick when the lights go dim or dark: at set times, or at night from sunset to sunrise. While it stands fits most gardens, Always also dims it while it mows. The emergency stop always shines as usual.',
+  Art: QuietArt,
+};
+// with sounds the step also tells they have a quiet time of their own
+const QUIET_SOUNDS: GuideStep = {
+  ...QUIET,
+  text: 'Under Quiet time pick when the lights go dim or dark: at set times, or at night from sunset to sunrise. While it stands fits most gardens, Always also dims it while it mows. The emergency stop always shines as usual. The sounds have their own quiet time, set the same way under Sounds.',
+};
 const SOUNDS: GuideStep = {
   title: 'Sounds',
-  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume counts for all of them. At 0 it plays nothing at all, not even for an emergency stop.',
+  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop.',
   Art: SoundsArt,
+};
+// where the owner fits the speaker themselves (sound.speaker offered), the step also tells the question comes first
+const SOUNDS_FITTED: GuideStep = {
+  ...SOUNDS,
+  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop. If you fit the speaker yourself, the app asks there first whether you have fitted one. If you fit one later, you can say so there.',
 };
 const OWN_SOUND: GuideStep = {
   title: 'Your own sounds',
-  text: "Choose your own sound picks an MP3 on this device for a situation, at most 30 s long and 2 MB large. It goes to the mower in parts, the mower checks it, then plays it instead of the manufacturer's. Sound of the manufacturer deletes yours again, tap it twice.",
+  text: "Choose your own sound picks an MP3 on this device for a situation, at most 30 s long and 2 MB in size. It goes to the mower in parts, the mower checks it, then plays it instead of the manufacturer's. Sound of the manufacturer deletes yours again, tap it twice.",
   Art: OwnSoundArt,
 };
 
@@ -174,7 +230,12 @@ export default function LightsGuidePage() {
   const lights = !!methods?.has(RPC.lightGet);
   const sounds = useOsSounds();
   const own = !!methods?.has(RPC.soundUpload);
+  const quiet = methods?.has(RPC.lightQuiet) ? [methods.has(RPC.soundQuiet) ? QUIET_SOUNDS : QUIET] : [];
+  const soundStep = methods?.has(RPC.soundSpeaker) ? SOUNDS_FITTED : SOUNDS;
   // all while it isn't known (yet) what the mower has
-  const steps = lights || sounds ? [...(lights ? LIGHTS : []), ...(sounds ? [SOUNDS] : []), ...(own ? [OWN_SOUND] : [])] : [...LIGHTS, SOUNDS, OWN_SOUND];
+  const steps =
+    lights || sounds
+      ? [...(lights ? [...LIGHTS, ...quiet] : []), ...(sounds ? [soundStep] : []), ...(own ? [OWN_SOUND] : [])]
+      : [...LIGHTS, QUIET_SOUNDS, SOUNDS, OWN_SOUND];
   return <Guide steps={steps} done={{label: 'To the settings', href: lights || !sounds ? '/settings#lights' : '/settings#sounds'}} />;
 }

@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {datumFromParams, numParam} from './useMowerParams';
+import {antennaOffset, datumFromParams, numParam} from './useMowerParams';
 
 describe('numParam', () => {
   const sent = {'/mower_logic/outline_overlap_count': 1, '/mower_logic/tool_width': 0.18};
@@ -47,5 +47,25 @@ describe('params as they come from the mower', () => {
     const before = {'/mower_logic/tool_width': 0.2};
     expect(paramsFrom('{"/a/datum_lat": 52}', before)).toEqual({'/a/datum_lat': 52});
     for (const bad of ['null', '[]', '"x"', '3']) expect(paramsFrom(bad, before)).toBe(before);
+  });
+
+  it("have MowBite OS's own names of mower_logic's settings by OpenMower's", async () => {
+    const {paramsFrom} = await import('./useMowerParams');
+    expect(paramsFrom('{"/logic/tool_width": 0.18, "/mower_logic/outline_count": 2, "/ll/x": 1}', {})).toEqual({
+      '/mower_logic/tool_width': 0.18,
+      '/mower_logic/outline_count': 2,
+      '/ll/x': 1,
+    });
+  });
+});
+
+describe('antennaOffset', () => {
+  it("is nothing until the mower's list has both values, not 0", () => {
+    expect(antennaOffset({})).toBeUndefined();
+    expect(antennaOffset({'/xbot_positioning/antenna_offset_x': -0.078})).toBeUndefined();
+  });
+
+  it('the offset the mower sent', () => {
+    expect(antennaOffset({'/xbot_positioning/antenna_offset_x': -0.078, '/xbot_positioning/antenna_offset_y': 0.01})).toEqual({x: -0.078, y: 0.01});
   });
 });

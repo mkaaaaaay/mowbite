@@ -11,7 +11,7 @@ export const COLORS = [
   {key: 'mower', label: 'Mower', value: '#ff1fa3'},
   {key: 'dock', label: 'Docking station', value: '#2196f3'},
   {key: 'track', label: 'Track', value: '#ff1fa3'},
-  {key: 'transit', label: 'Driving without blades', value: '#ff1fa3'},
+  {key: 'transit', label: 'Driving without the blade', value: '#ff1fa3'},
   {key: 'mow', label: 'Mowing area', value: '#4caf50'},
   {key: 'unmowed', label: 'Mowing area, not mowed', value: '#ffb300'},
   {key: 'nav', label: 'Navigation area', value: '#29b6f6'},
@@ -165,6 +165,8 @@ export function sharedSettings() {
 interface Kept {
   server: Settings;
   version: string | null;
+  // the file didn't read: server is what this device has, and goes out over it
+  unreadable?: boolean;
 }
 const home: Kept = {server: {}, version: null};
 // the mower looked at, in a browser when it's another one than the page's: reached once its settings came
@@ -242,9 +244,10 @@ async function fetchKept(k: Kept, url: string): Promise<boolean> {
     if (res.status >= 500) throw new Error(`settings ${res.status}`);
     return false;
   }
-  // a file that isn't json any more (two saves at once in an older container) counts as empty, the next save mends it
-  const data = await res.json().catch(() => ({}));
-  const got: Kept = {server: data && typeof data === 'object' ? data : {}, version: res.headers.get('X-Settings-Version') || null};
+  // a file that isn't json any more (two saves at once in an older container): this device's settings stay and go over it
+  const data = await res.json().catch(() => null);
+  const readable = !!data && typeof data === 'object';
+  const got: Kept = {server: readable ? data : load(), version: res.headers.get('X-Settings-Version') || null, unreadable: !readable};
   if (k.server === was) Object.assign(k, got);
   return true;
 }
@@ -269,7 +272,7 @@ export function syncSettings(): Promise<void> {
       const server = o ? join(home.server, gotOwn ? own.server : gotOwn === false ? load() : (before ?? load())) : home.server;
       const mine = load();
       const base = before ?? mine;
-      const changed = sorted(mine) !== sorted(base);
+      const changed = home.unreadable || sorted(mine) !== sorted(base);
       const next = changed ? mergeChanges(server, base, mine) : server;
       before = server;
       setLocal(next);

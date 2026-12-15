@@ -87,7 +87,7 @@ const turnedText = (r: number) => {
 };
 
 const TILE_ICON = {still: <span className={styles.ring} />, straight: <span className={styles.bar} />, left: <TurnIcon size={16} />, right: <TurnIcon size={16} />};
-const TILE_NAME = {still: 'Stand {n} s', straight: 'Straight', left: 'Turn left', right: 'Turn right'};
+const TILE_NAME = {still: 'Stand still {n} s', straight: 'Straight', left: 'Turn left', right: 'Turn right'};
 
 // driving by hand for the calibration, like the recorder: the map following the mower with the stick on it, under it
 // what's done and what's missing (the planner's counts), what to do now on the map
@@ -183,10 +183,10 @@ export default function Drive({
     say =
       toDock !== null && toDock > 0.5 && !charging ? (
         <>
-          <b>{tr('Back onto the docking station')}</b> · {tr('{m} m to go', {m: fmt(toDock, 1)})}
+          <b>{tr('Back into the dock')}</b> · {tr('{m} m to go', {m: fmt(toDock, 1)})}
         </>
       ) : (
-        <b>{tr(charging ? 'On the station. Now end recording mode.' : 'Back onto the docking station')}</b>
+        <b>{tr(charging ? 'In the dock. Now end recording mode.' : 'Back into the dock')}</b>
       );
   } else if (waiting) {
     say = (
@@ -202,11 +202,11 @@ export default function Drive({
       </>
     );
   } else if (!current) {
-    say = <b>{tr('Drive straight runs and turns, the planner counts along.')}</b>;
+    say = <b>{tr('Drive straight stretches and turns, the planner counts along.')}</b>;
   } else if (current.part === 'still') {
     say = (
       <>
-        <b>{tr('Let go of the stick')}</b> · {tr('{n} s more standing still', {n: Math.max(1, Math.ceil(current.left))})}
+        <b>{tr('Let go of the joystick')}</b> · {tr('Stand still {n} s more', {n: Math.max(1, Math.ceil(current.left))})}
       </>
     );
   } else if (current.part === 'straight') {
@@ -218,7 +218,7 @@ export default function Drive({
         </>
       ) : (
         <>
-          <b>{tr('This run counts.')}</b> {tr('Drive on or stop gently.')}
+          <b>{tr('This stretch counts.')}</b> {tr('Drive on or stop gently.')}
         </>
       );
   } else {
@@ -227,12 +227,12 @@ export default function Drive({
     say =
       !runNext ? (
         <>
-          <b>{tr(left ? 'Turn round to the left' : 'Turn round to the right')}</b> ·{' '}
+          <b>{tr(left ? 'Turn around to the left' : 'Turn around to the right')}</b> ·{' '}
           {togo >= TURN_ROUNDS
-            ? tr('one and a half rounds, until it looks back')
+            ? tr('one and a half turns, until it faces the other way')
             : togo > 1
-              ? tr('{r} rounds to go', {r: quarters(togo)})
-              : tr('{r} round to go', {r: quarters(togo)})}
+              ? tr('{r} turns to go', {r: quarters(togo)})
+              : tr('{r} turn to go', {r: quarters(togo)})}
         </>
       ) : (
         <>
@@ -244,7 +244,7 @@ export default function Drive({
   const note = askCancel ? (
     <b>{tr('Tap the cross again to cancel.')}</b>
   ) : home && sure && !charging ? (
-    tr("It isn't on the station yet, after this the stick doesn't drive it any more.")
+    tr("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.")
   ) : undefined;
 
   const missedText =
@@ -252,7 +252,7 @@ export default function Drive({
     !waiting && (
       <em className={ds.missed}>
         {missed.part === 'straight'
-          ? tr('Run not counted: by the wheels under {m} m. Drive the next one a bit longer.', {m: fmt(runNeed, 0)})
+          ? tr('Stretch not counted: by the wheels under {m} m. Drive the next one a bit longer.', {m: fmt(runNeed, 0)})
           : tr('Turn not counted: by the wheels it turned too little.')}
       </em>
     );
@@ -267,7 +267,7 @@ export default function Drive({
       bar = {share: got / runM, label: tr('{a} of {b} m', {a: fmt(Math.min(got, runM), 1), b: fmt(runM, 0)})};
     } else {
       const r = thisWay ? Math.abs(motion.turned) / (2 * Math.PI) : 0;
-      bar = {share: r / TURN_ROUNDS, label: tr('{a} of {b} rounds', {a: turnedText(Math.min(r, TURN_ROUNDS)), b: '1½'})};
+      bar = {share: r / TURN_ROUNDS, label: tr('{a} of {b} turns', {a: turnedText(Math.min(r, TURN_ROUNDS)), b: '1½'})};
     }
   }
 
@@ -388,7 +388,7 @@ export default function Drive({
     all && (
       <button className={main} onClick={() => (stop(), onDone())}>
         <CheckIcon size={18} />
-        {tr('Done, work it out')}
+        {tr('Done, evaluate')}
       </button>
     );
 
@@ -396,10 +396,12 @@ export default function Drive({
     <DriveView
       drive={drive}
       say={say}
+      step={placing ? 'placing' : home ? (charging ? 'home-on' : 'home') : waiting ? 'waiting' : all ? 'all' : current ? `${current.part}${runNext ? '-run' : ''}` : 'none'}
+      keep={waiting}
       missed={missedText}
       bar={bar}
       ok={all}
-      status={placing ? tr('Into position') : home ? tr('Back onto the docking station') : tr('Calibration · {time}', {time: clock})}
+      status={placing ? tr('Into position') : home ? tr('Back into the dock') : tr('Calibration · {time}', {time: clock})}
       live
       span={span}
       draw={draw}
@@ -429,14 +431,14 @@ export default function Drive({
           <p className={styles.dim}>
             <RotateIcon size={14} />{' '}
             {tr(
-              "Straight: stick forward and hold it steady, half to full, don't steer. Turning: stick to the side only at speed 0.25, one and a half rounds until it looks back, then {m} m straight on. Rounds in a row count as one turn: at least 3 separate ones each way, 4 are better.",
+              "Straight: joystick forward and hold it steady, half to full, don't steer. Turning: joystick to the side only at speed 0.25, one and a half turns until it faces the other way, then {m} m straight on. Full turns in a row count as one turn: at least 3 separate ones each way, 4 are better.",
               {m: fmt(runM, 0)},
             )}
           </p>
         )
       }
     >
-      {home && sure && !charging && <p className={styles.warn}>{tr("It isn't on the station yet, after this the stick doesn't drive it any more.")}</p>}
+      {home && sure && !charging && <p className={styles.warn}>{tr("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.")}</p>}
       {home ? null : list.length ? (
         <div className={styles.tally}>
           {list.map((l) => {
@@ -454,7 +456,7 @@ export default function Drive({
                         : l.left === 0 && l.more > 0
                           ? l.part === 'straight'
                             ? tr('{m} m to go', {m: fmt(Math.ceil(l.more), 0)})
-                            : tr('{n} more rounds on the spot', {n: fmt(l.more, 1)})
+                            : tr('{n} more turns on the spot', {n: fmt(l.more, 1)})
                           : tr('{n} of {m}', {n: fmt(l.has, 0), m: fmt(l.need, 0)})}
                   </small>
                 </div>
@@ -464,7 +466,7 @@ export default function Drive({
         </div>
       ) : (
         <p className={styles.dim}>
-          {tr('{m} m in {runs} runs, {turns} turns so far.', {m: fmt(progress?.has.m ?? 0, 1), runs: progress?.has.runs ?? 0, turns: fmt(progress?.turns ?? 0, 1)})}
+          {tr('{m} m in {runs} stretches, {turns} turns so far.', {m: fmt(progress?.has.m ?? 0, 1), runs: progress?.has.runs ?? 0, turns: fmt(progress?.turns ?? 0, 1)})}
         </p>
       )}
       <div className={styles.buttons}>

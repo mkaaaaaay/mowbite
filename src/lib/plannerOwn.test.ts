@@ -33,11 +33,11 @@ describe('ownSettings', () => {
   it("marks what doesn't count", () => {
     const own = ownSettings({edges: 'hard', perimeter_passes: -1, gone: 1}, {outline_count: 3, outline_overlap_count: -1}, all, true);
     expect(own.map((o) => [o.key, o.value, o.idle])).toEqual([
-      ['edges', 'The wall itself', 'no effect with the mower sizes'],
+      ['edges', 'The wall itself', 'no effect with the mower dimensions'],
       ['perimeter_passes', 'automatic', null],
       ['gone', '1', "the planner doesn't know it"],
       // the area's own passes win, OpenMower's -1 is its "the global one" and left out
-      ['outline_count', '3', "no effect, the area's planner setting counts"],
+      ['outline_count', '3', "no effect, the area's planner setting applies"],
     ]);
   });
 
@@ -55,7 +55,7 @@ describe('ownSettings', () => {
     const own = ownSettings({}, {outline_count: 3, outline_offset: 0.2}, all, false);
     expect(own.map((o) => [o.label, o.value, o.idle])).toEqual([
       ['Outline passes (OpenMower)', '3', null],
-      ['First pass from the line (OpenMower)', '20 cm', null],
+      ['Distance of the first pass from the line (OpenMower)', '20 cm', null],
     ]);
   });
 });

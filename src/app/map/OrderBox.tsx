@@ -31,7 +31,7 @@ export function NewArea({
       <p className={styles.dim}>
         {empty
           ? tr('No area yet. Record the edge of the lawn with the mower, or draw it on the map.')
-          : tr('Draw it on the map or drive round it with the mower')}
+          : tr('Draw it on the map or drive around it with the mower')}
       </p>
       <div className={styles.newArea}>
         <button className={[styles.pillButton, styles.tool].join(' ')} onClick={onDraw}>

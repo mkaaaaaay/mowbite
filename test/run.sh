@@ -125,7 +125,10 @@ start dark "$(state)" "$(base "$NIGHT")"$'\n'"plan @D@ @M@"
 start darkok "$(state)" "$(base "$NIGHT")"$'\n'"plan @D@ @M@ dark=1"
 # push messages for the starts that didn't go, to a server that isn't there (notify.log says failed)
 NOTIFY=$'server http://127.0.0.1:9\ntopic mbt-test\nlang en\nevents schedule_skipped'
-start emergency "$(state IDLE 1)" "$(base "$DAY")"$'\n'"plan @D@ @M@" "NOTIFY=$NOTIFY"
+start emergency "$(state IDLE 1)" "$(base "$DAY")"$'\n'"plan @D@ @M@" "NOTIFY=$NOTIFY" NOTIFY_RETRY_WAIT=1
+# a push that fails twice goes at the third try, one that fails always is tried 3 times
+start pushretry "$(state IDLE 1)" "$(base "$DAY")"$'\n'"plan @D@ @M@" "NOTIFY=$NOTIFY" NOTIFY_RETRY_WAIT=1 WGET_FAILS=2
+start pushfail "$(state IDLE 1)" "$(base "$DAY")"$'\n'"plan @D@ @M@" "NOTIFY=$NOTIFY" NOTIFY_RETRY_WAIT=1 WGET_FAILS=9
 start rain "$(state IDLE 0 1)" "$(base "$DAY")"$'\n'"plan @D@ @M@" "NOTIFY=$NOTIFY"
 start busy "$(state MOWING)" "$(base "$DAY")"$'\n'"plan @D@ @M@"
 start paused "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@"$'\n'"pause $(day "$DAY") all"
@@ -136,6 +139,10 @@ start angle "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/m
 start stays "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" MOWER=stays "NOTIFY=${NOTIFY/schedule_skipped/done}"
 start refused "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" MOWER=refuses
 start areas "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" "MAP=$AREAS" AREA=back
+# no map to be read: the area the plan doesn't pick is skipped all the same
+start nomap "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" AREA=back
+# its own start that takes 12 s to reach the broker
+start slowpub "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" PUB_SLOW=12
 start pausedarea "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@"$'\n'"pause $(day "$DAY") back" "MAP=$AREAS" AREA=back
 start pausedareas "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front"$'\n'"pause $(day "$DAY") front" "MAP=$AREAS"
 start endtime "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ end=@M+1@"
@@ -188,6 +195,9 @@ start retryrain "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" MOWER=undock_fail
 start retrybattery "$(state)" "$(MINBAT=80 base "$DAY")"$'\n'"plan @D@ @M@" MOWER=undock_fails RETRY_WAIT=10 "AFTER=$(state IDLE 0 0 0.5)"
 # not with the clock unconfirmed, nor out of the dock
 start clock "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" CLOCK=5
+# a clock the kernel took the sync back from: still good for 3 days since the last one, not for longer
+start clockgrace "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" CLOCK=5 CLOCK_AGO=3600
+start clockold "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" CLOCK=5 CLOCK_AGO=260000
 start undocked "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" V_CHARGE=0.4
 # without dark=1 home at sunset also without an end time (6 pm without a position)
 start sunset "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@"
@@ -221,14 +231,21 @@ HAND=$(hm "$DAY" 2)
 start hand "$(state)" "$(base "$DAY" | sed 's/^enabled 1/enabled 0/')"$'\n'"handstop $HAND"
 start handlate "$(state)" "$(base "$DAY")"$'\n'"handstop $(hm "$DAY" -10)"$'\n'"plan $((D % 7 + 1)) $M"
 start handoff "$(state)" "$(base "$DAY" | sed 's/^enabled 1/enabled 0/')"
+# the mark of a start on its way, left by a scheduler that ended while it went out
+start handleft "$(state)" "$(base "$DAY" | sed 's/^enabled 1/enabled 0/')"$'\n'"handstop $HAND" LEFT=/tmp/start.own.busy
 start handbusy "$(state MOWING)" "$(base "$DAY")"$'\n'"handstop $(hm "$DAY" 10)"
 start handafter "$(state)" "$(base "$DAY")" "RUN_STATE=$(date +%s) $(($(date +%s) + 3600)) end front" RUN_DUE=1 "ACTIONS=[$ROOT,$IDLE]"
+# a run's job is open, and while the plan waits for the answer to its direction (10 s) the mower is sent out by someone else
+OPEN="$(($(date +%s) - 600))"
+start startbusy "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/mower_logic/mow_angle_offset":5}' NOSET=1 \
+  "RUN_STATE=$OPEN - - front" MAP="$AREAS" "ACTIONS=[$ROOT,$IDLE]"
+(gets startbusy '"method":"params.set"' 60 && restate startbusy "$(state MOWING)") &
 wait
 BATCH=
 # what the app, Home Assistant or OpenMower's page send
 byhand() { docker exec mbt-mq mosquitto_pub -h localhost -t "$1/action" -m mower_logic:idle/start_mowing; }
 sleep 5
-for c in hand handlate handoff handbusy handafter; do byhand $c; done
+for c in hand handleft handlate handoff handbusy handafter; do byhand $c; done
 # OpenMower restarting during a run with an end time
 waitlog endshutdown '^started' 30 && docker exec mbt-mq mosquitto_pub -h localhost -t endshutdown/events/json -m '{"type":"SHUTDOWN"}'
 
@@ -241,6 +258,10 @@ logs "scheduler: not with the emergency stop" emergency '^skip_emergency( at=[0-
 logs "scheduler: not with the rain sensor wet" rain '^skip_rain( at=[0-9:]+)?$'
 for _ in $(seq 20); do [ -n "$(pushed emergency)" ] && break; sleep 1; done
 expect "notify: a start skipped for the emergency stop, when picked" "$(pushed emergency)" 'failed Planned start skipped'
+for _ in $(seq 20); do [ -n "$(pushed pushretry)" ] && [ -n "$(pushed pushfail)" ] && break; sleep 1; done
+expect "notify: a push that failed twice is sent at the third try" "$(pushed pushretry)" 'sent Planned start skipped'
+expect "notify: one that always fails is tried 3 times" \
+  "$(pushed pushfail) $(docker exec mbt-pushfail cat /tmp/wget.n)" 'failed Planned start skipped 3'
 expect "notify: not a start skipped for rain" "$(pushed rain)" ''
 logs "scheduler: not while the mower is busy" busy '^skip_busy MOWING( at=[0-9:]+)?$'
 logs "scheduler: not on a day paused" paused '^skip_paused( at=[0-9:]+)?$'
@@ -257,6 +278,9 @@ expect "scheduler: the usual direction kept for later" "$(docker exec mbt-angle 
 logs "scheduler: the areas the plan doesn't pick are skipped" areas '^skipped_area back$'
 gets areas '^action mower_logic:mowing/skip_area$' && ok "scheduler: the mower told to skip it" ||
   bad "scheduler: the mower told to skip it" "$(sent areas)"
+logs "scheduler: with no map the area is skipped for safety" nomap '^map_unread back$' 60
+gets nomap '^action mower_logic:mowing/skip_area$' && ok "scheduler: the mower told to skip it, no map" ||
+  bad "scheduler: the mower told to skip it, no map" "$(sent nomap)"
 logs "scheduler: an area paused today is skipped" pausedarea '^paused_area back$'
 logs "scheduler: waits for the battery" battery '^waiting_battery 50( at=[0-9:]+)?$'
 restate battery "$(state IDLE 0 0 0.95)"
@@ -306,6 +330,7 @@ logs "scheduler: a start in the hour summer time skips comes at its end" summer 
 sleep 25
 expect "scheduler: and only once" "$(slog summer | grep -c '^started')" 1
 logs "scheduler: a start by hand sent home at the time for those" hand '^stopped_hand$' 90
+logs "scheduler: a start by hand known as one after a restart that left the mark of its own" handleft '^stopped_hand$' 30
 gets hand '^action mower_logic:mowing/abort_mowing$' && ok "scheduler: the mower got sent home" ||
   bad "scheduler: the mower got sent home" "$(sent hand)"
 logs "scheduler: a stop time that passed during a restart is carried out after it" restoredlate '^stopped_end$' 30
@@ -325,11 +350,26 @@ gets restoredslow 'abort_mowing$' 30 && [ -n "$(due restoredslow)" ] &&
   bad "scheduler: a stop time still counts as to come while it's carried out" "$(sent restoredslow)"
 nodue restoredslow 20
 expect "scheduler: and no longer once the mower is sent home and paused" "$(due restoredslow) $(slog restoredslow | grep -c '^stopped_end$')" " 1"
+# an OpenMower without the pause (params.set unanswered): the watch after the stop time goes on after a restart
+soon=$(($(date +%s) + 15))
+start restorednopause "$(state MOWING)" "$(base "$DAY")" "RUN_STATE=$((soon - 600)) $soon end front" RUN_DUE=1 UNANSWERED=params.set
+gets restorednopause 'abort_mowing$' 40
+sleep 14
+expect "scheduler: without the pause its stop time stays to come while it watches" "$([ -n "$(due restorednopause)" ] && echo kept)" "kept"
+homes=$(sent restorednopause | grep -c 'abort_mowing$')
+docker restart -t 1 mbt-restorednopause > /dev/null
+for _ in $(seq 40); do [ "$(sent restorednopause | grep -c 'abort_mowing$')" -gt "$homes" ] && break; sleep 1; done
+expect "scheduler: and after a restart of the container it's sent home again while it mows" \
+  "$([ "$(sent restorednopause | grep -c 'abort_mowing$')" -gt "$homes" ] && echo again)" "again"
 logs "scheduler: a failed undocking is logged" retry '^undock_failed path_failed 1( at=[0-9:]+)?$'
 logs "scheduler: and the plan started again" retry '^start_retry 2 3( at=[0-9:]+)?$' 30
 sleep 3
 expect "scheduler: the mower got the start twice" "$(sent retry | grep -c 'start_mowing$')" 2
 [ -n "$(due retry)" ] && ok "scheduler: the run's end time still to come after that" || bad "scheduler: the run's end time still to come after that" "$(slog retry)"
+logs "scheduler: its own start that arrives late is still its own" slowpub '^started' 60
+sleep 5
+slog slowpub | grep -q '^started_by_hand' && bad "scheduler: a late start isn't taken for one by hand" "$(slog slowpub)" ||
+  ok "scheduler: a late start isn't taken for one by hand"
 { slog retry; slog start; } | grep -q '^started_by_hand\|^start_failed' && bad "scheduler: its own starts aren't taken for ones by hand" "$(slog retry; slog start)" ||
   ok "scheduler: its own starts aren't taken for ones by hand"
 logs "scheduler: a failed start after the third one" retries '^start_failed undock path_failed( at=[0-9:]+)?$' 60
@@ -345,6 +385,9 @@ logs "scheduler: not started again with the rain sensor wet" retryrain '^retry_s
 logs "scheduler: not started again with the battery low" retrybattery '^retry_skip battery 50( at=[0-9:]+)?$' 40
 expect "scheduler: one start each" "$(sent retryrain | grep -c 'start_mowing$') $(sent retrybattery | grep -c 'start_mowing$')" "1 1"
 logs "scheduler: not with the clock unconfirmed" clock '^skip_clock( at=[0-9:]+)?$'
+logs "scheduler: a clock synced an hour ago goes on" clockgrace '^started'
+slog clockgrace | grep -q '^clock_unsynced' && ok "scheduler: it says the clock isn't synced" || bad "scheduler: it says the clock isn't synced" "$(slog clockgrace)"
+logs "scheduler: not with the clock synced 3 days ago" clockold '^skip_clock( at=[0-9:]+)?$'
 logs "scheduler: not out of the dock" undocked '^skip_not_docked( at=[0-9:]+)?$'
 expect "scheduler: neither got a start" "$(sent clock | grep -c start_mowing) $(sent undocked | grep -c start_mowing)" "0 0"
 logs "scheduler: a plan without an end time" sunset '^started'
@@ -361,6 +404,8 @@ logs "scheduler: no own direction without the usual one" anglenone '^angle_faile
 sent anglenone | grep -q mow_angle_offset && bad "scheduler: and not turned" "$(sent anglenone)" || ok "scheduler: and not turned"
 logs "scheduler: the usual direction not taken back" angleback2 '^angle_failed 7( at=[0-9:]+)?$'
 expect "scheduler: and kept for the next try" "$(docker exec mbt-angleback2 cat /data/angle.normal 2> /dev/null)" 7
+logs "scheduler: a start that finds the mower busy" startbusy '^skip_busy MOWING( at=[0-9:]+)?$' 30
+expect "scheduler: leaves the line of the run that goes" "$(docker exec mbt-startbusy cut -d' ' -f1 /data/run.state 2> /dev/null)" "$OPEN"
 logs "scheduler: a run from before a restart waits for the mower's state" restoredquiet '^skipped_area back$' 90
 logs "scheduler: a run with helpers" helper '^started'
 sleep 2
@@ -464,9 +509,14 @@ gets keepplan '"params":\{"/mower_logic/mow_angle_offset":7\}' 30 && ok "params:
   bad "params: the kept direction with a plan of its own" "$(sent keepplan)"
 sent keepturned | grep -q 'mow_angle_offset' && bad "params: a direction a start turned left alone" "$(sent keepturned)" ||
   ok "params: a direction a start turned left alone"
+start keepknown "$(state)" "" RUN=/params.sh 'PARAMS={"/mower_logic/mow_angle_offset":5}' "KEEP=$KEEP" "METHODS=$OS_METHODS" \
+  UNANSWERED=system.info OS_KNOWN=params
 gets keepos '"method":"system.info"' 30 && sleep 3
 sent keepos | grep -q 'params.set' && bad "params: not on MowBite OS, it keeps them itself" "$(sent keepos)" ||
   ok "params: not on MowBite OS, it keeps them itself"
+gets keepknown '"method":"system.info"' 30 && sleep 3
+sent keepknown | grep -q 'params.set' && bad "params: MowBite OS known from before, system.info unanswered" "$(sent keepknown)" ||
+  ok "params: MowBite OS known from before, system.info unanswered"
 
 logs "scheduler: a start passed by a long wait is logged" missed "^skip_missed at=$MISSED\$" 240
 expect "scheduler: and not started" "$(sent missed | grep -c start_mowing)" 0
@@ -505,6 +555,9 @@ start leftoff "$(state IDLE 0 0 0.5)" "$(base "$noon")" "SETTINGS=$LEFT_SET" "LE
 # after a plan's run for the front: only the front again; and out of the dock
 start leftareas "$(state IDLE 0 0 0.95)" "$(base "$noon")" "SETTINGS=$LEFT_SET" "LEFTOVERS=$LEFT_ANSWER" "MAP=$AREAS" \
   "LAST_RUN=$(($(date +%s) - 3600)) - - front"
+# a plan for all areas with the back paused today: the mower is told to skip it
+start leftpaused "$(state IDLE 0 0 0.95)" "$(base "$noon")"$'\n'"pause $(day "$noon") back" "SETTINGS=$LEFT_SET" "LEFTOVERS=$LEFT_ANSWER" \
+  "MAP=$AREAS" AREA=back
 start leftaway "$(state IDLE 0 0 0.95)" "$(base "$noon")" "SETTINGS=$LEFT_SET" "LEFTOVERS=$LEFT_ANSWER" V_CHARGE=0.4
 # job_complete <case>: told again only while its scheduler doesn't listen yet (a late one would end the run it starts)
 job_complete() {
@@ -522,12 +575,14 @@ job_complete leftfull
 job_complete leftoff
 job_complete leftareas
 job_complete leftaway
+job_complete leftpaused
 logs "leftovers: started once the battery is full" leftfull '^leftovers_started 2.50$' 60
 expect "leftovers: home at sunset like a run of the schedule" \
   "$(docker exec mbt-leftfull cat /data/run.state 2> /dev/null | sed -E 's/^[0-9]+ [0-9]+ /<began> <stop> /')" '<began> <stop> dark all'
 expect "leftovers: its stop time to come" "$(due leftfull | wc -l)" 1
 logs "leftovers: after a run for some areas" leftareas '^leftovers_started 2.50$' 60
 expect "leftovers: only those again" "$(docker exec mbt-leftareas cut -d' ' -f4 /data/run.state 2> /dev/null)" front
+logs "leftovers: a paused area skipped" leftpaused '^paused_area back$' 60
 logs "leftovers: not out of the dock" leftaway '^leftovers_skip undocked$' 60
 logs "leftovers: waits for the battery" leftoff '^leftovers_waiting_battery 50$' 60
 docker exec mbt-leftoff sh -c 'printf %s "$1" > /data/settings.json' _ '{"leftovers":{"auto":false,"min":0.5}}'
@@ -667,6 +722,13 @@ expect "settings: its version readable from another origin" \
 
 kept=$'enabled 1\nhandstop 19:00\npause 2026-01-01 all\ntz <+0100>-1<+0200>-2,M3.5.0/2,M10.5.0/3\nplan 1,2 07:30 a_b-c end=09:00 dark=1 sunset=1 fresh=1\nplan 3 08:00 angle=-45\nplan 4 23:59 end=00:00'
 expect "schedule: lines it doesn't know are left out" "$(printf '%s\nfoo 1\n' "$kept" | curl -s --data-binary @- "$W/schedule")" "$kept"
+sv() { curl -s -D - -o /dev/null "$W/schedule" | tr -d '\r' | sed -n 's/^x-schedule-version: //Ip'; }
+expect "schedule: saved from an old version: 409" "$(code --data-binary "$kept" "$W/schedule?v=1-1")" 409
+expect "schedule: saved from the version read" "$(code --data-binary "$kept" "$W/schedule?v=$(sv)")" 200
+expect "schedule: saved without a version" "$(code --data-binary "$kept" "$W/schedule")" 200
+expect "schedule: its version readable from another origin" \
+  "$(curl -s -D - -o /dev/null -H 'Origin: http://192.168.178.20:8082' "$W/schedule" | tr -d '\r' | sed -n 's/^access-control-expose-headers: //Ip')" \
+  X-Schedule-Version
 # a line it knows that doesn't fit: nothing saved, the app says so
 for l in 'plan 1 10:00; rm -rf /' 'plan 8 10:00' 'plan 1 10:00 $(id)' 'plan 1 24:00' 'plan 1 10:00 end=25:00' 'handstop 9:00' \
   'handstop 24:30' 'plan 3 08:00 angle=1000' 'minbattery 1000' 'tz Europe/Berlin' 'tz <+0100>-1;id' 'pause 2026-01-01 a$b'; do
@@ -778,6 +840,14 @@ docker exec mbt-web sh -c 'echo "push https://ntfy.invalid/upA?up=1" > /data/not
 expect "notify: a phone that's the only line goes" \
   "$(curl -s --data-binary 'https://ntfy.invalid/upA?up=1' "$N?push-remove") $(docker exec mbt-web cat /data/notify.conf | wc -l)" "ok 0"
 
+# a full disk leaves the totals as they were
+got=$(docker run --rm --label "$LABEL" --tmpfs /s:size=16k --entrypoint sh "$IMAGE" -c '
+  printf "1000 50.0 10.0 5.0 3 1699995600 1.0 1.0 1.0 1\n" > /s/state
+  dd if=/dev/zero of=/s/fill bs=1k count=64 2> /dev/null
+  echo "1700000000 t/robot_state/json {}" | HOURS=/tmp/hours STATE=/s/state awk -f /stats.awk
+  cat /s/state; ls /s | tr "\n" " "')
+expect "stats: a full disk keeps the totals" "$got" "1000 50.0 10.0 5.0 3 1699995600 1.0 1.0 1.0 1
+fill state "
 docker exec mbt-web sh -c 'mkdir -p /data/stats && printf "blade 80 0 0\nclean 200 0 0\n" > /data/stats/maint &&
   printf "blade 0\nclean 0\n" > /data/stats/reminded'
 expect "stats: a part given other hours is told about again once due by them" \

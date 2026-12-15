@@ -41,7 +41,7 @@ export default function System({history}: {history: Record<string, Sample[] | un
   }, []);
   // on MowBite OS (system.stats) a call that failed is asked again, the container's sentence isn't said there
   const stats = !!useRpcMethods()?.has(RPC.systemStats);
-  if (sys === null && !stats) return <p className={styles.dim}>{tr('Only when MowBite runs as its container on the mower.')}</p>;
+  if (sys === null && !stats) return <p className={styles.dim}>{tr('Only when MowBite runs as a container on the mower.')}</p>;
   if (!sys || sys.memTotal === undefined) return <p className={styles.dim}>{tr('loading…')}</p>;
 
   const memUsed = sys.memTotal - (sys.memAvailable ?? 0);
@@ -50,7 +50,7 @@ export default function System({history}: {history: Record<string, Sample[] | un
     // (the recorder keeps a history of the first one only)
     {label: tr('Storage'), total: sys.diskTotal, free: sys.diskFree, kept: true, history: history.sys_disk_free},
     ...(sys.dataTotal !== undefined && sys.dataTotal !== sys.diskTotal
-      ? [{label: tr('Data volume'), total: sys.dataTotal, free: sys.dataFree, kept: false, history: undefined}]
+      ? [{label: tr('Data drive'), total: sys.dataTotal, free: sys.dataFree, kept: false, history: undefined}]
       : []),
   ];
 
@@ -116,7 +116,7 @@ export default function System({history}: {history: Record<string, Sample[] | un
         )}
         {sys.uptime !== undefined && (
           <div className={styles.card}>
-            <span className={styles.cardLabel}>{tr('Running for')}</span>
+            <span className={styles.cardLabel}>{tr('Uptime')}</span>
             <strong className={styles.big}>{uptime(sys.uptime)}</strong>
           </div>
         )}

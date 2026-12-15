@@ -13,11 +13,14 @@ async function ask(page: Page) {
   const cancel = page.getByRole('button', {name: 'Cancel'});
   await expect(start).toHaveValue('10:00');
   await start.fill('01:00');
+  await start.blur();
   await expect(cancel).toBeVisible();
   await plans(page).getByRole('button', {name: 'Tue'}).click();
   await expect(cancel).toBeVisible();
   await expect(start).toHaveValue('01:00');
-  await plans(page).getByLabel('until', {exact: true}).fill('05:00');
+  const until = plans(page).getByLabel('until', {exact: true});
+  await until.fill('05:00');
+  await until.blur();
   await expect(cancel).toBeVisible();
   await expect(start).toHaveValue('01:00');
   return start;
@@ -26,7 +29,7 @@ async function ask(page: Page) {
 test('the question about the dark stays through other changes, mow anyway saves both times', async ({page}) => {
   const start = await ask(page);
   await page.getByRole('button', {name: 'Mow anyway'}).click();
-  await expect(page.getByText('Also mows in the dusk and dark.')).toBeVisible();
+  await expect(page.getByText('Also mows at dusk and in the dark.')).toBeVisible();
   await expect(start).toHaveValue('01:00');
   await expect(plans(page).getByLabel('until', {exact: true})).toHaveValue('05:00');
 });
@@ -45,7 +48,7 @@ test('without mowing in the dark home at sunset stays on, with it the plan choos
   const sunset = plans(page).getByRole('checkbox', {name: /Home at sunset/});
   await expect(sunset).toBeChecked();
   await expect(sunset).toBeDisabled();
-  await expect(plans(page).getByText('Always, unless it may mow in the dark.')).toBeVisible();
+  await expect(plans(page).getByText(/\. Always, unless it may mow in the dark\.$/)).toBeVisible();
   await page.getByRole('button', {name: 'Mow anyway'}).click();
   await expect(start).toHaveValue('01:00');
   await expect(sunset).toBeEnabled();
@@ -67,6 +70,7 @@ test('a time for starts by hand: off at first, switched on with 19:00 and change
   await expect(time).toBeEnabled();
   await expect(time).toHaveValue('19:00');
   await time.fill('18:30');
+  await time.blur();
   await expect(time).toHaveValue('18:30');
   await expect(card.getByText(/it goes home at that time/)).toBeVisible();
   // switched off, the schedule leaves it in place
@@ -76,6 +80,8 @@ test('a time for starts by hand: off at first, switched on with 19:00 and change
 
 test('a run says who started it, as far as the log knows', async ({page}) => {
   test.skip(SIM, 'the demo mower only');
+  // the demo's run going on began 9 minutes ago, just after midnight that's yesterday
+  await page.clock.install({time: new Date().setHours(12, 0, 0, 0)});
   await page.goto('/activity/');
   await expect(page.getByText('Started by hand')).toBeVisible();
 });

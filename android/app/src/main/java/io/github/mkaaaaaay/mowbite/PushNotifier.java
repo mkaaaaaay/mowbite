@@ -11,7 +11,9 @@ import android.os.Build;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+import java.net.URI;
 import java.util.Arrays;
+import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 // What the mower's container pushes (docker/notify.sh) as MowBite's own notifications, with its icon. Problems,
@@ -29,7 +31,28 @@ final class PushNotifier {
     static final String EXTRA_ID = "mowbite_id";
     private static final String GROUP = "mowbite";
 
+    // an address in the home network: private ranges (tailscale's too), localhost, names without a dot or with a home ending
+    // (docker/origin.sh home_host)
+    private static final Pattern HOME_HOST = Pattern.compile(
+        "localhost|[^.:]+|.+\\.(local|lan|home|home\\.arpa|internal|localdomain|fritz\\.box|speedport\\.ip)|" +
+        "(127|10|192\\.168|169\\.254|172\\.(1[6-9]|2[0-9]|3[01])|100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))(\\.[0-9]+)+"
+    );
+
     private PushNotifier() {}
+
+    // where a message says its mower is: http(s) at a home network host, no login, query or fragment. anything else is
+    // taken for no address, as the message can come from anyone who knows the push address
+    static boolean trustedApi(String api) {
+        try {
+            URI u = new URI(api);
+            String path = u.getRawPath();
+            return ("http".equals(u.getScheme()) || "https".equals(u.getScheme())) && u.getRawUserInfo() == null &&
+                u.getRawQuery() == null && u.getRawFragment() == null && (path == null || path.isEmpty() || "/".equals(path)) &&
+                u.getHost() != null && HOME_HOST.matcher(u.getHost()).matches();
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     // the page's names for them (src/lib/push.ts PushChannel)
     static String channel(String key) {
@@ -84,6 +107,7 @@ final class PushNotifier {
         boolean maintenance = m.optString("kind").startsWith("maintenance");
         String channel = maintenance || (problem && "again".equals(phase)) ? REMINDERS : !problem ? INFO : PROBLEMS;
         String api = m.optString("api", "");
+        if (!trustedApi(api)) api = "";
         // one message per mower and kind of problem or news, a newer one takes its place
         int id = (api + " " + m.optString("kind", "info")).hashCode();
         String text = m.optString("message", "");

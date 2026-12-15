@@ -7,17 +7,186 @@ import {fmt, tr, useLang} from '@/lib/i18n';
 import {RPC} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {answerError} from '@/lib/rpcText';
-import {deleteSound, HELD_MS, leftHeld, loadSounds, playSound, setVolume, SITUATION_NAMES, stopSound, uploadSound, type Sounds} from '@/lib/sound';
-import {useEffect, useRef, useState} from 'react';
+import {
+  deleteSound,
+  HELD_MS,
+  lastSpeaker,
+  leftHeld,
+  listenSpeaker,
+  loadSounds,
+  noSpeaker,
+  playSound,
+  saveSoundQuiet,
+  saveSpeaker,
+  setVolume,
+  SITUATION_NAMES,
+  stopSound,
+  testSound,
+  uploadSound,
+  type BoardSounds,
+  type SoundQuiet,
+  type Sounds,
+  type Speaker,
+} from '@/lib/sound';
+import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {heardQuiet, QuietChoice, QuietFields, QuietHint, QuietRow, useQuiet, Warn} from './QuietTime';
 import local from './LightSettings.module.css';
 
 // one the app doesn't know readable
 const named = (key: string) => (SITUATION_NAMES[key] ? tr(SITUATION_NAMES[key]) : key.replace(/_/g, ' ').toLowerCase());
 
+// the hint of the group: a speaker not answered or none fitted, else the quiet time
+export function SoundHint() {
+  const speaker = useSyncExternalStore(listenSpeaker, lastSpeaker, () => undefined);
+  if (speaker === 'unset') return tr('Speaker: not answered yet');
+  if (speaker === 'absent') return tr('No speaker fitted');
+  return <QuietHint kind="sound" plain={tr('Volume, listen to each sound')} />;
+}
+
+// whether the owner fitted a speaker: asked first, a yes goes through one step with the warning and the test tone. Before
+// api 92 (no board) the answer can't be taken back, a yes turns the board's own sounds off for good there
+function SpeakerCard({
+  speaker,
+  board,
+  quietNow,
+  styles,
+  onSaved,
+}: {
+  speaker: Speaker;
+  board: BoardSounds | null | undefined;
+  quietNow: boolean;
+  styles: Record<string, string>;
+  onSaved: (r: Pick<Sounds, 'speaker' | 'board_sounds'>) => void;
+}) {
+  const [step, setStep] = useState<'ask' | 'yes'>('ask');
+  const {sure, confirm} = useSure();
+  // an OS from api 92 gives the board's sounds back on a no (board null: nothing of the board to say)
+  const giveBack = board !== undefined;
+  // a card that opened as present wasn't just saved
+  const [opened] = useState(speaker);
+  const justSaved = opened !== 'present';
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{text: string; error?: boolean} | null>(null);
+  const test = () =>
+    void testSound().then(
+      (r) => setNote({text: tr('The test tone played at {n} % volume. If you heard nothing, check that the speaker is plugged into the board.', {n: r.volume})}),
+      (e) => setNote({text: answerError(e), error: true}),
+    );
+  const save = (present: boolean) => {
+    setBusy(true);
+    setNote(null);
+    saveSpeaker(present)
+      .then(
+        (r) => {
+          setStep('ask');
+          onSaved(r);
+        },
+        (e) => setNote({text: answerError(e), error: true}),
+      )
+      .finally(() => setBusy(false));
+  };
+  const quietLine = quietNow && <p className={local.small}>{tr("It's quiet time. The test tone plays anyway, as loud as usual.")}</p>;
+  const shown = note && <p className={note.error ? styles.error : styles.dim}>{note.text}</p>;
+
+  if (speaker === 'present')
+    return (
+      <section className={styles.card} data-speaker="present">
+        <h2>{tr('Speaker')}</h2>
+        <p className={styles.dim}>
+          {justSaved
+            ? tr("Saved. The mower now copies the sounds to the speaker, only while it stands still with the blade off. Until then Listen says that a sound isn't ready.")
+            : tr('Speaker fitted. MowBite OS plays the sounds through it.')}
+        </p>
+        <div className={local.soundButtons}>
+          <button type="button" className={styles.pillButton} onClick={test}>
+            {tr('Play the test tone')}
+          </button>
+        </div>
+        {quietLine}
+        {shown}
+        {giveBack && (
+          <button type="button" className={styles.linkButton} disabled={busy} onClick={() => confirm('off', () => save(false))} data-speaker-off>
+            {sure === 'off' ? tr('Really save: no speaker?') : tr('The mower no longer has a speaker')}
+          </button>
+        )}
+      </section>
+    );
+  if (step === 'yes')
+    return (
+      <section className={styles.card} data-speaker="yes">
+        <h2>{tr('Speaker fitted')}</h2>
+        {board !== null && (
+          <Warn>
+            {tr("With a speaker, MowBite OS plays all sounds and turns off the board's own sounds.")}{' '}
+            {giveBack
+              ? tr('They come back if you say later that there is no speaker.')
+              : tr('They stay off, and you can only change this answer after a later update of MowBite OS.')}
+          </Warn>
+        )}
+        <p className={local.small}>
+          {tr('Not sure it works? Play the test tone first.')}{' '}
+          <button type="button" className={styles.linkButton} onClick={test}>
+            {tr('Play the test tone')}
+          </button>
+        </p>
+        {quietLine}
+        {shown}
+        <div className={local.soundButtons}>
+          <button type="button" className={styles.pillButton} data-primary disabled={busy} onClick={() => save(true)}>
+            {tr('Save: speaker fitted')}
+          </button>
+          <button
+            type="button"
+            className={styles.linkButton}
+            disabled={busy}
+            onClick={() => {
+              setStep('ask');
+              setNote(null);
+            }}
+          >
+            {tr('Cancel')}
+          </button>
+        </div>
+      </section>
+    );
+  return (
+    <section className={styles.card} data-speaker={speaker}>
+      {speaker === 'unset' ? (
+        <>
+          <h2>{tr('Have you fitted a speaker?')}</h2>
+          <p className={styles.dim}>{tr('Until you answer, MowBite OS plays no sounds.')}</p>
+          <div className={local.soundButtons}>
+            <button type="button" className={styles.pillButton} disabled={busy} onClick={() => setStep('yes')}>
+              {tr('Yes')}
+            </button>
+            <button type="button" className={styles.pillButton} disabled={busy} onClick={() => save(false)}>
+              {tr('No')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <h2>{tr('Speaker')}</h2>
+          <p className={styles.dim}>{tr('No speaker fitted, so MowBite OS plays no sounds.')}</p>
+          {board === 'pending' && <p className={styles.dim}>{tr("The board's own sounds come back as soon as the mower stands still with the blade off.")}</p>}
+          <div className={local.soundButtons}>
+            <button type="button" className={styles.pillButton} onClick={() => setStep('yes')}>
+              {tr('I fitted a speaker')}
+            </button>
+          </div>
+        </>
+      )}
+      {shown}
+    </section>
+  );
+}
+
 // the sounds of a mower with MowBite OS: each situation to listen to and to give an own sound, one volume for all
 export function SoundSettings({styles}: {styles: Record<string, string>}) {
   useLang();
   const methods = useRpcMethods();
+  // the lights' quiet time, its hours to take over
+  const lightQuiet = useQuiet('light')?.quiet;
   const {sure, confirm} = useSure();
   // undefined: loading, null: it didn't answer
   const [sounds, setSounds] = useState<Sounds | null>();
@@ -35,6 +204,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
     let stop = false;
     loadSounds().then(
       (s) => {
+        heardQuiet('sound', s);
         if (stop) return;
         setSounds(s);
         setVol(s.volume);
@@ -80,7 +250,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
     } catch (e) {
       if (partsOut && leftHeld(e)) held.current = Date.now() + HELD_MS;
       const wait = e instanceof RpcError && e.data?.reason === 'BUSY' && held.current > Date.now();
-      const until = tr('The upload that broke off keeps the mower busy until {time} at the latest, the same file for the same situation goes right away.', {
+      const until = tr('The interrupted upload keeps the mower busy until {time} at the latest. You can upload the same file for the same situation right away.', {
         time: clock(held.current / 1000),
       });
       setNote({situation, text: wait ? `${answerError(e)} ${until}` : answerError(e), error: true});
@@ -104,8 +274,21 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
       (e) => setNote({situation, text: answerError(e), error: true}),
     );
 
+  // without a confirmed speaker MowBite OS plays nothing: no situations, and from api 92 no quiet time (before, the login
+  // is refused in it)
+  const silent = noSpeaker(sounds.speaker);
+
   return (
     <>
+      {sounds.speaker && (
+        <SpeakerCard
+          speaker={sounds.speaker}
+          board={sounds.board_sounds}
+          quietNow={!!sounds.quiet_now}
+          styles={styles}
+          onSaved={(r) => setSounds((s) => (s ? {...s, ...r} : s))}
+        />
+      )}
       <section className={styles.card}>
         <label className={styles.field}>
           {tr('Volume {n} %', {n: volume})}
@@ -127,6 +310,64 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
         </button>
         {note && !note.situation && <p className={note.error ? styles.error : styles.dim}>{note.text}</p>}
       </section>
+      {sounds.quiet && !(silent && sounds.board_sounds !== undefined) && (
+        <QuietFields
+          id="sounds-quiet"
+          kind="sound"
+          status={sounds}
+          styles={styles}
+          save={saveSoundQuiet}
+          reload={loadSounds}
+          onSaved={(q) => setSounds((s) => (s ? {...s, ...q} : s))}
+          sameAs={lightQuiet}
+          after={(q, set) => (
+            <>
+              <QuietChoice
+                label={tr('Warnings')}
+                value={q.warnings}
+                choices={[
+                  ['keep', tr('As loud as usual')],
+                  ['quiet', tr('Like the other sounds')],
+                ]}
+                onChange={(warnings: SoundQuiet['warnings']) => set({warnings})}
+              />
+              {q.warnings === 'keep' ? (
+                <p className={local.small}>{tr('The emergency stop sound and the announcement before a scheduled start stay as loud as usual.')}</p>
+              ) : (
+                <Warn>
+                  {tr(
+                    q.effect === 'mute'
+                      ? "Then you won't hear the emergency stop sound and the start announcement either. As loud as usual is safer."
+                      : 'Then the emergency stop sound and the start announcement are quieter too. As loud as usual is safer.',
+                  )}
+                </Warn>
+              )}
+            </>
+          )}
+        >
+          {(q, set) => (
+            <>
+              <QuietChoice
+                label={tr('Sound then')}
+                value={q.effect}
+                choices={[
+                  ['quieter', tr('Quieter')],
+                  ['mute', tr('Silent')],
+                ]}
+                onChange={(effect: SoundQuiet['effect']) => set({effect})}
+              />
+              {q.effect === 'quieter' && (
+                <QuietRow label={tr('Volume')}>
+                  <label className={styles.field}>
+                    {tr('{n} % of the usual volume', {n: q.volume})}
+                    <input className={local.range} type="range" min={1} max={100} value={q.volume} onChange={(e) => set({volume: Number(e.target.value)})} />
+                  </label>
+                </QuietRow>
+              )}
+            </>
+          )}
+        </QuietFields>
+      )}
       <input
         ref={picker}
         type="file"
@@ -138,7 +379,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
           if (file) void upload(target.current, file);
         }}
       />
-      {sounds.situations.map((s) => (
+      {!silent && sounds.situations.map((s) => (
         <section key={s.name} className={styles.card} data-sound={s.name}>
           <h2>{named(s.name)}</h2>
           <p className={styles.dim}>
@@ -167,7 +408,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
             )}
             {s.file?.source === 'upload' && methods?.has(RPC.soundDelete) && (
               <button type="button" className={styles.linkButton} disabled={!!busy} onClick={() => confirm(s.name, () => void remove(s.name))}>
-                {sure === s.name ? tr('Really delete your own sound?') : tr('Sound of the manufacturer')}
+                {sure === s.name ? tr('Really delete your own sound?') : tr("Manufacturer's sound")}
               </button>
             )}
           </div>

@@ -70,7 +70,8 @@
 }
 
 @media (max-width: 899px) {
-  .hideOnPhone {
+  /* stronger than the title row's own display, whichever of the two sheets loads first */
+  .main > .hideOnPhone {
     display: none;
   }
 
@@ -118,7 +119,11 @@
 }
 
 .card button:disabled {
-  opacity: 0.4;
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
   cursor: default;
 }
 

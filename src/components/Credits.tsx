@@ -6,6 +6,7 @@ import {usePlatform} from '@/lib/mowerOs';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import LogoMark from './Logo';
+import RemoteStop from './RemoteStop';
 import styles from './Credits.module.css';
 
 // seven taps on the version in the settings and the credits roll, like at the end of a film: over a strip of lawn the
@@ -28,7 +29,7 @@ const ROWS: Row[] = [
   {head: 'Starring'},
   {role: 'The lawn eater', name: 'as itself'},
   {role: 'The hedgehog', name: 'as the hedgehog'},
-  {role: 'Father Christmas', name: 'seasonal'},
+  {role: 'Santa Claus', name: 'seasonal'},
   {role: 'The snowman', name: 'also seasonal'},
   {role: 'Shrek', name: 'as a John Deere Tango'},
   {role: 'The Punisher', name: 'as an NX60'},
@@ -186,6 +187,7 @@ function Credits({onClose}: {onClose: () => void}) {
       >
         ×
       </button>
+      <RemoteStop />
     </div>,
     document.body,
   );

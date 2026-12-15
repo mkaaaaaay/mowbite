@@ -55,13 +55,30 @@ battery() {
   field "$1" battery_percentage | awk '{printf "%d", $1 * 100}'
 }
 # the clock set by time sync: the kernel says so once timesyncd or chrony set it (without a clock of its own the mower
-# boots with the time it was switched off at)
-clock_ok() { adjtimex 2>/dev/null | grep -q 'return value: [0-4] '; }
+# boots with the time it was switched off at). the kernel takes it back after about 9 hours without a sync, so a clock
+# that was synced since the boot, at most 3 days ago, still counts (/tmp/clock.synced: boot id and time of the last
+# good look), and a line in the log says once that it isn't synced
+CLOCK_SYNCED=/tmp/clock.synced
+clock_ok() {
+  _boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+  if adjtimex 2>/dev/null | grep -q 'return value: [0-4] '; then
+    echo "$_boot $(date +%s)" > "$CLOCK_SYNCED" 2>/dev/null
+    rm -f /tmp/clock.warned
+    return 0
+  fi
+  _b="" _t=""
+  [ -r "$CLOCK_SYNCED" ] && read -r _b _t < "$CLOCK_SYNCED"
+  [ -n "$_t" ] && [ "$_b" = "$_boot" ] && [ $(($(date +%s) - _t)) -le 259200 ] || return 1
+  [ -f /tmp/clock.warned ] || { : > /tmp/clock.warned; log clock_unsynced; }
+  return 0
+}
 # on the charge contacts: their voltage like OpenMower's idle takes for docked
 docked() {
   v=$(mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_CHARGE_VOLTAGE" -C 1 -W 10 2>/dev/null)
   awk -v v="$v" -v min="$DOCKED_VOLTAGE" 'BEGIN { exit !(v != "" && v + 0 > min) }'
 }
+# the areas of the map the mower has now (retained), nothing when it didn't come
+map_now() { mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_MAP" -C 1 -W 5 2>/dev/null | map_areas; }
 # the areas of a map/json, one "id":"...","properties":{...} a line. objects in the properties (an area's planner
 # settings) become null, so the properties end at their own brace. braces in strings (a name) are put aside meanwhile
 map_areas() {
@@ -106,13 +123,20 @@ skip_others() {
         # before a map change can name an area that isn't in it any more, that one is left alone.
         # inactive ones too (and ones it doesn't mow), the mower passes them by itself, and a skip
         # sent while it does would hit the next area instead
-        props=$(mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_MAP" -C 1 -W 5 2>/dev/null |
-          map_areas | grep "^\"id\":\"$a\"," | head -n1)
+        areas=$(map_now)
+        [ -n "$areas" ] || areas=$(map_now)
+        props=$(printf '%s\n' "$areas" | grep "^\"id\":\"$a\"," | head -n1)
         # skipped when the plan doesn't pick it (all or a list) or it's paused for today
         keep=1
         case ",$1," in ,all, | *",$a,"*) ;; *) keep=0 ;; esac
         case ",$p," in ,all, | *",$a,"*) keep=0 ;; esac
         [ "$keep" = 1 ] && continue
+        if [ -z "$areas" ]; then
+          # (no map to tell by: skipping is the safe side, the area was to be left out)
+          mosquitto_pub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_ACTION" -m "$ACTION_SKIP_AREA"
+          log map_unread "$a"
+          continue
+        fi
         if [ -z "$props" ]; then
           log unknown_area "$a"
           continue
@@ -219,7 +243,7 @@ run_done() {
 # semi-automatic mode (manual_pause_mowing, params.set): a job still open (charging at the stop time, or in automatic
 # mode) doesn't carry on by itself once the battery is full. the next start, by hand or by schedule, takes the pause
 # off again. an OpenMower without params.set: for 12 hours it's sent home again whenever it starts mowing, until
-# someone starts it by hand or the job is done. another run begun before the stop time ends it too (the next plan, or by
+# someone starts it by hand or the job is done, also after a restart of the container. another run begun before the stop time ends it too (the next plan, or by
 # hand after this one was sent home), with its own end, but not the plan's start again after a failed undocking. a
 # restart of OpenMower in between doesn't
 send_home_at() {
@@ -242,9 +266,10 @@ send_home_at() {
   fi
   pause_set=""
   rpc_call "$RPC_SET_PARAMS" "{\"params\":{\"$PARAM_MANUAL_PAUSE\":true}}" 10 | grep -q '"result"' && pause_set=1
-  # carried out only now: a container that ends before this does it after its restart
-  stop_done "$3"
+  # carried out only with the pause set: a container that ends before this does it after its restart, and without the
+  # pause the watch below goes on after one
   if [ -n "$pause_set" ]; then
+    stop_done "$3"
     [ -n "$logged" ] || log "stopped_$2"
     return
   fi
@@ -258,6 +283,7 @@ send_home_at() {
     m=$(next_event 30) || sleep 5
     case "$(field "$m" type)" in JOB_COMPLETE | JOB_RESET) run_done "$3"; return ;; esac
   done
+  stop_done "$3"
 }
 
 # what happened to the start that's due, with its time from the plan (at=HH:MM): logged later than that, after the
@@ -287,9 +313,10 @@ log_refused() {
 }
 
 # the starts this script sends are marked right before they go out (the time), so the one listening on the actions
-# tells them from a start by hand. fresh for 10 s
+# tells them from a start by hand. fresh for 10 s, and as long as the start is on its way ($OWN.busy)
 OWN=/tmp/start.own
 own_start() {
+  [ -f "$OWN.busy" ] && return 0
   t=$(cat "$OWN" 2>/dev/null)
   [ -n "$t" ] && [ $(($(date +%s) - t)) -le 10 ]
 }
@@ -310,14 +337,28 @@ send_start() {
   NOT_READY=$(not_ready)
   [ -z "$NOT_READY" ] || return 3
   date +%s > "$OWN" 2>/dev/null && [ -s "$OWN" ] || return 2
+  : > "$OWN.busy" 2>/dev/null
   rm -f "$ANSWER" "$ANSWER.fifo"
   mkfifo "$ANSWER.fifo"
   timeout 600 mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_EVENTS" > "$ANSWER.fifo" 2>/dev/null &
   listener=$!
   { grep -m1 -e MOWING_REFUSED -e '"UNDOCKING_FAILED"' -e '"UNDOCKED"' < "$ANSWER.fifo" > "$ANSWER"; kill "$listener" 2>/dev/null; } &
   sleep 1
-  date +%s > "$OWN" 2>/dev/null && [ -s "$OWN" ] || return 2
+  date +%s > "$OWN" 2>/dev/null && [ -s "$OWN" ] || { rm -f "$OWN.busy"; return 2; }
   mosquitto_pub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_ACTION" -m "$ACTION_START_MOWING"
+  r=$?
+  date +%s > "$OWN" 2>/dev/null
+  rm -f "$OWN.busy"
+  return $r
+}
+
+# why a start didn't go out ($1: what send_start returned), in the log
+start_skipped() {
+  case $1 in
+  2) slog start_failed storage ;;
+  3) case $NOT_READY in undocked) slog skip_not_docked ;; busy*) slog skip_busy "${NOT_READY#busy }" ;; *) slog "skip_$NOT_READY" ;; esac ;;
+  *) slog skip_offline ;;
+  esac
 }
 
 # why a plan's start isn't tried again after a failed undocking ($1: when its run began, $2: 1 when it may start in the
@@ -665,6 +706,9 @@ leftovers_after() {
   if [ "$(echo "$(field "$r" armed)" | awk '{ print ($1 > 0) ? 1 : 0 }')" != 1 ]; then log leftovers_failed; return; fi
   # (the updater's hold once more after the planner's answer, which may take minutes. what's armed runs out by itself)
   if held; then log leftovers_skip hold; return; fi
+  # (the mower may have been sent out meanwhile: the line of that run isn't touched then)
+  NOT_READY=$(not_ready)
+  if [ -n "$NOT_READY" ]; then log leftovers_skip "${NOT_READY#busy }"; return; fi
   # home at the run's end time or at sunset, like a run of the schedule. kept before the start goes out
   began=$(date +%s)
   end=$(stop_time - 1 - "$stop")
@@ -676,7 +720,9 @@ leftovers_after() {
   if send_start; then
     log leftovers_started "$left"
     check_started &
-    [ "$areas" = all ] || { skip_others "$areas" "$began" & worker $! "$began" skip; }
+    # always: a pause set while it runs counts too
+    skip_others "$areas" "$began" &
+    worker $! "$began" skip
     # shellcheck disable=SC2086
     [ -n "$end" ] && { send_home_at $end "$began" & worker $! "$began" home; }
   else
@@ -809,7 +855,7 @@ hand_watch() {
     [ $(($(date +%s) - since)) -ge 5 ] || sleep 60
   done
 }
-rm -f "$WORKERS"
+rm -f "$WORKERS" "$OWN.busy"
 hand_watch &
 watchers=$!
 # after run_begin: a shell in the background only has the functions defined before it
@@ -1084,6 +1130,9 @@ while :; do
       # shellcheck disable=SC2086
       if held; then
         [ -n "$hwaited" ] || { slog waiting_hold; hwaited=1; }
+      # (the mower may have been sent out meanwhile: the line of that run isn't touched then)
+      elif NOT_READY=$(not_ready); [ -n "$NOT_READY" ]; then
+        start_skipped 3
       else
         began=$(date +%s)
         # the end time of the start, not the next one from now (it may have waited for the battery). kept before the
@@ -1102,11 +1151,7 @@ while :; do
         else
           r=$?
           rm -f "$RUN" "$DUE.$began"
-          case $r in
-          2) slog start_failed storage ;;
-          3) case $NOT_READY in undocked) slog skip_not_docked ;; busy*) slog skip_busy "${NOT_READY#busy }" ;; *) slog "skip_$NOT_READY" ;; esac ;;
-          *) slog skip_offline ;;
-          esac
+          start_skipped $r
         fi
         until=0
       fi

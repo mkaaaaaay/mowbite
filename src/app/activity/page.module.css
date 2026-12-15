@@ -415,8 +415,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* messages between runs (started, shut down, a problem outside a run), a quieter card of their own */
-.looseGroup {
+/* messages between runs (started, shut down, a problem outside a run), a quieter card of their own; the camera's
+sightings of the day */
+.looseGroup,
+.obstacles {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -449,4 +451,95 @@
 .loose {
   user-select: text;
   -webkit-user-select: text;
+}
+
+/* the sightings of the camera, a filter of their own */
+.filter .count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--c-seen);
+  color: #1a1000;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.obstacles {
+  padding: 14px;
+  font-size: 13px;
+}
+
+.obstacles > strong {
+  font-size: 16px;
+}
+
+.obstacleList {
+  margin: 8px 0 6px;
+  padding: 0;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--well);
+  overflow: hidden;
+}
+
+.obstacleRow + .obstacleRow {
+  border-top: 1px solid var(--card-border);
+}
+
+.obstacleSum {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  height: 48px;
+  border-radius: var(--radius-s);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-secondary) 18%, transparent);
+}
+
+.thumb img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+
+.obstacleWhat {
+  composes: what from '../../components/ObstacleCard.module.css';
+  gap: 2px;
+}
+
+.obstacleWhat strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.obstacleSum .obstacleWhat span {
+  font-size: 12px;
+}
+
+@media (min-width: 900px) {
+  .thumb {
+    width: 96px;
+    height: 72px;
+  }
 }

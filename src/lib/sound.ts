@@ -1,5 +1,6 @@
 import {toBase64} from './base64';
 import {RPC} from './openmower';
+import {percent, type QuietStatus, type QuietTime} from './quiet';
 import {callRpc, RpcError} from './rpc';
 import {sha256Hex} from './sha256';
 import {MAX_SOUND_BYTES, MAX_SOUND_SECONDS, MIN_SOUND_SECONDS, PART_BYTES} from './soundLimits';
@@ -22,6 +23,7 @@ export const SITUATION_NAMES: Record<string, string> = {
   EMERGENCY: 'Emergency stop',
   LIFT_TRIGGERED: 'Lifted',
   SCHEDULE_START: 'Scheduled start',
+  MANUAL_MOWING_START: 'Hand mowing',
 };
 
 export interface SoundFile {
@@ -36,12 +38,45 @@ export interface Situation {
   event: string;
   file: SoundFile | null;
 }
-export interface Sounds {
+export interface Sounds extends QuietStatus<SoundQuiet> {
   situations: Situation[];
   volume: number; // 0..100, 0 is silent for everything
+  // whether the owner fitted a speaker; null on a mower that has one built in (no question)
+  speaker?: Speaker | null;
+  // the board's own sounds (api 92): own, quiet while MowBite OS plays its sounds, pending until the board takes the
+  // last answer; null where nothing is asked, undefined from an older OS
+  board_sounds?: BoardSounds | null;
 }
+export type Speaker = 'unset' | 'present' | 'absent';
+export type BoardSounds = 'own' | 'quiet' | 'pending';
+// the owner said no speaker is fitted, or hasn't answered: MowBite OS plays nothing
+export const noSpeaker = (s: Speaker | null | undefined) => s === 'unset' || s === 'absent';
 
-export const loadSounds = () => callRpc<Sounds>(RPC.soundList);
+// the sounds muted or quieter in the quiet time; the warnings (an emergency stop, a scheduled start) at full volume or
+// like the rest
+export interface SoundQuiet extends QuietTime {
+  effect: 'mute' | 'quieter';
+  volume: number; // 1..100 % of the volume
+  warnings: 'keep' | 'quiet';
+}
+export const saveSoundQuiet = (q: SoundQuiet) => callRpc<{quiet: SoundQuiet}>(RPC.soundQuiet, {quiet: {...q, volume: percent(q.volume)}});
+
+export const testSound = () => callRpc<{seconds: number; volume: number}>(RPC.soundTest, {});
+// the speaker answer as last heard from the mower, for the hint of the group
+let heardSpeaker: Speaker | null | undefined;
+const speakerListeners = new Set<() => void>();
+function hear<T extends {speaker?: Speaker | null}>(r: T) {
+  heardSpeaker = r.speaker;
+  speakerListeners.forEach((l) => l());
+  return r;
+}
+export const listenSpeaker = (l: () => void) => {
+  speakerListeners.add(l);
+  return () => void speakerListeners.delete(l);
+};
+export const lastSpeaker = () => heardSpeaker;
+export const saveSpeaker = (present: boolean) => callRpc<Pick<Sounds, 'speaker' | 'board_sounds'>>(RPC.soundSpeaker, {present}).then(hear);
+export const loadSounds = () => callRpc<Sounds>(RPC.soundList).then(hear);
 export const playSound = (situation: string) => callRpc<{situation: string; seconds: number}>(RPC.soundPlay, {situation});
 export const stopSound = () => callRpc(RPC.soundStop);
 export const setVolume = (volume: number) => callRpc<{volume: number}>(RPC.soundVolume, {volume});

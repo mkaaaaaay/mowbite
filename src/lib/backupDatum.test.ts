@@ -57,18 +57,22 @@ describe('the datum with a backup or a file', () => {
 });
 
 describe('datumWarning', () => {
-  it('says nothing for the same datum or one not known', () => {
+  it('says nothing for the same datum', () => {
     expect(datumWarning(here, here)).toBeNull();
     expect(datumWarning(here, {lat: here.lat + 1e-8, lon: here.lon})).toBeNull();
-    expect(datumWarning(undefined, undefined)).toBeNull();
+  });
+
+  it('warns that it could not compare when the mower datum is not known', () => {
+    expect(datumWarning(here, undefined)).toMatch(/isn't known yet/);
+    expect(datumWarning(undefined, undefined)).toMatch(/isn't known yet/);
   });
 
   it('warns of another datum with how far off it is', () => {
     // about 11 m north
-    expect(datumWarning({lat: here.lat + 0.0001, lon: here.lon}, here)).toMatch(/another reference point.* 11 m away/);
+    expect(datumWarning({lat: here.lat + 0.0001, lon: here.lon}, here)).toMatch(/a different reference point.* 11 m from/);
   });
 
   it('warns of a map without one', () => {
-    expect(datumWarning(undefined, here)).toMatch(/no reference point/);
+    expect(datumWarning(undefined, here)).toMatch(/without a reference point/);
   });
 });
