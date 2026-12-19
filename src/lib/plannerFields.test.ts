@@ -67,6 +67,7 @@ describe('help per platform', () => {
 describe('settings left out', () => {
   it('leaves out the drive and what the planner says it goes without', () => {
     expect(hidden('drive', {})).toBe(true);
+    expect(hidden('blade_over_navigation', {})).toBe(true);
     expect(hidden('bend_max_gap', {ignored: 'rows split by an obstacle are cells of their own'})).toBe(true);
     expect(hidden('bend_max_gap', {})).toBe(false);
     expect(hidden('overlap', undefined)).toBe(false);

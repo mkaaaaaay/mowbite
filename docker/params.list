@@ -28,3 +28,4 @@ obstacle_mode int 0 3
 obstacle_sensitivity int 0 2
 obstacle_photos bool
 obstacle_photos_people bool
+emergency_photos bool

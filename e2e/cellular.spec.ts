@@ -95,6 +95,9 @@ test.describe('mobile data', () => {
     await expect(card.locator('[data-cell-switch="roaming"]')).not.toBeChecked();
     // 4.5 MB used
     const limit = card.getByLabel('Data limit per month (MB)');
+    // more than the host takes
+    await limit.fill('10000001');
+    await expect(card.locator('[data-cell-limit]')).toBeDisabled();
     await limit.fill('5');
     await card.locator('[data-cell-limit]').click();
     await expect(card).toContainText('4.5 MB of 5.0 MB used in');
@@ -133,6 +136,11 @@ test.describe('mobile data', () => {
     await expect(sheet.getByRole('alert')).toHaveText('No eSIM code found in this picture.');
     await sheet.locator('[data-esim-picture]').setInputFiles(path.join(__dirname, 'fixtures', 'esim-qr.png'));
     await expect(sheet.locator('[data-esim-server]')).toHaveText('Code from smdp.example.com');
+    // a confirmation code the host wouldn't take isn't sent
+    const confirmation = sheet.getByLabel('Confirmation code');
+    await confirmation.fill('ab cd');
+    await expect(sheet.locator('[data-esim-download]')).toBeDisabled();
+    await confirmation.fill('');
     // the code itself never shows
     await expect(sheet).not.toContainText('DEMO-MATCHING-ID');
     await sheet.locator('[data-esim-download]').click();
@@ -179,6 +187,6 @@ test.describe('mobile data', () => {
     await expect(code).toHaveAttribute('type', 'text');
     await sheet.locator('[data-esim-download]').click();
     await expect(page.locator('[data-esims] [data-cell-job="failed"]')).toContainText("The download didn't work.");
-    await expect(page.locator('[data-esims] [data-cell-job="failed"]')).toContainText('the server turned the code down');
+    await expect(page.locator('[data-esims] [data-cell-job="failed"]')).toContainText('The eSIM refused the step, or it failed. Try again');
   });
 });

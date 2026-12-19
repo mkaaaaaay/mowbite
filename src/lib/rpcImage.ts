@@ -8,25 +8,30 @@ export interface ImageRef {
   bytes: number;
 }
 
-// an image MowBite OS gives in pieces (setup.image, vision.obstacles.image) as a data url, kept in memory only by its
-// checksum, the last ones looked at, refused when the checksum, the type or the size doesn't fit
+// an image MowBite OS gives in pieces (setup.image, vision.obstacles.image, emergency.image) as a data url, kept in
+// memory only by its method and checksum, the last ones looked at, refused when the checksum, the type or the size
+// doesn't fit
 const images = new Map<string, Promise<string>>();
 export const KEPT_IMAGES = 20;
+const keyOf = (method: string, sha256: string) => `${method} ${sha256}`;
 export function rpcImage(method: string, ref: ImageRef, type: string, piece: number, max: number): Promise<string> {
-  let p = images.get(ref.sha256);
-  if (p) images.delete(ref.sha256);
+  const key = keyOf(method, ref.sha256);
+  let p = images.get(key);
+  if (p) images.delete(key);
   else {
     p = fetchImage(method, ref, type, piece, max);
-    p.catch(() => images.get(ref.sha256) === p && images.delete(ref.sha256));
+    p.catch(() => images.get(key) === p && images.delete(key));
   }
   // (a map keeps its order: the one looked at last goes to the end, the first one is the oldest)
-  images.set(ref.sha256, p);
+  images.set(key, p);
   if (images.size > KEPT_IMAGES) images.delete(images.keys().next().value!);
   return p;
 }
 
 // gone on the mower (an obstacle cleared): not kept here either
-export const forgetImage = (sha256: string) => void images.delete(sha256);
+export const forgetImage = (method: string, sha256: string) => void images.delete(keyOf(method, sha256));
+// all of a method gone on the mower (emergency photos switched off)
+export const forgetImages = (method: string) => [...images.keys()].forEach((k) => k.startsWith(`${method} `) && images.delete(k));
 
 async function fetchImage(method: string, ref: ImageRef, type: string, piece: number, max: number): Promise<string> {
   if (ref.bytes > max) throw new Error(`image ${ref.name} too large`);

@@ -8,6 +8,7 @@ import {CALIB_NEED, calibCounts, calibResultOf} from './calib';
 import {DEMO_PARAMS, DEMO_SENSORS, demoMap} from './garden';
 import type {DemoLogin, demoLogin} from './auth';
 import {demoCameras} from './camera';
+import {demoTalk} from './talk';
 import {demoFlags, demoOn} from './flags';
 import {demoHost} from './host';
 import {demoGeometry, platformSizes} from './geometry';
@@ -497,7 +498,8 @@ export interface World {
   // what a new subscriber of a topic gets right away
   retained(topic: string): [string, string][];
   // the stick's commands (teleop) come as bytes, everything else as text
-  published(topic: string, message: string | Uint8Array): void;
+  // replyTo: where an answer on the app's own branch goes, as the request names it
+  published(topic: string, message: string | Uint8Array, replyTo?: string): void;
   tick(now?: number): void;
   // seconds driven at once, as if they had passed already (for the click tests, e2e/)
   ahead(seconds: number): void;
@@ -578,7 +580,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
   if (obstacles) Object.assign(ros, obstacles.params, opts.params);
   let around: Surroundings = {};
   const speed = opts.speed ?? SPEED;
-  let job: {id: string; session: string; run: Run} | null = null;
+  let job: {id: string; session: string; run: Run; piece?: {path: number; first: number; last: number; mowed: boolean}} | null = null;
   // a way driven in between: home when sent there, back to where a job stopped
   let detour: {id: string; session: string; run: Run; then: 'idle' | 'resume'} | null = null;
   let parked = true;
@@ -783,6 +785,41 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     return legs.reduce((s, l) => s + l.len, 0);
   }
 
+  // MowBite OS (api 105): on the first lane it drives in the first area the demo leaves a stretch ahead of it out, then
+  // mows it again once the area is done
+  function leaveOutPiece(j: NonNullable<typeof job>, t: number) {
+    if (!demoOn('Os') || j.piece?.mowed) return;
+    const run = j.run;
+    const l = run.legs[run.at];
+    const area = run.legs.find((x) => x.area >= 0)?.area;
+    const inArea = !!l && l.state === 'MOWING' && l.area === area;
+    const where = l ? pointAt(l, run.d).p : pose;
+    const a = mowAreas()[area ?? -1];
+    if (!j.piece && l && inArea && !l.approach && l.path >= 1) {
+      const first = Math.round((run.d + l.len * 0.1) * 100);
+      const last = Math.min(Math.round(l.len * 100), first + Math.round(l.len * 30));
+      if (last - first < 50) return;
+      j.piece = {path: l.path, first, last, mowed: false};
+      note(t, where, {
+        type: 'PIECE_LEFT_OUT',
+        area_id: a?.id ?? '',
+        area_name: a?.properties.name ?? '',
+        path: l.path,
+        first,
+        last,
+        left_out: (last - first) / 100,
+        retry: true,
+        reason: 'POSITION_UNSTABLE',
+        times: 2,
+        severity: 'warning',
+        resume: 'auto',
+      });
+    } else if (j.piece && !inArea) {
+      j.piece.mowed = true;
+      note(t, where, {type: 'PIECE_MOWED', area_id: a?.id ?? '', path: j.piece.path, first: j.piece.first, last: j.piece.last});
+    }
+  }
+
   // a run of a docking test with several ended, docked or not
   const testRun = (ok: boolean, reason?: string): EventPart[] =>
     dockTest && dockTest.of > 1
@@ -878,8 +915,9 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       }
     } else gpsWait = 0;
     const through = advance(run, meters, t, hooksFor(who.id, who.session), speed);
-    if (!through) return;
     const end = t + meters / speed;
+    if (!detour && job) leaveOutPiece(job, end);
+    if (!through) return;
     const ended = run.legs[run.legs.length - 1];
     if (ended?.state === 'DOCKING' && dockFailed(end)) return;
     if (detour) {
@@ -995,6 +1033,10 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       current_area: onPath ? l.area : -1,
       current_path: onPath ? l.path : -1,
       current_path_index: onPath ? (l.approach ? 0 : Math.round(run!.d * 100)) : -1,
+      ...(demoOn('Os') && {
+        left_out: job?.piece && !job.piece.mowed ? [{path: job.piece.path, first: job.piece.first, last: job.piece.last, retry: true}] : [],
+        retry: null,
+      }),
       emergency: latchedBits ? 1 : 0,
       is_charging: onContacts() && battery < 0.999 ? 1 : 0,
       rain_detected: around.rain ? 1 : 0,
@@ -1289,6 +1331,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
 
   const utcDay = (t: number) => new Date(t * 1000).toISOString().slice(0, 10).replace(/-/g, '');
   let cameras = demoOn('Cameras') ? demoCameras(deliver) : null;
+  const talk = demoOn('Talk') ? demoTalk(deliver) : null;
   const updates = demoOn('Updates') ? demoUpdates(deliver) : null;
   const host = demoOn('Host')
     ? demoHost(deliver, () => ({idle: state() === 'IDLE', emergency: latchedBits !== 0}), Object.keys(updates?.methods ?? {}), (e) =>
@@ -1301,8 +1344,9 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         atRest: () => state() === 'IDLE',
         note: (...events) => note(last / 1000, pose, ...events),
         call(method, params) {
-          if (!methods[method]) throw Object.assign(new Error(`Method "${method}" not found`), {code: -32601});
-          return methods[method](params);
+          const call = methods[method] ?? host?.boxMethods[method];
+          if (!call) throw Object.assign(new Error(`Method "${method}" not found`), {code: -32601});
+          return call(params);
         },
       })
     : null;
@@ -1406,6 +1450,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         took[om] = v;
       }
       Object.assign(ros, took);
+      obstacles?.paramsChanged();
       plans.clear();
       deliver(TOPIC.params, rosParams());
       return took;
@@ -1572,6 +1617,8 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     ...planner?.methods,
     ...login?.methods,
     ...cameras?.methods,
+    // what goes only over the app's own branch, named whether the login is set or not
+    ...(talk && {[RPC.appMethods]: () => Object.keys(talk.methods)}),
     ...obstacles?.methods,
     ...(undoOn && {
       // points off the end of the open line until that much of it is gone. the mower stays where it is, auto points
@@ -1603,15 +1650,18 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     };
   };
 
-  function rpc(message: string) {
+  // a call answered to replyTo from table. gate: a refusal of the whole way, before the method counts
+  function rpc(message: string, replyTo: string = TOPIC.rpcResponse, table = methods, gate?: () => object | undefined) {
     let req: {id?: string; method?: string; params?: unknown};
     try {
       req = JSON.parse(message);
     } catch {
       return;
     }
-    const reply = (body: object) => setTimeout(() => deliver(TOPIC.rpcResponse, JSON.stringify({jsonrpc: '2.0', id: req.id, ...body})), 40);
-    const method = methods[req.method ?? ''];
+    const reply = (body: object) => setTimeout(() => deliver(replyTo, JSON.stringify({jsonrpc: '2.0', id: req.id, ...body})), 40);
+    const shut = gate?.();
+    if (shut) return reply({error: shut});
+    const method = table[req.method ?? ''];
     if (!method) return reply({error: {code: -32601, message: `Method "${req.method}" not found`}});
     const inBox = login?.refusal(req.method ?? '');
     if (inBox) return reply({error: inBox});
@@ -1627,6 +1677,11 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       failed(e);
     }
   }
+  // the app's own branch counts only with the login set
+  const branchShut = () =>
+    login && login.hooks.inspect().state !== 'set'
+      ? {code: -32600, message: 'the login is not set', data: {event: 'REQUEST_REFUSED', reason: 'LOGIN_OPEN'}}
+      : undefined;
 
   function calibEnd() {
     if (!calib) return;
@@ -1679,7 +1734,11 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     stick = {vx: 0, vz: 0, at: -Infinity};
     // (MowBite OS lets go of the blade of mowing by hand for good, OpenMower keeps the one of recording mode)
     handOff(t, 'EMERGENCY');
-    if (own) note(t, pose, {type: 'EMERGENCY', emergency: true, reason: own});
+    if (own) {
+      note(t, pose, {type: 'EMERGENCY', emergency: true, reason: own});
+      const photo = obstacles?.emergencyPhoto(`demo${ids}`);
+      if (photo) note(t + 1, pose, photo);
+    }
     osCalib?.stop('EMERGENCY', 'Emergency');
     setup?.emergencyChanged();
   }
@@ -1786,7 +1845,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       if (topic === TOPIC.sensorData) return Object.entries(sensors()).map(([id, v]) => [`sensors/${id}/data`, v]);
       return login?.retained(topic) ?? host?.retained(topic) ?? updates?.retained(topic) ?? setup?.retained(topic) ?? [];
     },
-    published(topic, message) {
+    published(topic, message, replyTo) {
       if (topic === TOPIC.teleop) {
         const twist = typeof message === 'string' ? null : twistOf(message);
         if (twist && (rec || manual)) stick = {...twist, at: last};
@@ -1798,6 +1857,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       // MowBite OS takes its own ids too (api 70)
       if (topic === TOPIC.action) act(omActionId(text));
       else if (topic === TOPIC.rpcRequest) rpc(text);
+      else if (talk && replyTo && /^rpc\/app\/[^/]+\/request$/.test(topic)) rpc(text, replyTo, talk.methods, branchShut);
       else if (topic === TOPIC.stop && demoOn('Os')) remoteStop(text);
       else login?.published(topic, text);
     },

@@ -809,7 +809,7 @@ const BLADE_TIP = {
   'en-US':
     "If the connection drops: press STOP on the mower. The blade is turning, also while the mower stands still. It goes off when you turn it off, leave this page or the app. If the connection drops or the page reloads or closes, it keeps turning: then press STOP on the mower (emergency stop). Emergency stop while mowing by hand: don't reset it, turn the mower off completely first, otherwise the blade can start again. Never reach for the blade while the mower has power, not even with the emergency stop on.",
   'de-DE':
-    'Bricht die Verbindung ab: Drück STOP am Mäher. Das Messer dreht sich, auch wenn der Mäher steht. Es geht aus, wenn du es ausschaltest oder diese Seite oder die App verlässt. Bricht die Verbindung ab oder wird die Seite neu geladen oder geschlossen, dreht es weiter: Drück dann STOP am Mäher (Notaus). Notaus beim Mähen von Hand: nicht zurücksetzen, sondern den Mäher zuerst ganz ausschalten, sonst kann das Messer wieder anlaufen. Greif nie ans Messer, solange der Mäher Strom hat, auch nicht im Notaus.',
+    'Bricht die Verbindung ab: Drücke STOP am Mäher. Das Messer dreht sich auch im Stand. Es stoppt, wenn du es ausschaltest oder diese Seite oder die App verlässt. Bricht die Verbindung ab oder wird die Seite neu geladen oder geschlossen, läuft es weiter – drücke dann sofort STOP am Mäher (Notaus). Notaus beim Handmähen: Setze den Notaus nicht zurück, sondern schalte den Mäher zuerst komplett aus – sonst kann das Messer wieder anlaufen. Greif niemals ans Messer, solange der Mäher Strom hat – auch nicht im Notaus.',
 };
 
 // recording mode on a phone, the blade turning: what's said about it lies on nothing one taps and stays on the screen, an

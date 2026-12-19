@@ -84,6 +84,14 @@ function kind_text(k) {
 
 function minutes(s) { return int(s / 60 + 0.5) }
 
+# MowBite OS: the pieces it left out in the end, as the app says it (lib/events.ts)
+function left_out(j,   n, m) {
+  n = field(j, "left_out_pieces") + 0
+  if (n < 1) return ""
+  m = num(field(j, "left_out"), 0)
+  return n == 1 ? tx(" 1 piece (" m " m) stayed unmowed.", " 1 Stück (" m " m) blieb ungemäht.") : tx(" " n " pieces (" m " m) stayed unmowed.", " " n " Stücke (" m " m) blieben ungemäht.")
+}
+
 function num(v, d,   s) {
   s = sprintf("%." d "f", v)
   if (lang == "de") sub(/\./, ",", s)
@@ -144,7 +152,7 @@ function reason(j,   r, m) {
   if (r == "BLADE_SPINUP_FAILED") return tx("the blade didn't reach its speed", "das Messer kam nicht auf Drehzahl")
   if (r == "OBSTACLE") return tx("the camera still sees ", "die Kamera sieht noch ") kind_text(field(j, "kind")) tx(" in the way", " im Weg")
   if (r == "NO_WAY_AROUND") return tx("no way past the obstacle it bumped into", "kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist")
-  if (r == "BLADE_NOT_RELEASED") return tx("the blade isn't released on this mower yet, finish the blade step of the setup", "das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen")
+  if (r == "BLADE_NOT_RELEASED") return tx("the blade isn't released on this mower yet, finish the blade step of the setup", "das Messer ist an diesem Mäher noch nicht freigegeben, schließe in der Einrichtung den Schritt Messer ab")
   m = field(j, "message")
   if (m != "") return m
   gsub(/_/, " ", r)
@@ -409,7 +417,7 @@ BEGIN {
       spinup_t = t
       # with the emergency stop it's in that message
       if (!on("emergency")) info("spinup", tx("Mow motor didn't start", "Mähmotor lief nicht an"), tx(who() " couldn't start the blade and stopped.", who() " konnte das Messer nicht starten und hat angehalten."), "warning")
-    } else if (type == "JOB_COMPLETE") info("done", tx("Done mowing", "Fertig gemäht"), tx(who() " has finished the job.", who() " hat den Mähvorgang abgeschlossen."), "seedling")
+    } else if (type == "JOB_COMPLETE") info("done", tx("Done mowing", "Fertig gemäht"), tx(who() " has finished the job.", who() " hat den Mähvorgang abgeschlossen.") left_out(json), "seedling")
     else if (type == "DOCKING") {
       why = field(json, "reason")
       if (why == "RAIN" || why ~ /^Rain/) info("rain", tx("Rain", "Regen"), tx(who() " is going home, it's raining.", who() " fährt wegen Regen nach Hause."), "cloud_with_rain")

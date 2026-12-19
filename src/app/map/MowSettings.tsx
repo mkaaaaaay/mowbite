@@ -381,7 +381,7 @@ export function AreaPlanInfo({
                 ? ` (${tr('{n} cm apart', {n: Math.round(toolWidth * 100)})})`
                 : ''}
             {' · '}
-            {planFromMower ? (slic3r ? tr('from the mower, slic3r') : tr('from the mower')) : tr('estimate')}
+            {planFromMower ? (slic3r ? tr('from the mower, Slic3r') : tr('from the mower')) : tr('estimate')}
             {planFromMower && planAngle !== undefined && `, ${Math.round((((planAngle * 180) / Math.PI) % 180 + 180) % 180)}°`}
             <InfoTip>
               {planFromMower && plannerSettings && !slic3r

@@ -73,10 +73,15 @@ export function usePlanProgress(
 
   const path = state?.current_path ?? -1;
   const pose = state?.current_path_index ?? 0;
+  // by content: every robot_state brings new arrays, the plan is split again only when they change
+  const outKey = JSON.stringify([state?.left_out ?? [], state?.retry ?? null]);
+  const [leftOut, retry] = useMemo(() => JSON.parse(outKey) as [NonNullable<MowerState['left_out']>, MowerState['retry']], [outKey]);
   const progress = useMemo(
     () =>
-      areaId && plan?.areaId === areaId && plan.leftovers === leftovers && path >= 0 ? splitPlan(plan.paths, path, pose) : null,
-    [areaId, plan, leftovers, path, pose],
+      areaId && plan?.areaId === areaId && plan.leftovers === leftovers && path >= 0
+        ? splitPlan(plan.paths, path, pose, leftovers ? [] : leftOut, retry)
+        : null,
+    [areaId, plan, leftovers, path, pose, leftOut, retry],
   );
 
   // time left from how fast the plan got done while the blades ran in this area (event history), the same on every

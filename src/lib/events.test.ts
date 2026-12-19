@@ -304,12 +304,12 @@ describe('heading home and charging on MowBite OS', () => {
     const lost = {reason: 'dock_failed', attempts: 1, cause: 'MARKER_LOST', guide: 'marker'};
     expect(os('DOCKING_RETRY', lost)).toBe('Docking attempt 1 (marker lost)');
     expect(hint('DOCKING_RETRY', lost)).toBe(
-      'Led by the dock camera. The marker of the docking station was out of sight for too long on the way in. The mower stopped and ended the attempt. It backs out and tries again. Clear the view between the mower and the station.',
+      'Led by the dock camera. The marker of the dock was out of sight for too long on the way in. The mower stopped and ended the attempt. It backs out and tries again. Clear the view between the mower and the dock.',
     );
     const dark = {reason: 'dock_failed', attempts: 3, cause: 'MARKER_UNAVAILABLE', detail: 'TOO_DARK'};
     expect(os('DOCKING_FAILED', dark)).toBe('Docking failed after 3 tries (dock camera not measuring)');
     expect(hint('DOCKING_FAILED', dark)).toBe(
-      'The camera towards the docking station cannot measure the marker right now. The camera said: The image is too dark. It gave up and waits where it is. Check that the station has power and the marker light is on; otherwise provide light at the station.',
+      'The dock camera cannot measure the marker right now. The camera said: The image is too dark. It gave up and waits where it is. Check that the dock has power and the marker light is on; otherwise provide light at the dock.',
     );
     // a detail it doesn't know: the cause's own fix
     expect(hint('DOCKING_FAILED', {...dark, detail: 'NEW_ONE'})).toContain('the detail names the cause.');
@@ -322,7 +322,7 @@ describe('heading home and charging on MowBite OS', () => {
     expect(os('DOCKING_FAILED', {...refused, cause: 'TEST_START'})).toBe('Docking failed after 1 tries (Docking test refused: saw no marker within 25 s)');
     expect(os('DOCKING_FAILED', {reason: 'dock_failed', attempts: 1, cause: 'TEST_START'})).toBe('Docking failed after 1 tries (docking test refused)');
     expect(hint('DOCKING_FAILED', {...refused, cause: 'TEST_START'})).toBe(
-      'The mower does not stand right in front of the docking station for the docking test; the message names the reason. This is no fault of the hardware. Place the mower closer, straight and centered in front of the docking station and start the test again.',
+      'The mower does not stand right in front of the dock for the docking test; the message names the reason. This is no fault of the hardware. Place the mower closer, straight and centered in front of the dock and start the test again.',
     );
     expect(os('DOCKING_FAILED', {...refused, cause: 'MARKER_LOST'})).toBe('Docking failed after 1 tries (marker lost)');
     expect(os('DOCKING_FAILED', {reason: 'dock_failed', attempts: 1})).toBe('Docking failed after 1 tries (no contact with the charger)');
@@ -332,7 +332,7 @@ describe('heading home and charging on MowBite OS', () => {
     const without = {cause: 'MARKER_UNAVAILABLE', detail: 'NO_SIGNAL', severity: 'warning', resume: 'auto'};
     expect(os('DOCKING_WITHOUT_MARKER', without)).toBe('Docking without the dock camera');
     expect(hint('DOCKING_WITHOUT_MARKER', without)).toBe(
-      'The camera towards the docking station cannot measure the marker right now. The camera said: No picture. The camera gives no picture right now. This time it docks by its position, which is less exact. Wait a moment. If it stays so, restart MowBite OS.',
+      'The dock camera cannot measure the marker right now. The camera said: No picture. The camera gives no picture right now. This time it docks by its position, which is less exact. Wait a moment. If it stays so, restart MowBite OS.',
     );
     expect(hint('DOCKING_WITHOUT_MARKER', {cause: 'NEW_ONE'})).toBeUndefined();
     expect(os('DRIVE_REFUSED', {reason: 'NO_CHARGE_CONTACTS'})).toBe('Drive not started: no charging contacts are set for this mower, it cannot dock');
@@ -602,11 +602,11 @@ describe('a reset of the emergency stop MowBite OS turned down', () => {
         'Notaus nicht zurückgesetzt: Neigung unbekannt, seit 2,0 s keine Daten von der IMU',
       );
       expect(resetRefusedText(refused({reason: 'FOREIGN_HOST'}))).toBe('Nicht zurückgesetzt: ein anderer Rechner spricht mit der Platine');
-      expect(explain(refused({reason: 'STILL_TILTED'}))).toBe('Gerade hinstellen, dann noch einmal zurücksetzen.');
+      expect(explain(refused({reason: 'STILL_TILTED'}))).toBe('Stell den Mäher gerade hin und setze den Notaus dann noch einmal zurück.');
       expect(explain(refused({reason: 'STILL_ACTIVE', bits: ['LIFT', 'UNKNOWN']}))).toBe(
-        'Noch aktiv: angehoben, ein Grund ohne Namen. Das beheben, STOP loslassen, dann noch einmal zurücksetzen.',
+        'Noch aktiv: angehoben, ein Grund ohne Namen. Behebe das, lass STOP los und setze den Notaus dann noch einmal zurück.',
       );
-      expect(describeEvent(ev(1, 'EMERGENCY', {emergency: false, reason: '0', source: 'button'})).text).toBe('Notaus am Mäher aufgehoben');
+      expect(describeEvent(ev(1, 'EMERGENCY', {emergency: false, reason: '0', source: 'button'})).text).toBe('Notaus am Mäher zurückgesetzt');
     } finally {
       setLangChoice('en');
       vi.unstubAllGlobals();
@@ -907,7 +907,7 @@ describe('reasons as fixed names (MowBite OS)', () => {
       'No way to the dock: the point in front of the dock is outside the areas it may drive in',
     );
     expect(explain(os('DOCK_OUTSIDE_AREAS', {reason: 'STATION_OUTSIDE'}), undefined, undefined, true)).toBe(
-      'Record a navigation area around the docking station that touches the mowing area.',
+      'Record a navigation area around the dock that touches the mowing area.',
     );
     for (const client of ['app.k3x9', 'mb_Qx7-a_9Lk2', 'ha', '']) expect(said('REMOTE_STOP', {client}), client).toBe('Emergency stop sent over the network');
     expect(said('OBSTACLE_BUMPED', {keep_out_x: 1, keep_out_y: 2, keep_out_r: 0.6})).toBe('Bumped into something, it drives around the spot from now on');
@@ -930,7 +930,7 @@ describe('reasons as fixed names (MowBite OS)', () => {
     const home = os('DOCKING_RETRY', {reason: 'approach_failed', cause: 'OUTSIDE', escape_result: 'failed', attempt: 1, attempts: 3} as Partial<MowerEvent>);
     expect(describeEvent(home, undefined, true).text).toContain("no room to set off, getting free didn't help");
     expect(explain(home, undefined, undefined, true)).toBe(
-      'At the start of the way to the docking station the mower stood too close to an obstacle or the edge. Push the mower a little way onto open lawn.',
+      'At the start of the way to the dock the mower stood too close to an obstacle or the edge. Push the mower a little way onto open lawn.',
     );
   });
 
@@ -1074,7 +1074,7 @@ describe('MowBite OS started again without its own stop', () => {
     setLangChoice('de');
     try {
       expect(describeEvent(restart('POWER_LOSS', true)).text).toBe('Gesperrt nach unerwartetem Neustart: Unterbrechung während der Arbeit');
-      expect(explain(restart('POWER_LOSS', true))).toMatch(/Das ist Absicht, kein Fehler\./);
+      expect(explain(restart('POWER_LOSS', true))).toMatch(/sperrt den Mäher aus Sicherheitsgründen/);
     } finally {
       setLangChoice('en');
       vi.unstubAllGlobals();
@@ -1110,6 +1110,19 @@ describe("MowBite OS's schedule in the events", () => {
     });
     expect(os('AREA_SKIPPED', {reason: 'OBSTACLES_COVER_REST'})).toBe('Rest of the area left out: remembered obstacles cover the rest of the area');
     expect(explain(rest)).toBe('Take the obstacles away and mow the area again later.');
+    const left = ev(1, 'PIECE_LEFT_OUT', {reason: 'POSITION_UNSTABLE', retry: true, left_out: 3, path: 1, first: 30, last: 60, severity: 'warning', resume: 'auto'});
+    expect(describeEvent(left, undefined, true)).toEqual({text: 'Piece left out: position unreliable here', severity: 'warning'});
+    expect(explain(left)).toBe(
+      'The mower lost its position twice at this spot. It skips the piece and mows the rest of the area. As soon as the rest of the area is done, it comes back for it once. ' +
+        'If it happens at the same spot often, check the reception there (e.g. by a house wall or under trees).',
+    );
+    const by = ev(1, 'PIECE_LEFT_OUT', {reason: 'MANUAL', retry: false, severity: 'info', resume: 'auto'});
+    expect(describeEvent(by, undefined, true)).toEqual({text: 'Piece left out', severity: 'info'});
+    expect(explain(by)).toBe('It stays unmowed in this job.');
+    expect(describeEvent(ev(1, 'PIECE_MOWED'), undefined, true).text).toBe('Left-out piece mowed');
+    expect(explain(ev(1, 'JOB_COMPLETE', {left_out_pieces: 1, left_out: 3.2}))).toBe('1 piece (3 m) stayed unmowed.');
+    expect(explain(ev(1, 'JOB_RESET', {left_out_pieces: 2, left_out: 7.4}))).toBe('2 pieces (7 m) stayed unmowed.');
+    expect(explain(ev(1, 'JOB_COMPLETE'))).toBeUndefined();
     const paused = ev(0, 'STATE', {state: 'PAUSED', reason: 'SCHEDULE', detail: 'end', severity: 'info', resume: 'user'});
     expect(describeEvent(paused, undefined, true)).toEqual({text: "Paused: the plan's end time has come", severity: 'info'});
     expect(explain(paused, 'MOWING', undefined, true)).toMatch(/next plan continues the mow/);

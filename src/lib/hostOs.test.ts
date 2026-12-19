@@ -2,6 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {
   hostError,
   hostSsh,
+  kernelMissing,
   offText,
   osOff,
   parseHost,
@@ -19,6 +20,7 @@ import {
   wifiText,
   type HostOs,
   type HostStatus,
+  overHotspot,
 } from './hostOs';
 import {RPC} from './openmower';
 import type {Last} from './osUpdate';
@@ -38,9 +40,45 @@ describe('the host status', () => {
     expect(parseHost('{"schema":1,"online":true}')).toEqual(EMPTY);
   });
 
+  it('has the hotspot only when it is there and the host is online', () => {
+    const hotspot = {state: 'off', reason: null, devices: 0, used_day_mb: 0, used_month_mb: 0, mode: 'off', ssid: 'M', access: 'app', while_mowing: false, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 4, address: '10.88.7.1'};
+    const read = (online: boolean, h: object | null) => parseHost(JSON.stringify({schema: 1, online, hotspot: h}));
+    expect(read(true, hotspot).hotspot).toEqual(hotspot);
+    expect(read(true, null)).toEqual(EMPTY);
+    expect(read(true, {...hotspot, ssid: null}).hotspot?.ssid).toBeNull();
+    expect(read(true, {...hotspot, mode: 'wide'})).toEqual(EMPTY);
+    expect(read(false, hotspot).hotspot).toBeUndefined();
+  });
+
+  it("knows the mower's own Wi-Fi by the address the app reaches it at", () => {
+    const at = (address: unknown) => parseHost(JSON.stringify({schema: 1, online: true, hotspot: {state: 'on', reason: null, devices: 1, used_day_mb: 0, used_month_mb: 0, mode: 'extender', ssid: 'M', access: 'app', while_mowing: false, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 4, address}})).hotspot;
+    expect(overHotspot(at('10.88.7.1'), '10.88.7.1')).toBe(true);
+    expect(overHotspot(at('10.88.7.1'), '192.168.2.40')).toBe(false);
+    expect(at(undefined)?.address).toBeNull();
+    expect(overHotspot(at(undefined), '')).toBe(false);
+    expect(overHotspot(null, '10.88.7.1')).toBe(false);
+  });
+
   it('is read with whether the drivers run, only as a boolean and only online', () => {
     const hardware = (v: unknown, online = true) => parseHost(JSON.stringify({schema: 1, online, hardware: v})).hardware;
     expect([hardware(false), hardware(true), hardware('false'), hardware(false, false)]).toEqual([false, true, undefined, undefined]);
+  });
+
+  it("is read with a Tron's kernel and what didn't come up under it (api 100)", () => {
+    const status = {
+      schema: 1,
+      online: true,
+      kernel: {release: '5.10.160', kind: 'vendor'},
+      kernel_checks: {wlan: 'ok', npu: 'missing', mcu: 'odd'},
+      features_off: {watchdog_reboot: 'KERNEL_VENDOR'},
+      kernel_probe_failed: {t: 9, error: 'no gate'},
+    };
+    const h = parseHost(JSON.stringify(status));
+    expect(h).toMatchObject({kernel: {release: '5.10.160', kind: 'vendor'}, kernel_checks: {wlan: 'ok', npu: 'missing'}, kernel_probe_failed: {t: 9, error: 'no gate'}});
+    expect(kernelMissing(h)).toEqual(['AI chip']);
+    // other mowers say null and {}
+    const other = parseHost(JSON.stringify({schema: 1, online: true, kernel: null, kernel_checks: {}, features_off: {}}));
+    expect([other.kernel, kernelMissing(other)]).toEqual([undefined, []]);
   });
 
   it('is read with the trial period and the last change of the WLAN', () => {

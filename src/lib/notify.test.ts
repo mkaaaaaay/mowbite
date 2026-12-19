@@ -343,6 +343,15 @@ describe('what the container sends', {timeout: 30_000}, () => {
     expect(run(input, 'enabled 0\n' + conf.replace('spinup', 'spinup,done,rain'))).toEqual([]);
   });
 
+  it('says how much MowBite OS left unmowed when it is done', () => {
+    const done = conf.replace('spinup', 'done');
+    const one = event(100, '{"type":"JOB_COMPLETE","left_out_pieces":1,"left_out":3.4}');
+    const two = event(100, '{"type":"JOB_COMPLETE","left_out_pieces":2,"left_out":7.6}');
+    expect(run(one, done)[0].message).toBe('Steve has finished the job. 1 piece (3 m) stayed unmowed.');
+    expect(run(two, done.replace('lang en', 'lang de'))[0].message).toBe('Steve hat den Mähvorgang abgeschlossen. 2 Stücke (8 m) blieben ungemäht.');
+    expect(run(event(100, '{"type":"JOB_COMPLETE","left_out_pieces":0,"left_out":0}'), done)[0].message).toBe('Steve has finished the job.');
+  });
+
   it('tells once when a part is due by its blade hours, again only after it was done', () => {
     const dir = mkdtempSync(join(tmpdir(), 'notify-'));
     writeFileSync(join(dir, 'conf'), conf.replace('spinup', 'spinup,maintenance'));
@@ -507,7 +516,7 @@ describe('what the container sends', {timeout: 30_000}, () => {
     // api 79
     const de = os.replace('lang en', 'lang de');
     expect(run(event(100, '{"type":"MOWING_REFUSED","reason":"BLADE_NOT_RELEASED","message":"Blade not released"}'), de)[0].message).toBe(
-      'Steve hat nicht mit dem Mähen begonnen: das Messer ist an diesem Mäher noch nicht freigegeben, in der Einrichtung den Schritt Messer abschließen.',
+      'Steve hat nicht mit dem Mähen begonnen: das Messer ist an diesem Mäher noch nicht freigegeben, schließe in der Einrichtung den Schritt Messer ab.',
     );
     expect(run(event(100, '{"type":"STATE","state":"PAUSED","reason":"NO_WAY_AROUND","resume":"user","message":"No way around"}'), de)[0].message).toBe(
       'Steve hat pausiert: kein Weg an dem Hindernis vorbei, gegen das er gestoßen ist. Wartet, bis du fortsetzt.',

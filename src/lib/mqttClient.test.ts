@@ -116,7 +116,7 @@ describe('MQTT 5 on MowBite OS', () => {
     reconnects = 0;
     destroyed = 0;
     stream = {destroy: () => this.destroyed++, socket: null as EventTarget | null};
-    constructor(public options: {protocolVersion?: number; clientId?: string}) {
+    constructor(public options: {protocolVersion?: number; clientId?: string; username?: string}) {
       super();
       this.options.clientId = 'mqttjs_ab12';
     }
@@ -165,6 +165,36 @@ describe('MQTT 5 on MowBite OS', () => {
     vi.doUnmock('mqtt');
     vi.doUnmock('./mowers');
     vi.unstubAllGlobals();
+  });
+
+  it('tells a connection without an access turned down, until one is taken', async () => {
+    stored.clear();
+    const {m, c} = await load();
+    let told = 0;
+    m.turnedAway.subscribe(() => told++);
+    await c.tryConnect(false);
+    c.emit('error', Object.assign(new Error('refused'), {code: 3}));
+    expect(m.turnedAway.get()).toBe(false);
+    c.emit('error', Object.assign(new Error('not authorized'), {code: 5}));
+    c.drop();
+    expect(m.turnedAway.get()).toBe(true);
+    await c.tryConnect(true);
+    expect(m.turnedAway.get()).toBe(false);
+    expect(told).toBe(2);
+  });
+
+  it("has this device's own branch only with an access and MQTT 5", async () => {
+    stored.clear();
+    let {m, c} = await load();
+    await c.tryConnect(true);
+    c.options.username = 'd-abcdefghij';
+    expect(m.appBranch()).toBeNull();
+    m.noteMqtt({mqtt: 5});
+    ({m, c} = await load());
+    await c.tryConnect(true);
+    expect(m.appBranch()).toBeNull();
+    c.options.username = 'd-abcdefghij';
+    expect(m.appBranch()).toEqual({request: 'rpc/app/d-abcdefghij/request', response: 'rpc/app/d-abcdefghij/response/mqttjs_ab12'});
   });
 
   it('connects with 3.1.1 until MowBite OS said mqtt 5, then from the next connection on, kept for that mower', async () => {

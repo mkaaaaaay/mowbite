@@ -5,7 +5,7 @@ import {useSetup} from '@/hooks/useSetup';
 import {safetyFailed} from '@/lib/setup';
 import {clock, dayClock, nearClock, numericDay, numericDayClock} from '@/lib/dates';
 import {reasonSentence} from '@/lib/events';
-import {trialWay, useHost, useHostOnline, useHostTrial} from '@/lib/hostOs';
+import {kernelMissing, trialWay, useHost, useHostOnline, useHostTrial} from '@/lib/hostOs';
 import {tr} from '@/lib/i18n';
 import {useOsUpdatePath} from '@/lib/mowerOs';
 import {pageFromMower} from '@/lib/mowers';
@@ -454,6 +454,33 @@ export function OsByHand() {
             ? tr('On this mower MowBite OS is updated by hand, with a bundle.')
             : tr('On this mower MowBite OS is updated by hand.')}
       </Note>
+    </div>
+  );
+}
+
+// the kernel under MowBite OS on a Tron (api 100), what of the hardware didn't come up under it, a test start that
+// didn't happen; whatever way the OS is updated
+export function OsKernel() {
+  const host = useHost();
+  if (!host?.kernel) return null;
+  const missing = kernelMissing(host);
+  return (
+    <div className={shared.part} data-kernel>
+      <span>
+        {tr('Kernel')} {host.kernel.release}
+        {host.kernel.kind === 'vendor' && <small className={shared.dim}>{` ${tr("the maker's")}`}</small>}
+      </span>
+      {missing.length > 0 && (
+        <span className={shared.warn} data-kernel-missing>
+          {tr("Not found under this kernel: {parts}. MowBite OS can't use them.", {parts: missing.join(', ')})}
+        </span>
+      )}
+      {host.kernel_probe_failed && (
+        <span className={shared.warn}>
+          {tr("The test start of the kernel didn't happen ({clock}).", {clock: clock(host.kernel_probe_failed.t)})}
+          {host.kernel_probe_failed.error && <small className={shared.dim}>{` ${host.kernel_probe_failed.error}`}</small>}
+        </span>
+      )}
     </div>
   );
 }

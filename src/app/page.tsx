@@ -87,6 +87,7 @@ import {useMowerChoice} from '@/hooks/useMowerChoice';
 import {UpdateBanner} from '@/components/Updates';
 import {HardwareOff, OsRestart, SetupWifiLost, SetupWifiOpen, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {useHardwareOff} from '@/lib/hostOs';
+import {turnedAway} from '@/lib/mqttClient';
 import {ACTION, PARAM, RPC} from '@/lib/openmower';
 
 // skipping an area or a path drops what's left of it, so it goes out only after a few seconds; a second tap or leaving
@@ -225,6 +226,7 @@ export default function Home() {
     const t = setTimeout(() => setUnreachable(true), 12000);
     return () => clearTimeout(t);
   }, [state, connected]);
+  const away = useSyncExternalStore(turnedAway.subscribe, turnedAway.get, () => false);
   // offline or no fresh state: what's shown is old and commands wouldn't arrive, so the buttons are off
   const live = isLive(link);
   const {hasAction, publishAction} = useMowerActions();
@@ -517,6 +519,10 @@ export default function Home() {
             <p className={styles.dim}>
               {connected ? (
                 tr('waiting for the mower…')
+              ) : away ? (
+                <span className={styles.offline} data-turned-away="">
+                  {tr("You can't sign in over the mower's Wi-Fi. Connect this device to your home Wi-Fi to sign in, after that it works here too.")}
+                </span>
               ) : unreachable ? (
                 <>
                   <span className={styles.offline}>{tr("Can't reach the mower. Is it turned on and on the same network?")}</span>{' '}
@@ -527,7 +533,7 @@ export default function Home() {
               )}
             </p>
           ))}
-        {!state && !connected && unreachable && <SetupWifiLost />}
+        {!state && !connected && unreachable && !away && <SetupWifiLost />}
 
         {state && head && (
           <section className={[styles.status, live ? styles[`tone-${head.tone}`] : styles.stale].join(' ')}>

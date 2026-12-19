@@ -325,6 +325,20 @@
   color: var(--accent);
 }
 
+.emergencyPhoto {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 0 74px;
+  font-size: 12px;
+}
+
+.emergencyPhoto img {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 6px;
+}
+
 .problemList .facts {
   color: var(--text-secondary);
   font-size: 12px;
@@ -333,6 +347,7 @@
 @media (max-width: 600px) {
   .problemList > li > p,
   .problemActions,
+  .emergencyPhoto,
   .raw {
     margin-left: 0;
   }

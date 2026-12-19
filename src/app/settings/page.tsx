@@ -19,10 +19,11 @@ import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs
 import {HostSsh} from '@/components/HostSsh';
 import {CellularHint, CellularSettings} from '@/components/CellularSettings';
 import {HostWifi} from '@/components/HostWifi';
-import {useHostOffers, useHostSsh, useHostWifiSsid} from '@/lib/hostOs';
+import {HotspotHint, HotspotSettings} from '@/components/HotspotSettings';
+import {useHostOffers, useHostSsh, useHostWifiSsid, useHotspot} from '@/lib/hostOs';
 import {DATA_METHODS, MowerData} from '@/components/MowerData';
 import {OpenMowerBack} from '@/components/OpenMowerBack';
-import {OsByHand, OsCount, OsUpdate} from '@/components/OsUpdate';
+import {OsByHand, OsCount, OsKernel, OsUpdate} from '@/components/OsUpdate';
 import {AppVersion, LegalFooter, UpdateSettings} from '@/components/Updates';
 import {slic3rPlans, useAskPlanner, usePlannerSettings, usePlannerWaiting} from '@/lib/mowerBody';
 import {leftoversOn, setLeftoversAuto} from '@/lib/leftovers';
@@ -45,8 +46,8 @@ import {sensitivityActing} from '@/lib/obstacles';
 import {GroupOpen} from '@/hooks/useGroupOpen';
 import {useMowerSounds} from '@/hooks/useMowerSounds';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
-import {RPC} from '@/lib/openmower';
-import {useMowbiteOs} from '@/lib/mowerOs';
+import {HOTSPOT_API, RPC} from '@/lib/openmower';
+import {useMowbiteOs, useOsApi} from '@/lib/mowerOs';
 import {soundHint} from '@/lib/openMowerSounds';
 import {osUpdatesOffered} from '@/lib/osUpdate';
 import {DashboardItems} from '@/components/DashboardItems';
@@ -103,12 +104,15 @@ function Group({
   id,
   title,
   hint,
+  foldedHint,
   anchors = [],
   children,
 }: {
   id: string;
   title: string;
   hint?: React.ReactNode;
+  // the hint only while folded: the group says the same at its top
+  foldedHint?: boolean;
   anchors?: string[];
   children: React.ReactNode;
 }) {
@@ -131,7 +135,7 @@ function Group({
       <summary>
         <span className={styles.groupTitle}>
           {title}
-          {hint && <small>{hint}</small>}
+          {hint && !(foldedHint && open) && <small>{hint}</small>}
         </span>
       </summary>
       <div className={styles.groupBody}>
@@ -367,6 +371,9 @@ export default function SettingsPage() {
   const wifiSsid = useHostWifiSsid();
   // the modem and its eSIM profiles, on a mower that has one
   const cellular = useHostOffers(RPC.hostCellularGet);
+  // the mower as a Wi-Fi extender, where it offers it
+  const hotspotOs = useOsApi() >= HOTSPOT_API;
+  const hotspot = !!useHotspot() && hotspotOs;
   // root's login over ssh, where the host manages it
   const ssh = useHostSsh();
   // MowBite OS's login, on one that has it
@@ -416,7 +423,7 @@ export default function SettingsPage() {
         {/* both there, the one not shown hidden: a link finds its part in either, nothing loads again on a switch */}
         <div className={styles.tabPanel} role="tabpanel" id="panel-mower" aria-labelledby="tab-mower" hidden={tab !== 'mower'}>
             {!demo && <p className={styles.dim}>{tr('Saved on the mower, it applies to everyone who uses it.')}</p>}
-            {(sizes || lights || mowerSounds || wifi || cellular || ssh || ntrip || obstacles || setup || dockTest || login) && (
+            {(sizes || lights || mowerSounds || wifi || cellular || hotspot || ssh || ntrip || obstacles || setup || dockTest || login) && (
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>{tr('The mower itself')}</h2>
                 {setup && (
@@ -475,6 +482,11 @@ export default function SettingsPage() {
                 {cellular && (
                   <Group id="cellular" title={tr('Mobile data')} hint={<CellularHint />}>
                     <CellularSettings styles={styles} />
+                  </Group>
+                )}
+                {hotspot && (
+                  <Group id="hotspot" title={tr('Wi-Fi extender')} hint={<HotspotHint />} foldedHint>
+                    <HotspotSettings styles={styles} />
                   </Group>
                 )}
                 {ssh && (
@@ -543,7 +555,7 @@ export default function SettingsPage() {
                           )}
                           <p className={styles.dim}>
                             {slic3rPlans(planner)
-                              ? tr("Not with OpenMower's slic3r planner, it plans no leftovers.")
+                              ? tr("Not with OpenMower's Slic3r planner, it plans no leftovers.")
                               : tr("It goes out again by itself if more than 0.3 m² it can reach was left, at most 15 minutes after the end, otherwise not at all. Not in the rain or with an emergency stop. It doesn't wait for daylight: after a mow that ended at dusk it goes out in the dark.")}
                           </p>
                         </>
@@ -604,6 +616,7 @@ export default function SettingsPage() {
                       <DockgeUpdateGuide />
                     </>
                   )}
+                  <OsKernel />
                   <OpenMowerBack />
                   <OsCount />
                   {appByOs && <AppVersion />}

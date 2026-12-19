@@ -1,4 +1,4 @@
-import {fromBase64} from '../base64';
+import {fromBase64, toBase64} from '../base64';
 import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC, TOPIC} from '../openmower';
 import {sha256Js} from '../sha256';
 import {demoFlags} from './flags';
@@ -7,7 +7,8 @@ import {demoFlags} from './flags';
 // answers it. The demo is an OpenMower and has none, a test switches them on before the page loads
 // (window.mowbiteDemoObstacles), a reason in window.mowbiteDemoSight takes their sight (TOO_DARK, say). Two entries
 // have a small photo of the garden, the person was seen with photos off. The platform can stop for them and drive
-// around them, the ball was driven around. A bird comes once the job is over, on no job
+// around them, the ball was driven around. A bird comes once the job is over, on no job. An emergency gets a photo
+// (EMERGENCY_PHOTO, emergency.image) while emergency_photos is on, off deletes them
 
 // a hedgehog and a ball on the lawn, 160 x 120
 const PHOTOS: Record<string, Uint8Array> = {
@@ -31,6 +32,11 @@ const sightNow = () => {
   return typeof reason === 'string' ? {ok: false, reason} : {ok: true, reason: null};
 };
 const invalid = (field: string, message: string) => Object.assign(new Error(message), {code: -32602, data: {field, reason: 'INVALID'}});
+const piece = (bytes: Uint8Array, p: unknown) => {
+  const {offset = 0, size = PIECE} = (p ?? {}) as {offset?: number; size?: number};
+  const part = bytes.subarray(offset, offset + Math.min(size, PIECE));
+  return {size: bytes.length, offset, data: toBase64(part), sha256: sha256Js(bytes), type: 'image/jpeg'};
+};
 
 // now: the demo's clock in unix s. param: the obstacle settings as params.set has them. jobAt: the job it was on at a
 // time, null while on none
@@ -49,9 +55,23 @@ export function demoObstacles(
   ];
   let n = 0;
   let birdDue = true;
+  // the names of the emergency photos kept, all the ball's picture
+  const kept = new Set<string>();
   const cleared = (obstacle_id: number | null) =>
     deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: now(), type: 'OBSTACLES_CLEARED', obstacle_id, severity: 'info', resume: 'auto'}));
   return {
+    // the photo of an EMERGENCY (its event id), the event to log
+    emergencyPhoto(emergency_id: string) {
+      if (!param('emergency_photos')) return null;
+      const name = `emergency-${emergency_id}`;
+      kept.add(name);
+      const image = {name, sha256: sha256Js(PHOTOS.ball), bytes: PHOTOS.ball.length, type: 'image/jpeg'};
+      return {type: 'EMERGENCY_PHOTO', emergency_id, camera_id: 'stereo', image, severity: 'info', resume: 'auto'};
+    },
+    // params.set: emergency_photos off deletes them all
+    paramsChanged() {
+      if (!param('emergency_photos')) kept.clear();
+    },
     // the bird, seen once the job is over (s: the demo's clock in unix s)
     home(s: number) {
       if (!birdDue) return;
@@ -60,7 +80,13 @@ export function demoObstacles(
       deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: s, type: 'OBSTACLE_SEEN', obstacle_id: 5, kind: 'ANIMAL', severity: 'info'}));
     },
     // what mower_logic has of them, at first on the map with photos
-    params: {'/mower_logic/obstacle_mode': 1, '/mower_logic/obstacle_sensitivity': 1, '/mower_logic/obstacle_photos': 1, '/mower_logic/obstacle_photos_people': 0},
+    params: {
+      '/mower_logic/obstacle_mode': 1,
+      '/mower_logic/obstacle_sensitivity': 1,
+      '/mower_logic/obstacle_photos': 1,
+      '/mower_logic/obstacle_photos_people': 0,
+      '/mower_logic/emergency_photos': 1,
+    },
     methods: {
       [RPC.obstaclesList]: (p: unknown) => {
         const since = (p as {since?: number})?.since;
@@ -78,11 +104,16 @@ export function demoObstacles(
         };
       },
       [RPC.obstaclesImage]: (p: unknown) => {
-        const {name, offset = 0, size = PIECE} = (p ?? {}) as {name?: string; offset?: number; size?: number};
+        const name = (p as {name?: string})?.name;
         const bytes = name && list.some((o) => o.image?.name === name) ? PHOTOS[name] : undefined;
         if (!bytes) throw invalid('name', 'no such image');
-        const piece = bytes.subarray(offset, offset + Math.min(size, PIECE));
-        return {size: bytes.length, offset, data: btoa(String.fromCharCode(...piece)), sha256: sha256Js(bytes), type: 'image/jpeg'};
+        return piece(bytes, p);
+      },
+      [RPC.emergencyImage]: (p: unknown) => {
+        const name = (p as {name?: string})?.name;
+        if (!name || !kept.has(name))
+          throw Object.assign(new Error('photo gone'), {code: -32600, data: {event: 'EMERGENCY_IMAGE_REFUSED', reason: 'PHOTO_GONE', severity: 'info', resume: 'user'}});
+        return piece(PHOTOS.ball, p);
       },
       [RPC.obstaclesClear]: (p: unknown) => {
         const id = (p as {id?: number})?.id;

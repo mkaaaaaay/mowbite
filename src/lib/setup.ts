@@ -549,7 +549,7 @@ export const OPEN_SCREENS: Record<OpenScreen, {href: string; label: string}> = {
   ntrip: {href: '/settings#ntrip', label: 'Enter the correction service'},
   geometry: {href: '/settings#sizes', label: 'Check the sizes'},
   recording: {href: '/record', label: 'Record an area'},
-  dock: {href: '/record?station=1', label: 'Record the docking station'},
+  dock: {href: '/record?station=1', label: 'Record the dock'},
   map: {href: '/map', label: 'Open the map'},
   dock_test: {href: '/', label: 'Test docking'},
   mow: {href: '/', label: 'Start mowing'},

@@ -38,6 +38,16 @@ test.describe('cameras', () => {
     await expect(camera).not.toContainText('No picture');
   });
 
+  test("reached over the mower's own Wi-Fi: the sentence, no picture asked for", async ({page}) => {
+    await demoWith(page, 'Host', 'Os', 'Cameras');
+    await demoFlag(page, 'mowbiteDemoHotspot', 'inside');
+    await page.goto('/');
+    const camera = await onDashboard(page);
+    await demoDocked(page);
+    await expect(camera).toContainText("The live picture isn't available on the mower's Wi-Fi yet.");
+    await expect(camera.locator('img')).toHaveCount(0);
+  });
+
   test('AI view switches the boxes in the picture, only where the camera has them', async ({page}) => {
     // (a newer MowBite OS takes the switch, the plain demo is an OpenMower)
     await demoWith(page, 'Os', 'Cameras');

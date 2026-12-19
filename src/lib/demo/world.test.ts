@@ -872,8 +872,9 @@ describe('the demo mower mowing by hand as a mode, MowBite OS on a Tron', () => 
     const schema = JSON.parse(readFileSync(join(__dirname, '../os-api.schema.json'), 'utf8')) as {$defs: {robot_state: {properties: Record<string, {type: string}>}}};
     const state = (await out()).state() as unknown as Record<string, unknown>;
     expect(state).toHaveProperty('blade_running');
+    const kind = (v: unknown) => (Array.isArray(v) ? 'array' : v === null ? 'null' : typeof v);
     for (const [key, {type}] of Object.entries(schema.$defs.robot_state.properties))
-      if (key in state) expect([key, typeof state[key]]).toEqual([key, type === 'integer' ? 'number' : type]);
+      if (key in state) expect([type].flat().map((t) => (t === 'integer' ? 'number' : t)), key).toContain(kind(state[key]));
   });
 
   it('is entered from idle, measures its blade and offers nothing that sets the mower off', async () => {
@@ -1021,5 +1022,31 @@ describe('demo obstacles', () => {
     d.pass(60);
     expect((await d.rpc<Seen>(RPC.obstaclesList, {})).obstacles.map((o) => [o.id, o.job_id])[0]).toEqual([5, null]);
     expect(d.events.filter((e) => e.type === 'OBSTACLE_SEEN')).toMatchObject([{obstacle_id: 5, kind: 'ANIMAL'}]);
+  });
+});
+
+describe('the demo mower leaving a piece out, MowBite OS', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('leaves one out with retry, lists it in its state and mows it again once the area is done', () => {
+    vi.stubGlobal('window', {mowbiteDemoOs: true});
+    const d = world(true);
+    const seen: unknown[] = [];
+    for (let i = 0; i < 400 && !d.events.some((e) => e.type === 'PIECE_MOWED'); i++) {
+      d.pass(10, 1);
+      seen.push(d.state().left_out);
+    }
+    const out = d.events.find((e) => e.type === 'PIECE_LEFT_OUT');
+    expect(out).toMatchObject({reason: 'POSITION_UNSTABLE', retry: true, severity: 'warning'});
+    expect(d.events.find((e) => e.type === 'PIECE_MOWED')).toMatchObject({path: out?.path, first: out?.first, last: out?.last});
+    expect(seen).toContainEqual([{path: out?.path, first: out?.first, last: out?.last, retry: true}]);
+    expect(d.state().left_out).toEqual([]);
+  });
+
+  it('sends none without MowBite OS', () => {
+    const d = world(true);
+    d.pass(600, 1);
+    expect(d.events.some((e) => e.type === 'PIECE_LEFT_OUT')).toBe(false);
+    expect(d.state().left_out).toBeUndefined();
   });
 });

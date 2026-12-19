@@ -4,11 +4,15 @@ import {useGroupOpen} from '@/hooks/useGroupOpen';
 import {useSure} from '@/hooks/useSure';
 import {
   addEsim,
+  apnOk,
   cellularHint,
+  confirmationOk,
   dataText,
   esimOp,
+  limitOk,
   loadEsims,
   parseLpa,
+  profileNameOk,
   renameEsim,
   restartModem,
   setCellular,
@@ -23,6 +27,7 @@ import {
   type NtripWay,
 } from '@/lib/cellular';
 import {monthName} from '@/lib/dates';
+import {reasonSentence} from '@/lib/events';
 import {hostError} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {isApp} from '@/lib/native';
@@ -66,16 +71,13 @@ const JOB: Record<CellOp, [string, string]> = {
   delete: ['Deleting the profile…', "Couldn't delete the profile."],
   rename: ['Saving the name…', "Couldn't save the name."],
   restart: ['Restarting the modem…', "The modem didn't restart."],
-  apn: ['Setting the access point…', "Couldn't set the access point."],
-  sms: ['Sending an SMS…', "The SMS didn't go out."],
 };
 // the card a job shows in
 const ESIM_JOBS: CellOp[] = ['list', 'add', 'enable', 'disable', 'delete', 'rename'];
 const AT_REST = 'Changes only while the mower stands and does nothing.';
-const APN = /^[A-Za-z0-9._-]{0,63}$/;
 
 // a call of a card: locked while it runs, the host's refusal in words
-function useGo() {
+export function useGo() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const go = (call: () => Promise<unknown>) => {
@@ -88,7 +90,7 @@ function useGo() {
   return {busy, error, setError, go};
 }
 
-const ErrorLine = ({error}: {error: string | null}) =>
+export const ErrorLine = ({error}: {error: string | null}) =>
   error && (
     <p className={shared.warn} role="alert">
       {error}
@@ -96,8 +98,10 @@ const ErrorLine = ({error}: {error: string | null}) =>
   );
 
 // one of a few, its parts the same width
-function Choice<T extends string>({label, options, value, locked, pick, styles}: {
+export function Choice<T extends string>({label, bare, options, value, locked, pick, styles}: {
   label: string;
+  // the label only for screen readers, where the card's title says it
+  bare?: boolean;
   options: [T, string][];
   value: T | undefined;
   locked: boolean;
@@ -106,7 +110,7 @@ function Choice<T extends string>({label, options, value, locked, pick, styles}:
 }) {
   return (
     <>
-      <span className={styles.dim}>{tr(label)}</span>
+      {!bare && <span className={styles.dim}>{tr(label)}</span>}
       <div className={[styles.segment, local.even].join(' ')} role="group" aria-label={tr(label)}>
         {options.map(([v, name]) => (
           <button key={v} className={value === v ? styles.segmentOn : undefined} disabled={locked} onClick={() => pick(v)}>
@@ -128,7 +132,11 @@ function JobLine({job, esim, added, styles}: {job: CellJob | null | undefined; e
   return (
     <p className={shared.warn} data-cell-job="failed">
       {tr(failed)}
-      {job.message && <span className={local.told}>{job.message}</span>}
+      {job.reason ? (
+        <span className={local.told}>{reasonSentence(job.reason, 'UPDATE_REFUSED')}</span>
+      ) : (
+        job.message && <span className={local.told}>{job.message}</span>
+      )}
     </p>
   );
 }
@@ -165,7 +173,6 @@ function Connection({c, styles}: {c: Cellular; styles: Record<string, string>}) 
   const strength = c.signal?.rsrp ?? c.signal?.rssi;
   const usage = c.usage;
   const limitMb = limit.trim() === '' ? null : Number(limit);
-  const limitOk = limitMb === null || (Number.isInteger(limitMb) && limitMb >= 1);
 
   return (
     <section className={styles.card} data-cellular={c.state}>
@@ -228,13 +235,13 @@ function Connection({c, styles}: {c: Cellular; styles: Record<string, string>}) 
       )}
       <label className={styles.field}>
         {tr('Data limit per month (MB)')}
-        <input inputMode="numeric" value={limit} aria-invalid={!limitOk} onChange={(e) => setLimit(e.target.value.replace(/\D/g, ''))} />
+        <input inputMode="numeric" value={limit} aria-invalid={!limitOk(limitMb)} onChange={(e) => setLimit(e.target.value.replace(/\D/g, ''))} />
       </label>
       <p className={styles.dim}>{tr("Leave empty for no limit. Once it's used up, mobile data is blocked until next month, correction data included (SMS still go out).")}</p>
       <div className={local.buttons}>
         <button
           className={styles.pillButton}
-          disabled={locked || !limitOk || limitMb === (usage?.limit_mb ?? null)}
+          disabled={locked || !limitOk(limitMb) || limitMb === (usage?.limit_mb ?? null)}
           onClick={() => go(() => setCellular({limit_mb: limitMb}))}
           data-cell-limit
         >
@@ -247,10 +254,10 @@ function Connection({c, styles}: {c: Cellular; styles: Record<string, string>}) 
         <div className={local.stack}>
           <label className={styles.field}>
             {tr('Access point (APN)')}
-            <input value={apn} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={!APN.test(apn)} onChange={(e) => setApn(e.target.value.trim())} />
+            <input value={apn} autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={!apnOk(apn)} onChange={(e) => setApn(e.target.value.trim())} />
           </label>
           <p className={styles.dim}>{tr("Leave empty to use the profile's. Only change it if your provider asks for it.")}</p>
-          <button className={styles.pillButton} disabled={locked || !APN.test(apn) || apn === (c.apn ?? '')} onClick={() => go(() => setCellular({apn}))}>
+          <button className={styles.pillButton} disabled={locked || !apnOk(apn) || apn === (c.apn ?? '')} onClick={() => go(() => setCellular({apn}))}>
             {tr('Save')}
           </button>
           <button className={styles.pillButton} disabled={locked} onClick={() => go(restartModem)} data-cell-restart>
@@ -351,10 +358,10 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
                     )}
                     <label className={styles.field}>
                       {tr('Name')}
-                      <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} />
+                      <input value={name} maxLength={32} aria-invalid={!profileNameOk(name.trim())} onChange={(e) => setName(e.target.value)} />
                     </label>
                     <p className={styles.dim}>{tr('Up to 32 characters, only on the mower.')}</p>
-                    <button className={styles.pillButton} disabled={locked || name.trim() === (p.name ?? '')} onClick={() => go(() => renameEsim(p.iccid, name.trim()))}>
+                    <button className={styles.pillButton} disabled={locked || !profileNameOk(name.trim()) || name.trim() === (p.name ?? '')} onClick={() => go(() => renameEsim(p.iccid, name.trim()))}>
                       {tr('Save name')}
                     </button>
                     {p.enabled ? (
@@ -529,7 +536,7 @@ function AddEsim({styles, onClose}: {styles: Record<string, string>; onClose: ()
             {way !== 'type' && <p data-esim-server>{tr('Code from {server}', {server: code.server})}</p>}
             <label className={styles.field}>
               {tr('Confirmation code')}
-              <input value={confirmation} maxLength={32} autoComplete="off" onChange={(e) => setConfirmation(e.target.value)} />
+              <input value={confirmation} maxLength={32} autoComplete="off" aria-invalid={!confirmationOk(confirmation.trim())} onChange={(e) => setConfirmation(e.target.value)} />
             </label>
             <p className={styles.dim}>{tr('Only if your provider gave you one.')}</p>
           </>
@@ -541,7 +548,7 @@ function AddEsim({styles, onClose}: {styles: Record<string, string>; onClose: ()
         <p className={styles.dim}>{tr("The code only goes to the mower. It isn't shown again, the app doesn't keep it.")}</p>
         <ErrorLine error={error} />
         <div className={local.buttons}>
-          <button className={styles.pillButton} data-primary disabled={!code || busy} onClick={download} data-esim-download>
+          <button className={styles.pillButton} data-primary disabled={!code || busy || !confirmationOk(confirmation.trim())} onClick={download} data-esim-download>
             {tr('Download the profile')}
           </button>
           <button className={styles.pillButton} disabled={busy} onClick={onClose}>

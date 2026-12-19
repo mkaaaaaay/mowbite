@@ -111,6 +111,16 @@ export function responseTopic(): string | null {
   return id ? `${TOPIC.rpcResponse}/${id}` : null;
 }
 
+// this device's own branch on MowBite OS: only its account may write the request and read the answer there (the broker
+// sees to it), so the mower knows who calls. the answer's address names this client. null without an access or MQTT 5
+// (the demo mower has no version to tell)
+export function appBranch(): {request: string; response: string} | null {
+  const {username, clientId} = getMqttClient().options ?? {};
+  if (!username || !clientId || !(mqtt5() || isDemo())) return null;
+  const branch = `rpc/app/${username}`;
+  return {request: `${branch}/request`, response: `${branch}/response/${clientId}`};
+}
+
 // what system.info told: the mower is OpenMower (no system.info) or MowBite OS with the MQTT version of its bridge.
 // OpenMower over MQTT 5 goes back to 3.1.1 at once, a change on MowBite OS counts from the next connection
 export function noteMqtt(said: 'openmower' | {mqtt?: number}) {
@@ -124,6 +134,23 @@ export function noteMqtt(said: 'openmower' | {mqtt?: number}) {
 
 // what the broker says to a login it doesn't take: 3.1.1 5, MQTT 5 0x86 or 0x87
 const REFUSED = [5, 0x86, 0x87];
+
+// a connection without an access turned down: only the broker's listener for the mower's own Wi-Fi does that, a device
+// signs in elsewhere first
+let away = false;
+const awayListeners = new Set<() => void>();
+function setAway(now: boolean) {
+  if (away === now) return;
+  away = now;
+  awayListeners.forEach((l) => l());
+}
+export const turnedAway = {
+  subscribe(l: () => void) {
+    awayListeners.add(l);
+    return () => awayListeners.delete(l);
+  },
+  get: () => away,
+};
 
 // the access kept for the mower this broker showed last (logged in on MowBite OS), read anew for every try: another tab
 // may have logged in or out meanwhile
@@ -193,15 +220,18 @@ function connect(): MqttClient {
     connectedVersion = c.options.protocolVersion ?? 4;
     acked = true;
     shut = 0;
+    setAway(false);
     accessConnected(c.options.password ? String(c.options.password) : null);
   });
   c.on('error', (e) => {
     // turned down with this device's access: the next tries go without it, the status then tells whose (lib/auth/access)
-    if (!acked && c.options.password && 'code' in e && REFUSED.includes(e.code as number)) {
+    const refused = !acked && 'code' in e && REFUSED.includes(e.code as number);
+    if (refused && c.options.password) {
       accessTurnedDown(String(c.options.password));
       c.options.username = c.options.password = undefined;
       return;
     }
+    if (refused) setAway(true);
     if (c.options.protocolVersion !== 5 || nextVersion !== 5 || acked || !('code' in e) || typeof e.code !== 'number' || e.code <= 0) return;
     // (mqtt.js tries again a second later, with 3.1.1 then)
     back();

@@ -32,22 +32,22 @@ test.describe('planner settings during a mow', () => {
   test("switching to OpenMower's slic3r planner asks first, back to MowBite doesn't", async ({page}) => {
     await openMap(page);
     await unfoldAll(page);
-    const sheet = page.getByRole('alertdialog', {name: "Plan with OpenMower's slic3r planner?"});
+    const sheet = page.getByRole('alertdialog', {name: "Plan with OpenMower's Slic3r planner?"});
     const job = page.getByRole('alertdialog', {name: 'Save during a mow?'});
     const mowbite = page.getByText('The MowBite Planner, with the settings below.');
     await expect(mowbite).toBeVisible();
 
-    await page.getByRole('button', {name: 'slic3r (OpenMower)'}).click();
+    await page.getByRole('button', {name: 'Slic3r (OpenMower)'}).click();
     await expect(sheet).toContainText('without the collision check');
     await sheet.getByRole('button', {name: 'Cancel'}).click();
     await expect(sheet).toHaveCount(0);
     await expect(job).toHaveCount(0);
     await expect(mowbite).toBeVisible();
 
-    await page.getByRole('button', {name: 'slic3r (OpenMower)'}).click();
+    await page.getByRole('button', {name: 'Slic3r (OpenMower)'}).click();
     await sheet.getByRole('button', {name: 'Switch'}).click();
     await job.getByRole('button', {name: 'Save anyway'}).click();
-    await expect(page.getByText("OpenMower's slic3r planner, as without MowBite", {exact: false})).toBeVisible();
+    await expect(page.getByText("OpenMower's Slic3r planner, as without MowBite", {exact: false})).toBeVisible();
 
     await page.getByRole('button', {name: 'MowBite', exact: true}).click();
     await job.getByRole('button', {name: 'Save anyway'}).click();

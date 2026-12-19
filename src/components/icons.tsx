@@ -355,6 +355,16 @@ export function CameraIcon({size = 20, off = false}: IconProps & {off?: boolean}
   );
 }
 
+// a microphone
+export function MicIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
 // corners of a box around a dot: what the mower recognises in its picture
 export function DetectIcon({size = 20, off = false}: IconProps & {off?: boolean}) {
   return (

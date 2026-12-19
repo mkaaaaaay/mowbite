@@ -79,7 +79,8 @@ export const saveSpeaker = (present: boolean) => callRpc<Pick<Sounds, 'speaker' 
 export const loadSounds = () => callRpc<Sounds>(RPC.soundList).then(hear);
 export const playSound = (situation: string) => callRpc<{situation: string; seconds: number}>(RPC.soundPlay, {situation});
 export const stopSound = () => callRpc(RPC.soundStop);
-export const setVolume = (volume: number) => callRpc<{volume: number}>(RPC.soundVolume, {volume});
+// the volume of the sounds and, from api 108, that of talking through the mower: read without either, set with one or both
+export const soundVolumes = (set: {volume?: number; talk?: number} = {}) => callRpc<{volume: number; talk?: number}>(RPC.soundVolume, set);
 // the own sound deleted, the situation's sound after it: the vendor's or none
 export const deleteSound = (situation: string) =>
   callRpc<{situation: string; source: 'vendor' | null; file: SoundFile | null}>(RPC.soundDelete, {situation});

@@ -917,6 +917,11 @@
   pointer-events: none;
 }
 
+/* fainter behind text that stands right on the background (the guides) */
+:global(body:has([data-free-text])) .falling {
+  opacity: 0.3;
+}
+
 .fall {
   position: absolute;
   top: -30px;

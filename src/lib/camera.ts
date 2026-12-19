@@ -223,19 +223,20 @@ async function ask(url: string, init: RequestInit, stop = new AbortController())
   }
 }
 
-// WebRTC over WHEP: an offer for video only to the url, its answer back, the session ended at its address (the
-// Location header) when done. no ice servers: in the home network the mower's own candidates reach it. ended: the
-// connection is over without having been closed from here. shown: told each new picture where a page needs to know
-// (eachFrame), nothing is watched without it
-export async function playWhep(url: string, video: HTMLVideoElement, ended: () => void, shown?: (at: number) => void): Promise<() => Promise<void>> {
-  const pc = new RTCPeerConnection();
+// a WebRTC session on pc, its transceivers set (WHEP to watch, WHIP to send): the offer to the url, its answer back (its
+// sdp through edit), the session ended at its address (the Location header) when done. no ice servers: in the home network
+// the mower's own candidates reach it. ended: the connection is over without having been closed from here
+export async function webrtcSession(
+  url: string,
+  pc: RTCPeerConnection,
+  ended: () => void,
+  edit = (sdp: string) => sdp,
+): Promise<() => Promise<void>> {
   let session: string | null = null;
   let over = false;
-  let unwatch: (() => void) | null = null;
   // (the session first: the connection closed before it, its address has nothing left to end and says 404)
   const close = async () => {
     over = true;
-    unwatch?.();
     if (session) {
       const at = new URL(session, url);
       if (!at.search) at.search = new URL(url).search;
@@ -249,22 +250,18 @@ export async function playWhep(url: string, video: HTMLVideoElement, ended: () =
     ended();
   };
   try {
-    pc.addTransceiver('video', {direction: 'recvonly'});
-    pc.ontrack = (e) => {
-      video.srcObject = e.streams[0] ?? new MediaStream([e.track]);
-    };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') gone();
     };
-    await pc.setLocalDescription(await pc.createOffer());
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
     await gathered(pc, 2000);
     const res = await ask(url, {method: 'POST', headers: {'Content-Type': 'application/sdp'}, body: pc.localDescription!.sdp});
     session = res.headers.get('Location');
-    await pc.setRemoteDescription({type: 'answer', sdp: await res.text()});
-    if (shown) unwatch = eachFrame(video, pc, shown);
+    await pc.setRemoteDescription({type: 'answer', sdp: edit(await res.text())});
     // the mower ending the session closes its side at once, the connection counts as failed only a quarter of a
     // minute later
-    const secured = pc.getReceivers()[0]?.transport;
+    const secured = pc.getReceivers()[0]?.transport ?? pc.getSenders()[0]?.transport;
     if (secured)
       secured.onstatechange = () => {
         if (secured.state === 'closed') gone();
@@ -274,6 +271,23 @@ export async function playWhep(url: string, video: HTMLVideoElement, ended: () =
     throw e;
   }
   return close;
+}
+
+// video over WHEP (webrtcSession). shown: told each new picture where a page needs to know (eachFrame), nothing is
+// watched without it
+export async function playWhep(url: string, video: HTMLVideoElement, ended: () => void, shown?: (at: number) => void): Promise<() => Promise<void>> {
+  const pc = new RTCPeerConnection();
+  pc.addTransceiver('video', {direction: 'recvonly'});
+  pc.ontrack = (e) => {
+    video.srcObject = e.streams[0] ?? new MediaStream([e.track]);
+  };
+  const close = await webrtcSession(url, pc, ended);
+  if (!shown) return close;
+  const unwatch = eachFrame(video, pc, shown);
+  return async () => {
+    unwatch();
+    await close();
+  };
 }
 
 // tells each new picture of a webrtc stream with its time (clock), never a later one than it came at: the time a
@@ -320,7 +334,7 @@ function eachFrame(video: HTMLVideoElement, pc: RTCPeerConnection, shown: (at: n
 }
 
 // the offer goes with all its candidates at once, the mower takes no later ones
-function gathered(pc: RTCPeerConnection, ms: number): Promise<void> {
+export function gathered(pc: RTCPeerConnection, ms: number): Promise<void> {
   if (pc.iceGatheringState === 'complete') return Promise.resolve();
   return new Promise((done) => {
     const timer = setTimeout(done, ms);

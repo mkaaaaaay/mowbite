@@ -1,4 +1,5 @@
 import {nearClock} from './dates';
+import {reasonText, type MowerEvent} from './events';
 import {tr} from './i18n';
 import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
 import {callRpc} from './rpc';
@@ -86,9 +87,19 @@ export const wouldStop = (list: Obstacle[]) => list.filter((o) => o.action === '
 export const loadObstacles = (since?: number) => callRpc<ObstacleList>(RPC.obstaclesList, since === undefined ? {} : {since});
 export const clearObstacles = (id?: number) => callRpc<{removed: number}>(RPC.obstaclesClear, id === undefined ? {} : {id});
 export const obstaclePhoto = (image: ObstacleImage) => rpcImage(RPC.obstaclesImage, image, 'image/jpeg', PHOTO_PIECE, PHOTO_BYTES);
+// the photo from just before an emergency (EMERGENCY_PHOTO, api 103), in pieces like an obstacle's; only to look at, never
+// for a support package, a backup or an export
+export const emergencyPhoto = (image: ImageRef) => rpcImage(RPC.emergencyImage, image, 'image/jpeg', PHOTO_PIECE, PHOTO_BYTES);
+// the photo of an EMERGENCY among the events around it, by its id
+export function photoOf(emergency: MowerEvent, events: MowerEvent[]): ImageRef | null {
+  if (emergency.type !== 'EMERGENCY') return null;
+  const e = events.find((p) => p.type === 'EMERGENCY_PHOTO' && p.emergency_id === emergency.id);
+  const i = (e?.image ?? null) as {name?: unknown; sha256?: unknown; bytes?: unknown} | null;
+  return i && typeof i.name === 'string' && typeof i.sha256 === 'string' && typeof i.bytes === 'number' ? {name: i.name, sha256: i.sha256, bytes: i.bytes} : null;
+}
 // the photos of the entries cleared (id, null: all of them) aren't kept any more
 export const forgetPhotos = (list: Obstacle[], id: number | null) =>
-  list.forEach((o) => (id === null || o.id === id) && o.image && forgetImage(o.image.sha256));
+  list.forEach((o) => (id === null || o.id === id) && o.image && forgetImage(RPC.obstaclesImage, o.image.sha256));
 
 const newestFirst = (a: Obstacle, b: Obstacle) => b.last_t - a.last_t || b.id - a.id;
 
@@ -97,6 +108,14 @@ export const lostSince = (sight: Sight | undefined, before: number | undefined, 
 // whether the banner warns in that state: not while the mower leaves the dock without a heading yet, the note before
 // the start said so and the heading comes on the way out
 export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && state === 'UNDOCKING');
+// the sensor os_obstacle_sight in words: ok, off, or why it can't see (STATUS_MISSING: the logic gets no status, api 101)
+export function sightValue(v: string): string {
+  if (v === 'ok') return tr('Sees');
+  if (v === 'off') return tr('Off');
+  if (v === 'STATUS_MISSING') return tr('Obstacle detection not reporting');
+  const text = reasonText({id: '', t: 0, type: 'OBSTACLE_SIGHT', reason: v});
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
 // the head once vision.obstacles.* is gone from the methods (the detection process stopped): the sensors can't see, said
 // like any sight lost. none where the mower never had detection
 export const detectionGone = <H extends Pick<ObstacleList, 'sight'>>(head: H | undefined): H | undefined =>

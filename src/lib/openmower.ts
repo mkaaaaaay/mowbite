@@ -47,6 +47,7 @@ export const MOWBITE_OS = 'mowbite-os';
 export const RPC = {
   // what this mower answers, newer OpenMower versions only
   methods: 'rpc.methods',
+  appMethods: 'rpc.app_methods',
   // what runs on the mower, MowBite OS only (lib/mowerOs)
   systemInfo: 'system.info',
   // the map checked after MowBite OS went back to an older backup of its data, mowing by itself is free again (api 58)
@@ -92,9 +93,14 @@ export const RPC = {
   cameraStream: 'camera.stream',
   // a camera locked after a crash while it ran, back on (api 64)
   cameraUnlock: 'camera.unlock',
+  // talking through the mower's speaker, only over this device's own branch (rpc.app_methods, lib/talk)
+  talkStart: 'talk.start',
+  talkStop: 'talk.stop',
   // what the obstacle sensors saw, kept on the mower with a photo each, where the platform has such a sensor (lib/obstacles)
   obstaclesList: 'vision.obstacles.list',
   obstaclesImage: 'vision.obstacles.image',
+  // the photo of EMERGENCY_PHOTO (api 103), never for a support package or an export
+  emergencyImage: 'emergency.image',
   obstaclesClear: 'vision.obstacles.clear',
   // the mower's sizes, MowBite OS only: kept by it, its planner only shows them (lib/mowerBody)
   geometry: 'robot.geometry.get',
@@ -132,6 +138,9 @@ export const RPC = {
   hostWifiSet: 'host.wifi_set',
   // root's login over ssh, on a mower whose host manages it (lib/hostOs)
   hostSsh: 'host.ssh',
+  // the mower as a Wi-Fi extender for devices near it, the password in the box (lib/hotspot)
+  hostHotspotGet: 'host.hotspot_get',
+  hostHotspotSet: 'host.hotspot_set',
   // the modem and its eSIM profiles, on a mower that has one (lib/cellular)
   hostCellularGet: 'host.cellular_get',
   hostCellularSet: 'host.cellular_set',
@@ -356,6 +365,10 @@ export const COMMAND: Record<string, {method: string; params?: Record<string, un
 // MowBite OS names its actions and mower_logic's settings its own way from this api on (/logic/<name>); its bridge
 // still speaks OpenMower's names unless turned off (openmower_names). The app keeps OpenMower's inside
 export const OWN_NAMES_API = 70;
+// from this api on MowBite OS leaves out a piece where the position is lost again (PIECE_LEFT_OUT)
+export const LEFT_OUT_API = 105;
+// the Wi-Fi extender's settings from this api on, where MowBite OS has it as a repeater in the home network
+export const HOTSPOT_API = 113;
 export const OWN_LOGIC = '/logic/';
 const ownIds = Object.entries(COMMAND).map(([id, c]): [string, string] => [id, c.variant ? `${c.method}:${c.variant}` : c.method]);
 const OWN_ID = new Map(ownIds);

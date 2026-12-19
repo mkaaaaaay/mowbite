@@ -15,6 +15,9 @@ export interface MowerState {
   current_area?: number;
   current_path?: number;
   current_path_index?: number;
+  // MowBite OS (api 105): pieces of the plan left out, and the one of them mowed again now
+  left_out?: {path: number; first: number; last: number; retry: boolean}[];
+  retry?: {path: number; first: number; last: number; index: number} | null;
   emergency: number;
   is_charging: number;
   rain_detected: number;

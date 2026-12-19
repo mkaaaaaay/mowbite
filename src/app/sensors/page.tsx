@@ -28,11 +28,14 @@ import BatteryHistory from './BatteryHistory';
 import {emergencyText} from '@/lib/events';
 import {gpsOffNow} from '@/lib/gpslog';
 import {fmt, tr, useLang} from '@/lib/i18n';
+import {sightValue} from '@/lib/obstacles';
 
 // sensors that get their own card instead of the generic one
 const BATTERY_IDS = new Set(['om_v_battery', 'om_v_charge', 'om_charge_current', 'om_charge_state']);
-// what MowBite OS's text sensor os_ntrip_state says, translated; any other text as it comes
+// what MowBite OS's text sensors os_ntrip_state and os_obstacle_sight say, translated; any other text as it comes
 const NTRIP_STATES = ['off', 'waiting', 'connecting', 'connected', 'rejected'];
+const textValue = (id: string, v: string | undefined) =>
+  v === undefined ? '–' : id === 'os_obstacle_sight' ? sightValue(v) : NTRIP_STATES.includes(v) ? tr(v) : v;
 const MOTOR_IDS = new Set(['om_mow_motor_current', 'om_mow_motor_rpm']);
 const GPS_ID = 'om_gps_accuracy';
 // xbot_positioning reports 999 when there's no fix
@@ -308,7 +311,7 @@ export default function SensorsPage() {
                     return (
                       <Card key={o.sensor_id} title={tr(o.sensor_name)}>
                         <strong className={[styles.big, out(o, values[o.sensor_id]) ? styles.error : ''].join(' ')}>
-                          {numeric ? `${fmt(v, digitsOf(o))} ${unitOf(o)}` : NTRIP_STATES.includes(values[o.sensor_id]) ? tr(values[o.sensor_id]) : (values[o.sensor_id] ?? '–')}
+                          {numeric ? `${fmt(v, digitsOf(o))} ${unitOf(o)}` : textValue(o.sensor_id, values[o.sensor_id])}
                         </strong>
                         {numeric && <Sparkline samples={history[o.sensor_id]} digits={digitsOf(o)} unit={unitOf(o)} />}
                       </Card>

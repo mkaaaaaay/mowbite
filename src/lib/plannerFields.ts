@@ -366,9 +366,9 @@ export const FIELDS: Record<string, Field> = {
   },
   planner: {
     label: 'Planner',
-    help: "Which planner works out the plans of all areas: the MowBite Planner with the settings here, or OpenMower's own slic3r planner as without MowBite, with OpenMower's outline passes, lane spacing and mow angles and no collision check. It applies from the next plan.",
+    help: "Which planner works out the plans of all areas: the MowBite Planner with the settings here, or OpenMower's own Slic3r planner as without MowBite, with OpenMower's outline passes, lane spacing and mow angles and no collision check. It applies from the next plan.",
     group: 'fine',
-    choices: {mowbite: 'MowBite', slic3r: 'slic3r (OpenMower)'},
+    choices: {mowbite: 'MowBite', slic3r: 'Slic3r (OpenMower)'},
   },
 };
 
@@ -395,15 +395,16 @@ export const DROPPED_CHOICES: Record<string, string[]> = {fill_pattern: ['auto']
 export const COUNTED = ['angle_steps', 'finished_mows'];
 // not offered on MowBite OS until it's cleared there (masterplan 3.4 F4)
 const NOT_ON_OS = ['skip_lanes'];
-// left out everywhere: the drive (slope and reverse drive backwards, set only with the app's warning once it has one)
-export const HIDDEN = ['drive'];
+// left out everywhere until the app has a warning for them: the drive (slope and reverse drive backwards), the running
+// blade reaching over navigation areas beside the lawn
+export const HIDDEN = ['drive', 'blade_over_navigation'];
 // a setting left out of every menu and list: one of HIDDEN, or one the planner says it goes without (ignored; the planner
 // menu shows the recorded outline pass and backing out anyway, with why)
 export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDEN.includes(key) || !!s?.ignored;
 // the planner's reasons for going without backing out, by how they begin
 const BACK_OUT_WHY: [string, string][] = [
   ["OpenMower's FTC drives forwards only", 'OpenMower on this mower drives a plan forward only.'],
-  ['planner slic3r', 'Not with the planner "slic3r (OpenMower)".'],
+  ['planner slic3r', 'Not with the planner "Slic3r (OpenMower)".'],
   ['no body set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
   ['MowBite OS: drives forwards only', 'MowBite OS drives forward only for now.'],
 ];
