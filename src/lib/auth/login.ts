@@ -445,7 +445,7 @@ async function boxCall<T>(method: string, params: object, timeoutMs?: number): P
 
 // the methods MowBite OS takes only in the box once the login is set. the status names its own (confirm): one in either
 // goes in the box, a newer mower's list never makes it less
-export const IN_BOX = new Set(['auth.disarm', 'auth.revoke', 'auth.grant_ha', 'auth.change_password', 'host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.esim_add', 'ntrip.set', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove']);
+export const IN_BOX = new Set(['auth.disarm', 'auth.revoke', 'auth.grant_ha', 'auth.change_password', 'host.ssh', 'host.hotspot_get', 'host.hotspot_set', 'host.usb_mode', 'host.wifi_set', 'host.esim_add', 'ntrip.set', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove', 'notify.test']);
 // the login on as far as this device can tell: set, or unset where none can open a box, a status it doesn't understand,
 // and while the state isn't known yet but this device keeps an access for a mower on the address. a secret never goes
 // out in the clear then

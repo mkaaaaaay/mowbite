@@ -127,7 +127,7 @@ MowBite has to run on the mower too, the app talks to it over your home network.
 ## MowBite OS
 
 On an Airseekers Tron, MowBite runs on [MowBite OS](https://github.com/mkaaaaaay/mowbite-os), a system of its own in
-place of the mower's software, put on with the [MowBite OS installer](https://github.com/mkaaaaaay/mowbite-installer).
+place of the mower's software, put on with the [MowBite OS installer](https://github.com/mkaaaaaay/airseekers-tron-installer).
 There MowBite comes with the system and needs no container. The app then also shows the setup with its safety steps,
 the updates of MowBite OS and the mower's cameras. MowBite OS is at an early stage and not ready for everyday use yet.
 
@@ -187,7 +187,7 @@ The Android app is the same build packed with [Capacitor](https://capacitorjs.co
 
 - [MowBite OS](https://github.com/mkaaaaaay/mowbite-os): the software that runs the mower: positioning, mowing,
   docking and updates.
-- [MowBite OS installer](https://github.com/mkaaaaaay/mowbite-installer): puts MowBite OS on an Airseekers Tron over
+- [MowBite OS installer](https://github.com/mkaaaaaay/airseekers-tron-installer): puts MowBite OS on an Airseekers Tron over
   USB and takes it back to the vendor system.
 - [MowBite Planner](https://github.com/mkaaaaaay/mowbite-planner): the mowing planner, it keeps the whole mower away
   from edges and obstacles, not just its middle.

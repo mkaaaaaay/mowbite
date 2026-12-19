@@ -167,6 +167,7 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
     setBusy(true);
     try {
       await apply(f, v, os);
+      if (v === false) f.off?.();
     } catch (e) {
       setError(e instanceof NotKept ? e.message : answerError(e));
     } finally {
@@ -396,9 +397,11 @@ export function ParamGroupRows({
   max?: Record<string, number>;
   offered?: Record<string, number[]>;
 }) {
+  const methods = useRpcMethods();
   return (
     <div className={`${local.rows} ${local.inGroup}`}>
       {groupFields(group, params, os).map((f) => {
+        if (f.method && !methods?.has(f.method)) return null;
         const m = max?.[f.key];
         const o = offered?.[f.key];
         return o && o.length < 2 ? null : <ParamRow key={f.key} field={{...f, ...(m !== undefined && {max: m, osMax: m}), offered: o}} os={os} />;

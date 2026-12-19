@@ -9,6 +9,7 @@ import {
   seenOnJob,
   detectionGone,
   sightLost,
+  sightValue,
   sightWarns,
   sinceOf,
   withoutObstacle,
@@ -127,5 +128,11 @@ describe('the detection gone', () => {
     expect(sightLost(gone, 1000, 6000)).toBe(gone.sight);
     expect(sightLost(detectionGone({...head, mode: 'off'}), 1000, 9000)).toBeUndefined();
     expect(detectionGone(undefined)).toBeUndefined();
+  });
+});
+
+describe('the sensor of the sight', () => {
+  it('says ok, off, a missing status and why it cannot see in words', () => {
+    expect(['ok', 'off', 'STATUS_MISSING', 'TOO_DARK'].map(sightValue)).toEqual(['Sees', 'Off', 'Obstacle detection not reporting', 'Too dark to see']);
   });
 });

@@ -89,4 +89,74 @@ describe("the demo's host", () => {
       expect(said).toEqual([]);
     });
   });
+
+  describe('the hotspot', () => {
+    const hotspot = (flag?: string) => {
+      if (flag) vi.stubGlobal('window', {mowbiteDemoHotspot: flag});
+      const made = host();
+      vi.unstubAllGlobals();
+      return {...made, get: () => made.h.boxMethods[RPC.hostHotspotGet]({}) as {password: string | null; limits: object}, set: (p: object) => made.h.boxMethods[RPC.hostHotspotSet](p)};
+    };
+    const status = (h: ReturnType<typeof host>) => JSON.parse(h.h.retained(TOPIC.hostStatus)![0][1]).hotspot;
+
+    it('starts off without a name and a password, its status without the password and the limits', () => {
+      const m = hotspot();
+      expect(status(m)).toMatchObject({state: 'off', mode: 'off', ssid: null, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 8});
+      expect(status(m)).not.toHaveProperty('supported');
+      expect(status(m)).not.toHaveProperty('password');
+      expect(status(m)).not.toHaveProperty('limits');
+      expect(m.get()).toMatchObject({password: null, limits: expect.objectContaining({ssid_max: 32, max_devices: [8, 8], modes: ['off', 'extender']})});
+      const listed = JSON.parse(m.h.retained(TOPIC.hostStatus)![0][1]).methods;
+      expect(listed).not.toContain(RPC.hostHotspotGet);
+      expect(listed).not.toContain(RPC.hostHotspotSet);
+      expect(m.h.methods).not.toHaveProperty(RPC.hostHotspotSet);
+    });
+
+    it('makes up a name and a password when it is first turned on', () => {
+      const m = hotspot();
+      expect(m.set({mode: 'extender'})).toMatchObject({ssid: 'MowBite-DEMO', password: expect.stringMatching(/^.{16}$/)});
+      expect(m.set({ssid: 'Shed'})).toMatchObject({ssid: 'Shed'});
+    });
+
+    it('has the mobile mode where there is a modem', () => {
+      vi.stubGlobal('window', {mowbiteDemoCellular: true});
+      const m = hotspot();
+      vi.unstubAllGlobals();
+      expect(m.get().limits).toMatchObject({modes: ['off', 'extender', 'extender_cellular']});
+      expect(m.set({mode: 'extender_cellular'})).toMatchObject({state: 'on'});
+    });
+
+    it('takes a part of the settings, tells it in its status and answers like the get', () => {
+      const m = hotspot();
+      const answer = m.set({mode: 'extender', ssid: 'Shed', max_devices: 8}) as {mode: string; ssid: string; password: string};
+      expect(answer).toMatchObject({mode: 'extender', ssid: 'Shed', password: m.get().password});
+      expect(m.said.at(-1)).toMatchObject({hotspot: {state: 'on', ssid: 'Shed', max_devices: 8}});
+      expect(m.set({mode: 'off'})).toMatchObject({state: 'off'});
+    });
+
+    it('turns a bad field down as INVALID with its name', () => {
+      const m = hotspot();
+      const invalid = (field: string) => expect.objectContaining({code: -32602, data: {field, reason: 'INVALID'}});
+      expect(() => m.set({ssid: ' x'})).toThrow(invalid('ssid'));
+      expect(() => m.set({password: 'short'})).toThrow(invalid('password'));
+      expect(() => m.set({max_devices: 4})).toThrow(invalid('max_devices'));
+      expect(() => m.set({limit_day_mb: 5})).toThrow(invalid('limit_day_mb'));
+      expect(() => m.set({mode: 'extender_cellular'})).toThrow(invalid('mode'));
+      expect(() => m.set({while_mowing: true})).toThrow(invalid('while_mowing'));
+    });
+
+    it('is not there where the flag says unsupported, and turns the settings down with NOT_YET while mowing', () => {
+      const none = hotspot('unsupported');
+      expect(status(none)).toBeNull();
+      expect(() => none.get()).toThrow(expect.objectContaining({data: expect.objectContaining({reason: 'UNSUPPORTED'})}));
+      const mowing = hotspot('mowing');
+      expect(() => mowing.set({mode: 'extender'})).toThrow(expect.objectContaining({data: expect.objectContaining({reason: 'NOT_YET'})}));
+    });
+
+    it('holds it for a reason once it is on, where the flag says held', () => {
+      const m = hotspot('held');
+      m.set({mode: 'extender'});
+      expect(status(m)).toMatchObject({state: 'held', reason: 'HOT'});
+    });
+  });
 });

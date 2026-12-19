@@ -3,6 +3,7 @@
 import {CameraIcon, DetectIcon, FitIcon, ShrinkIcon} from '@/components/icons';
 import {chooseCamera, showBoxes, useCameras} from '@/hooks/useCameras';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {useTalking} from '@/hooks/useTalk';
 import {useSure} from '@/hooks/useSure';
 import {
   afterClosed,
@@ -26,6 +27,7 @@ import {
   unlockCamera,
   type Camera,
 } from '@/lib/camera';
+import {useOverHotspot} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {useOsApi} from '@/lib/mowerOs';
 import {brokerHost} from '@/lib/mqttClient';
@@ -36,6 +38,7 @@ import {RpcError} from '@/lib/rpc';
 import {answerError, rpcErrorText} from '@/lib/rpcText';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import RemoteStop from './RemoteStop';
+import TalkButton, {TalkNote} from './TalkButton';
 import styles from './CameraView.module.css';
 
 // the picture of one of the mower's cameras, streamed only while it's shown and the page is in front; one without a
@@ -50,12 +53,16 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
   // the boxes asked for only where the camera has them and the mower takes the switch, else as the mower sends them
   const detections = camera?.detections && api >= CAMERA_DETECTIONS_API ? boxes : undefined;
   const shown = usePageShown();
+  const overHotspot = useOverHotspot();
   const [live, setLive] = useState(false);
-  const [bare, setBare] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  // (the buttons stay while talking, so the tap that stops it is always there)
+  const talking = useTalking();
+  const bare = hidden && !talking;
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useWholeScreen(box);
   if (!on) return null;
-  const playing = !!camera?.available && shown;
+  const playing = !!camera?.available && shown && !overHotspot;
   const whole = fill || full;
   const wholeText = tr(full ? 'Leave full screen' : 'Full screen');
   return (
@@ -66,7 +73,9 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
       data-no-swipe={full || undefined}
     >
       <div className={styles.picture} style={whole ? undefined : {aspectRatio: pictureRatio(list ?? [])}}>
-        {!list ? (
+        {overHotspot ? (
+          <Note title={tr('No picture')} text={tr("The live view isn't available on the mower's Wi-Fi yet. Switch to your home Wi-Fi to see it.")} />
+        ) : !list ? (
           failed ? (
             <Note title={tr('No picture')} text={failed} />
           ) : (
@@ -92,7 +101,7 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
         )}
         {!plain && (
           <>
-            <button className={styles.tap} aria-label={tr(bare ? 'Show the buttons' : 'Hide the buttons')} onClick={() => setBare(!bare)} />
+            <button className={styles.tap} aria-label={tr(bare ? 'Show the buttons' : 'Hide the buttons')} onClick={() => setHidden(!bare)} />
             <div className={styles.over}>
               {camera && list && (
                 <span className={[styles.badge, playing && live ? styles.live : ''].join(' ')}>
@@ -111,6 +120,7 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
                     <DetectIcon size={18} off={!detections} />
                   </button>
                 )}
+                {camera?.available && <TalkButton />}
                 {onHide && !full && (
                   <button aria-label={tr('Hide the camera picture')} title={tr('Hide the camera picture')} onClick={onHide}>
                     <CameraIcon size={18} off />
@@ -120,6 +130,7 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
                   {full ? <ShrinkIcon size={18} /> : <FitIcon size={18} />}
                 </button>
               </span>
+              {camera?.available && <TalkNote />}
               {list && list.length > 1 && (
                 <div className={styles.switcher} role="group" aria-label={tr('Camera')}>
                   {cameraParts(list).map((p) => (

@@ -78,10 +78,18 @@ test.describe('sounds', () => {
     await expect(home).toContainText('No sound');
     await expect(home.getByRole('button', {name: 'Listen'})).toHaveCount(0);
 
-    const slider = group.locator('input[type=range]');
+    const slider = group.getByRole('slider', {name: /^Volume/});
     await slider.fill('0');
     await expect(group).toContainText('Volume 0 %');
     await expect(group).toContainText('not even for an emergency stop');
+
+    // talking through the mower has a volume of its own (api 108)
+    const talk = group.getByRole('slider', {name: /^Talk volume/});
+    await expect(talk).toHaveValue('80');
+    await talk.fill('30');
+    await talk.blur();
+    await expect(group).toContainText('Talk volume 30 %');
+    await expect(group).toContainText('Volume 0 %');
   });
 
   test('an own sound uploaded and the manufacturer\'s back, one too large and one the mower turns down', async ({page}) => {
@@ -111,11 +119,11 @@ test.describe('sounds', () => {
     await expect(start).toContainText('Uploaded');
     await expect(start).toContainText('your own');
 
-    await start.getByRole('button', {name: "Manufacturer's sound"}).click();
+    await start.getByRole('button', {name: 'Original sound'}).click();
     await page.waitForTimeout(700);
     await start.getByRole('button', {name: 'Really delete your own sound?'}).click();
     await expect(start).toContainText('from the manufacturer');
-    await expect(start.getByRole('button', {name: "Manufacturer's sound"})).toHaveCount(0);
+    await expect(start.getByRole('button', {name: 'Original sound'})).toHaveCount(0);
   });
   test('a speaker the owner fits: asked first, no saves at once, yes through a step with the warning and the test tone', async ({page}) => {
     await demoWith(page, 'Sounds');

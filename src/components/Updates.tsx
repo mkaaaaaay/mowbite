@@ -238,7 +238,7 @@ export function LegalFooter({className}: {className?: string}) {
         {tr('Privacy policy')}
       </a>
       <span>
-        © 2026 mkay · {tr('Under the PolyForm Noncommercial 1.0.0: free to use, change and pass on for noncommercial purposes. Commercial use needs its own license. It comes with no warranty.')}{' '}
+        © 2026 mkay · {tr('Under the AGPL-3.0: free to use, change and pass on, also commercially. Whoever passes it on, or offers a changed version over a network, has to give the source under the same license. It comes with no warranty.')}{' '}
         <a href={LICENSE_URL} target="_blank" rel="noreferrer">
           {tr('License and source code')}
         </a>

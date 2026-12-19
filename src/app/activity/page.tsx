@@ -20,12 +20,13 @@ import {useSearchParams} from 'next/navigation';
 import {Suspense, useEffect, useRef, useState, type CSSProperties} from 'react';
 import styles from './page.module.css';
 import {fmt, tr, useLang} from '@/lib/i18n';
-import {PARAM, PATHS} from '@/lib/openmower';
+import {PARAM, PATHS, RPC} from '@/lib/openmower';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cachedScheduleLog, loadScheduleLog, startedBy, type LogEntry} from '@/lib/schedule';
 import {useObstacles, type ObstacleHead} from '@/hooks/useObstacles';
 import {useRpcImage} from '@/hooks/useRpcImage';
-import {obstacleLine, obstacleName, obstaclePhoto, type Obstacle, type ObstacleImage} from '@/lib/obstacles';
+import {emergencyPhoto, obstacleLine, obstacleName, obstaclePhoto, photoOf, type Obstacle, type ObstacleImage} from '@/lib/obstacles';
+import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {ObstacleDetails} from '@/components/ObstacleCard';
 import {ObstacleBadge} from '@/components/ObstacleGlyph';
 
@@ -106,6 +107,25 @@ const FIXES: Record<string, string[]> = {
 // MowBite OS's own reasons in them (no charge current, no position) and a planner without a way aren't helped by those
 const fixes = (e: MowerEvent) => (/^DOCKING_/.test(e.type) && (isReasonCode(e.reason) || e.cause) ? [] : (FIXES[e.type] ?? []));
 
+// the photo the mower kept from just before an emergency (api 103), loaded once the entry is opened
+function EmergencyPhotoOf({event, events}: {event: MowerEvent; events: MowerEvent[]}) {
+  const offered = !!useRpcMethods()?.has(RPC.emergencyImage);
+  const ref = offered ? photoOf(event, events) : null;
+  const photo = useRpcImage(ref, emergencyPhoto);
+  if (!ref) return null;
+  return (
+    <figure className={styles.emergencyPhoto} data-emergency-photo>
+      {photo.url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a data url held in memory, nothing to optimise
+        <img src={photo.url} alt={tr('Photo from just before the emergency stop')} />
+      ) : (
+        <span className={styles.dim}>{photo.failed ?? tr('Loading the photo…')}</span>
+      )}
+      <figcaption className={styles.dim}>{tr('Just before the emergency stop, from the camera facing the way it was driving. Kept on the mower only.')}</figcaption>
+    </figure>
+  );
+}
+
 // day: all events of the day (an incident's INCIDENT can come right after its run ended) and the file each came from
 function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; event: MowerEvent; state?: string; day: DayEvents}) {
   const [raw, setRaw] = useState(false);
@@ -127,6 +147,7 @@ function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; even
       {open && (
         <>
           {hint && <p>{hint}</p>}
+          <EmergencyPhotoOf event={event} events={day.events} />
           <p className={styles.facts}>{problemFacts(run, event, next).join(' · ')}</p>
           <div className={styles.problemActions}>
             {event.x !== undefined && event.y !== undefined && (

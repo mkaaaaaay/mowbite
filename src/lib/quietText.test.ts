@@ -80,8 +80,8 @@ describe('quietOffText', () => {
   it('in german', () => {
     setLangChoice('de');
     expect(quietOffText('no_datum', 'light')).toBe(
-      'Greift gerade nicht: Der Mäher kennt seinen Standort noch nicht, also auch keine Sonnenzeiten. Bis dahin leuchtet er normal.',
+      'Gerade nicht aktiv: Der Mäher kennt seinen Standort noch nicht und kann daher keine Sonnenzeiten berechnen. Bis dahin leuchtet er normal.',
     );
-    expect(quietOffText('clock_unsafe', 'sound')).toBe('Greift gerade nicht: Die Uhr des Mähers ist noch nicht verlässlich gestellt. Bis dahin spielt er normal.');
+    expect(quietOffText('clock_unsafe', 'sound')).toBe('Gerade nicht aktiv, weil die Uhr des Mähers noch nicht zuverlässig eingestellt ist. Bis dahin spielt er normal.');
   });
 });

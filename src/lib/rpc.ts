@@ -1,6 +1,6 @@
 import {withPassword} from './auth/ask';
 import {boxNeeded, confirmed} from './auth/login';
-import {getMqttClient, mqtt5, onTopic, responseTopic, withPrefix} from './mqttClient';
+import {appBranch, getMqttClient, mqtt5, onTopic, responseTopic, withPrefix} from './mqttClient';
 import {RPC, TOPIC} from './openmower';
 
 // json-rpc 2.0 over mqtt: rpc/request -> rpc/response, matched by id
@@ -32,34 +32,40 @@ export const mapChanged = (e: unknown) => e instanceof RpcError && e.code === -3
 const instance = Math.random().toString(36).slice(2, 10);
 let nextId = 1;
 const pending = new Map<string, {method: string; resolve: (v: unknown) => void; reject: (e: Error) => void}>();
-let listening = false;
+// the topics answers are listened for on
+const heard = new Set<string>();
 
+function listenOn(topic: string) {
+  if (heard.has(topic)) return;
+  heard.add(topic);
+  onTopic(topic, answer);
+}
+
+function answer(payload: Buffer) {
+  let msg: {id?: string; result?: unknown; error?: {code?: number; message: string; data?: unknown}};
+  try {
+    msg = JSON.parse(payload.toString());
+  } catch {
+    return;
+  }
+  if (!msg.id) return;
+  const waiting = pending.get(msg.id);
+  if (!waiting) return;
+  pending.delete(msg.id);
+  if (msg.error) {
+    const data = msg.error.data;
+    const fields = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
+    const e = new RpcError(waiting.method, msg.error.code ?? 0, msg.error.message, fields);
+    e.listed = isMissingMethod(e) && !!methodsNow?.has(e.method);
+    waiting.reject(e);
+  } else waiting.resolve(msg.result);
+}
+
+// with MQTT 5 the answers come to this client's own topic, from an older MowBite OS (after going back) still to all
 function ensureListening() {
-  if (listening) return;
-  listening = true;
-  const answer = (payload: Buffer) => {
-    let msg: {id?: string; result?: unknown; error?: {code?: number; message: string; data?: unknown}};
-    try {
-      msg = JSON.parse(payload.toString());
-    } catch {
-      return;
-    }
-    if (!msg.id) return;
-    const waiting = pending.get(msg.id);
-    if (!waiting) return;
-    pending.delete(msg.id);
-    if (msg.error) {
-      const data = msg.error.data;
-      const fields = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : undefined;
-      const e = new RpcError(waiting.method, msg.error.code ?? 0, msg.error.message, fields);
-      e.listed = isMissingMethod(e) && !!methodsNow?.has(e.method);
-      waiting.reject(e);
-    } else waiting.resolve(msg.result);
-  };
-  // with MQTT 5 the answers come to this client's own topic, from an older MowBite OS (after going back) still to all
-  onTopic(TOPIC.rpcResponse, answer);
+  listenOn(TOPIC.rpcResponse);
   const own = responseTopic();
-  if (own) onTopic(own, answer);
+  if (own) listenOn(own);
 }
 
 // The mower tells which methods it has (rpc.methods), asked once per page load. Calls it doesn't have
@@ -75,7 +81,7 @@ export const ASK_AGAIN_MS = 15000;
 
 export function rpcMethods(): Promise<Set<string> | null> {
   if (askAgainAt && Date.now() >= askAgainAt) {
-    methods = null;
+    methods = appList = null;
     askAgainAt = 0;
   }
   methods ??= send<string[]>(RPC.methods, [], 5000).then(
@@ -87,6 +93,25 @@ export function rpcMethods(): Promise<Set<string> | null> {
     },
   );
   return methods;
+}
+
+// the methods that go only over this device's own branch (rpc.app_methods): none on a mower without them, and none while
+// its login isn't set; null while it gave no answer. asked anew with the list above, and after no answer
+let appList: Promise<Set<string> | null> | null = null;
+export function appMethods(): Promise<Set<string> | null> {
+  const unknown = <T>(v: T) => {
+    appList = null;
+    return v;
+  };
+  appList ??= rpcMethods().then((known) => {
+    if (!known) return unknown(new Set<string>());
+    if (!known.has(RPC.appMethods)) return new Set<string>();
+    return send<string[]>(RPC.appMethods, [], 5000).then(
+      (list) => new Set(Array.isArray(list) ? list : []),
+      () => unknown(null),
+    );
+  });
+  return appList;
 }
 
 // what rpc.methods said, without waiting: undefined while it hasn't answered, null for a mower that can't tell
@@ -121,6 +146,7 @@ let stopAsking: (() => void) | undefined;
 
 function askMethodsAgain() {
   methods = null;
+  appList = null;
   askAgainAt = 0;
   stopAsking?.();
   stopAsking = askUntilAnswered(rpcMethods, (m) => methodsHeard.forEach((l) => l(m)));
@@ -196,7 +222,23 @@ export function callStop<T = unknown>(method: string, params: object, timeoutMs:
   return send<T>(method, params, timeoutMs);
 }
 
-function send<T>(method: string, params: unknown[] | object, timeoutMs: number, late?: (answer: T | RpcError) => void): Promise<T> {
+// A call only this device's account may make (talking through the mower), over its own branch: like a command never
+// sent again and never waiting for the connection. Only what rpc.app_methods names goes there
+export async function callApp<T = unknown>(method: string, params: object, timeoutMs: number): Promise<T> {
+  const via = (await appMethods())?.has(method) ? appBranch() : null;
+  if (!via) throw new RpcError(method, -32601, 'Method not found');
+  if (!getMqttClient().connected) throw new RpcError(method, 'timeout', 'offline');
+  listenOn(via.response);
+  return send<T>(method, params, timeoutMs, undefined, via);
+}
+
+function send<T>(
+  method: string,
+  params: unknown[] | object,
+  timeoutMs: number,
+  late?: (answer: T | RpcError) => void,
+  via?: {request: string; response: string},
+): Promise<T> {
   ensureListening();
   const id = `${instance}-${nextId++}`;
   const c = getMqttClient();
@@ -208,8 +250,8 @@ function send<T>(method: string, params: unknown[] | object, timeoutMs: number, 
   return new Promise<T>((resolve, reject) => {
     // with MQTT 5 the answer is asked to this client's topic alone (the connection it goes out on counts)
     const publish = () => {
-      const own = mqtt5() ? responseTopic() : null;
-      c.publish(withPrefix(TOPIC.rpcRequest), body, own ? {properties: {responseTopic: withPrefix(own)}} : {});
+      const own = via?.response ?? (mqtt5() ? responseTopic() : null);
+      c.publish(withPrefix(via?.request ?? TOPIC.rpcRequest), body, own ? {properties: {responseTopic: withPrefix(own)}} : {});
     };
     // offline the call waits for the connection and is dropped when it times out, so a map save the app
     // reported as failed can't happen later after all. subscribed again first, the answer could beat the

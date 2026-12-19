@@ -112,6 +112,9 @@ const one = (en: string, severity?: Severity): EventText => ({severity: severity
 const alone = (v: Variant): Variant => ({...v, with_reason: false});
 const alone1 = (en: string): EventText => ({severity: 'info', variants: [alone({en})]});
 
+// the ends of talking through the mower that are the one who talked letting go
+export const TALK_LET_GO = ['STOPPED', 'CLOSED'];
+
 export const EVENTS: Record<string, EventText> = {
   STATE: {
     severity: 'info',
@@ -308,7 +311,12 @@ export const EVENTS: Record<string, EventText> = {
   },
   // why MowBite OS stays down (mowbite/host/status), and its updates: why one waits or isn't installed (update.status),
   // update.* turned down. no events, their reasons come in those answers
+  // a piece of the plan left out and mowed after the rest of the area (api 105)
+  PIECE_LEFT_OUT: {severity: 'warning', variants: [alone({when: {reason: 'MANUAL'}, en: 'Piece left out', severity: 'info'}), {en: 'Piece left out'}]},
+  PIECE_MOWED: one('Left-out piece mowed'),
   HOST_OS: one("MowBite OS doesn't start", 'error'),
+  // not an event: the reasons of the extender in the host's status
+  HOTSPOT: {severity: 'info', variants: [{when: {reason: 'LOGIN'}, en: 'Wi-Fi extender off'}, {en: 'Wi-Fi extender paused'}]},
   UPDATE: one('Update on the mower'),
   UPDATE_REFUSED: one('Update request refused', 'warning'),
   // sound.* turned down, only in its answer: playing, uploading, or another upload busy
@@ -342,6 +350,45 @@ export const EVENTS: Record<string, EventText> = {
   CAMERA_CHANGED: {severity: 'info', variants: [alone({when: {available: true}, en: 'Camera picture available'}), {en: 'No camera picture'}]},
   // camera.unlock turned down, only in its answer
   CAMERA_UNLOCK_REFUSED: one('Camera not unlocked', 'warning'),
+  // talk.start turned down, only in its answer: each reason is a sentence of its own for the one holding the button
+  TALK_REFUSED: {
+    severity: 'info',
+    join: '{head} ({reason}).',
+    variants: [
+      alone({when: {reason: 'LOGIN_OPEN'}, en: 'Talking through the mower needs the login. Turn it on in Settings › Mower › Login.'}),
+      alone({when: {reason: 'EMERGENCY'}, en: "The emergency stop is on. Talking works again once it's reset."}),
+      alone({when: {reason: 'BUSY'}, en: 'Someone else is talking through the mower right now.'}),
+      alone({when: {reason: 'NO_SPEAKER'}, en: "The mower's speaker hasn't been checked yet. Check it in Settings › Mower › Sounds."}),
+      alone({when: {reason: 'MUTED'}, en: 'The talk volume is at 0. Turn it up in Settings › Mower › Sounds.'}),
+      alone({
+        when: {reason: 'NO_MEDIA_SERVER'},
+        en: "The service for picture and sound isn't running on the mower. If it stays like this, restart the mower.",
+      }),
+      alone({
+        when: {reason: 'CELLULAR'},
+        en: 'The mower is on mobile data, where talking is off to save data. It goes with the live view: Settings › Mower › Mobile data.',
+      }),
+      alone({when: {reason: 'NOT_READY'}, en: "The mower's speaker isn't ready yet. Try again in a moment."}),
+      {en: "Talking isn't possible right now"},
+    ],
+  },
+  // talk.start answered: someone talks through the mower until TALK_ENDED
+  TALK_STARTED: one('Someone is talking through the mower'),
+  // the end of talking through the mower by what ended it
+  TALK_ENDED: {
+    severity: 'info',
+    variants: [
+      alone({when: {reason: 'TIME'}, en: 'Ended after 10 minutes. Tap the button again to continue.'}),
+      alone({when: {reason: 'LOST'}, en: 'The connection to the mower broke off.'}),
+      alone({when: {reason: 'WARNING'}, en: 'Ended: the mower played a warning sound, it comes first.'}),
+      alone({when: {reason: 'EMERGENCY'}, en: 'Ended by the emergency stop.'}),
+      alone({when: {reason: 'REVOKED'}, en: 'Ended: this device was signed out or the login was turned off.'}),
+      alone({when: {reason: 'OFFLINE'}, en: 'Ended: the mower went offline.'}),
+      alone({when: {reason: 'FAILED'}, en: "Talking didn't work. Try again."}),
+      ...TALK_LET_GO.map((reason) => alone({when: {reason}, en: 'Ended'})),
+      alone({en: 'Ended'}),
+    ],
+  },
   // a new entry in the list of what the obstacle sensors saw (vision.obstacles.list), by what it is
   OBSTACLE_SEEN: {
     severity: 'info',
@@ -363,6 +410,15 @@ export const EVENTS: Record<string, EventText> = {
   },
   // the bumper stopped it, from now on it keeps out of a circle (keep_out_r) around the spot; once per hit (api 79)
   OBSTACLE_BUMPED: one('Bumped into something, it drives around the spot from now on'),
+  // the photo of the camera facing the way it drove, from just before an emergency, kept on the mower (api 103)
+  EMERGENCY_PHOTO: one('Photo of the emergency stop kept'),
+  // emergency.image turned down, only in its answer
+  EMERGENCY_IMAGE_REFUSED: {severity: 'info', variants: [{when: {reason: 'PHOTO_GONE'}, en: 'Photo gone'}, {en: 'Photo not loaded'}]},
+  // no obstacles/status for 3 s during a job, the sensors count as without sight; once per loss, ok when it's back (api 101)
+  OBSTACLE_STATUS_MISSING: {
+    severity: 'info',
+    variants: [alone({when: {ok: true}, en: 'Obstacle detection reports again'}), alone({en: 'Obstacle detection not reporting', severity: 'warning'})],
+  },
   // the obstacle sensors see again, or no longer and why, once more with at_start as a mowing job starts without sight
   OBSTACLE_SIGHT: {
     severity: 'info',
@@ -542,6 +598,19 @@ const noRoom = (when: Cond) => [
 const HAND_TYPES = ['MANUAL_MOWING_REFUSED', 'MANUAL_BLADE_OFF'];
 
 // MowBite OS's fixed names (mowbite_logic/src/reasons.cpp) and OpenMower's own (lower case, for undocking and docking)
+// why the Wi-Fi extender is held, or off for the login (the host's status, api 104)
+export const HOTSPOT_HELD: Record<string, Variant[]> = {
+  NO_FIREWALL: [r("the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, make a support package.")],
+  NO_UPLINK: [r("the mower itself is offline right now. Once it's back online, the Wi-Fi comes back on.")],
+  SETUP_AP: [r("the mower's setup Wi-Fi is on and comes first. The extender comes back once the mower is on your home Wi-Fi again.")],
+  MOWING: [r('off while the mower mows. It comes back on afterwards.')],
+  HOT: [r('the mower is too warm. The Wi-Fi comes back once it has cooled down.')],
+  RADAR_CHANNEL: [r('your home Wi-Fi is on a radar channel, where the mower may not open a Wi-Fi of its own. Set your router to a channel from 36 to 48.')],
+  AP_FAILED: [r("the mower couldn't open its Wi-Fi. It tries again in a few minutes; if it keeps failing, restart the mower.")],
+  ADDRESS_CLASH: [r("the network of the mower's Wi-Fi clashes with another network, so it stays off. If restarting the mower doesn't help, make a support package.")],
+  LOGIN: [r('the login was turned off, so the extender is off. Turn the login back on in Settings › Mower › Login.')],
+};
+
 export const REASONS: Record<string, Variant[]> = {
   path_failed: [r("couldn't follow the path")],
   // cause OUTSIDE: too close to an obstacle or an edge at the start of the way home (api 85)
@@ -640,12 +709,12 @@ export const REASONS: Record<string, Variant[]> = {
   BLADE_ON: [r('only with the blade off')],
   ALARM: [r('the alarm is still on, clear it first')],
   // CAMERA_REFUSED and CAMERA_CHANGED (api 98): over the modem without live_cellular
-  CELLULAR: [r('to save data, the live picture over mobile data is off. You can turn it on under Settings › Mower › Mobile data')],
+  CELLULAR: [r('to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data')],
   // UPDATE_REFUSED of the modem and the eSIM (api 98): the catalog's help and fix
-  MODEM_FAILED: [r("the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it stays so, restart the modem")],
-  ESIM_FAILED: [r('the eSIM refused the step, or it failed. Check the details and try again. When loading a profile, check the code')],
+  MODEM_FAILED: [r("the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data")],
+  ESIM_FAILED: [r("the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid")],
   NOT_FOUND: [r("this eSIM profile isn't on the mower. Reload the list of profiles")],
-  PROTECTED: [r("the maker's profile stays on the eSIM. It can be switched off, but not deleted")],
+  PROTECTED: [r("the maker's profile stays on the eSIM. This profile can be turned off, but not deleted")],
   // AREA_SKIPPED on MowBite OS (api 54, OBSTACLES_COVER_REST api 68)
   BODY_OUT: [r("on its plan the mower would stick out past the area's edges")],
   NO_PLAN: [r("the planner can't make a plan for this area")],
@@ -891,6 +960,7 @@ export const REASONS: Record<string, Variant[]> = {
   NO_WAY_AROUND: [r('no way past the obstacle it bumped into')],
   DOCK_CONTACT: [r("on the dock's contacts", {when: {type: 'MANUAL_BLADE_OFF'}}), r('touched the dock while mowing')],
   POSITION_UNSTABLE: [
+    r('position unreliable here', {when: {type: 'PIECE_LEFT_OUT'}}),
     r('lost the position {times} times in a row without making progress', {when: {times: {present: true}}}),
     r('lost the position again and again without making progress'),
   ],
@@ -954,6 +1024,11 @@ export const REASONS: Record<string, Variant[]> = {
   UNFINISHED: [r("an earlier update didn't finish")],
   UNHEALTHY: [r("MowBite OS didn't run properly after the update, the mower went back to the previous version")],
   UPDATE_NO_SPACE: [r('not enough space on the mower to unpack the update')],
+  ...HOTSPOT_HELD,
+  // host.hotspot_set turned down (UPDATE_REFUSED, api 104)
+  LOGIN_OPEN: [r('the Wi-Fi extender only works with the login on. Turn it on in Settings › Mower › Login.')],
+  NOT_APP: [r("this mower or its system can't do this")],
+  NOT_YET: [r("this mower or its system can't do this")],
   // host.* turned down
   START_NOT_OK: [
     r("the newly installed mower isn't fully up yet: {message}", {when: {message: {present: true}}}),
@@ -961,6 +1036,12 @@ export const REASONS: Record<string, Variant[]> = {
   ],
   UNSUPPORTED: [r("this camera can't be unlocked from the app", {when: {type: 'CAMERA_UNLOCK_REFUSED'}}), r("this mower or its system can't do this")],
   WIFI_FAILED: [r("the mower couldn't join this Wi-Fi, the previous connection stays")],
+  // EMERGENCY_IMAGE_REFUSED (api 103): the catalog's help
+  PHOTO_GONE: [
+    r('the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all'),
+  ],
+  // host.kernel_probe without a kernel for a test in recovery (api 100), the installer offers it
+  NO_TRIAL_KERNEL: [r("there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer")],
   // host.ssh on without a password where root has none yet
   NO_PASSWORD: [r('root has no password yet, set one to turn SSH on')],
   // update.* turned down
@@ -1158,20 +1239,20 @@ export const GUIDED: Record<string, string> = {marker: 'Led by the dock camera.'
 // (x-texts in the OS's schema); the cause's name is a variant of dock_failed
 export const DOCK_CAUSES: Record<string, {help: string; fix: string}> = {
   MARKER_LOST: {
-    help: 'The marker of the docking station was out of sight for too long on the way in. The mower stopped and ended the attempt.',
-    fix: 'Clear the view between the mower and the station.',
+    help: 'The marker of the dock was out of sight for too long on the way in. The mower stopped and ended the attempt.',
+    fix: 'Clear the view between the mower and the dock.',
   },
   MARKER_NOT_SEEN: {
-    help: 'The camera is running but does not see the marker of the docking station. The mower does not dock by its position then.',
-    fix: 'Clear and clean the marker; in the dark check that the station has power and the marker light is on; check that the station stands where it was recorded.',
+    help: 'The camera is running but does not see the marker of the dock. The mower does not dock by its position then.',
+    fix: 'Clear and clean the marker; in the dark check that the dock has power and the marker light is on; check that the dock stands where it was recorded.',
   },
   MARKER_UNAVAILABLE: {
-    help: 'The camera towards the docking station cannot measure the marker right now.',
+    help: 'The dock camera cannot measure the marker right now.',
     fix: 'Check the camera and its setup; the detail names the cause.',
   },
   MARKER_MISMATCH: {
-    help: 'The marker is not where the docking station was recorded in the map. The mower then docks neither by camera nor by its position.',
-    fix: "Record the station again, with an exact position (RTK fixed). If that doesn't help, check the calibration of the camera.",
+    help: 'The marker is not where the dock was recorded in the map. The mower then docks neither by camera nor by its position.',
+    fix: "Record the dock again, with an exact position (RTK fixed). If that doesn't help, check the calibration of the camera.",
   },
 };
 // a try that couldn't start where the mower stands (cause at DOCKING_RETRY and DOCKING_FAILED), the catalog's texts: a
@@ -1179,11 +1260,11 @@ export const DOCK_CAUSES: Record<string, {help: string; fix: string}> = {
 // to set off (with approach_failed)
 export const DOCK_TEST_CAUSES: Record<string, {help: string; fix: string}> = {
   TEST_START: {
-    help: 'The mower does not stand right in front of the docking station for the docking test; the message names the reason. This is no fault of the hardware.',
-    fix: 'Place the mower closer, straight and centered in front of the docking station and start the test again.',
+    help: 'The mower does not stand right in front of the dock for the docking test; the message names the reason. This is no fault of the hardware.',
+    fix: 'Place the mower closer, straight and centered in front of the dock and start the test again.',
   },
   OUTSIDE: {
-    help: 'At the start of the way to the docking station the mower stood too close to an obstacle or the edge.',
+    help: 'At the start of the way to the dock the mower stood too close to an obstacle or the edge.',
     fix: 'Push the mower a little way onto open lawn.',
   },
 };
@@ -1195,9 +1276,9 @@ export const DOCK_DETAILS: Record<string, {name: string; help?: string; fix?: st
   },
   BLURRED: {name: 'The image is blurred', fix: 'Clean the lens.'},
   CELLULAR: {
-    name: 'Live picture over WLAN only',
-    help: 'The mower is only connected over the mobile network right now. The live picture over the mobile network is off so it uses no data volume.',
-    fix: 'Wait until the mower is back on WLAN, or allow the live picture over the mobile network in the mobile settings.',
+    name: 'Live picture over Wi-Fi only',
+    help: 'The mower is connected over mobile data. The live picture is off to save data.',
+    fix: 'Wait until the mower is back on Wi-Fi, or turn on the live picture in Settings › Mower › Mobile data.',
   },
   DRIVER_MISSING: {
     name: 'Mower not reporting',
@@ -1228,10 +1309,10 @@ export const DOCK_DETAILS: Record<string, {name: string; help?: string; fix?: st
     help: 'The camera tests itself once after the start. That only works while the mower stands with the blade off.',
     fix: 'Wait until the test is done.',
   },
-  TOO_BRIGHT: {name: 'The image is too bright', fix: 'Avoid glare, such as a low sun or a lamp behind the station.'},
+  TOO_BRIGHT: {name: 'The image is too bright', fix: 'Avoid glare, such as a low sun or a lamp behind the dock.'},
   TOO_DARK: {
     name: 'The image is too dark',
-    fix: 'Check that the station has power and the marker light is on; otherwise provide light at the station.',
+    fix: 'Check that the dock has power and the marker light is on; otherwise provide light at the dock.',
   },
   TOO_HOT: {name: 'Too hot', help: 'The computer of the mower is too hot, so the camera pauses.', fix: 'Wait until it has cooled down.'},
 };

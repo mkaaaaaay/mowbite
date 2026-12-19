@@ -18,7 +18,7 @@ import {
   playSound,
   saveSoundQuiet,
   saveSpeaker,
-  setVolume,
+  soundVolumes,
   SITUATION_NAMES,
   stopSound,
   testSound,
@@ -181,6 +181,52 @@ function SpeakerCard({
   );
 }
 
+// a volume as a slider: the mower writes each to its storage, so it's sent once let go or left, only if it changed, and
+// goes back to the value before when turned down (a new value from the mower comes as a new key)
+function VolumeRange({
+  label,
+  value,
+  send,
+  hint,
+  styles,
+}: {
+  label: (n: number) => string;
+  value: number;
+  send: (n: number) => Promise<unknown>;
+  hint?: (n: number) => React.ReactNode;
+  styles: Record<string, string>;
+}) {
+  const [n, setN] = useState(value);
+  const sent = useRef(value);
+  const go = () => {
+    if (n === sent.current) return;
+    sent.current = n;
+    send(n).catch(() => {
+      setN(value);
+      sent.current = value;
+    });
+  };
+  return (
+    <>
+      <label className={styles.field}>
+        {label(n)}
+        <input
+          className={local.range}
+          type="range"
+          min={0}
+          max={100}
+          value={n}
+          onChange={(e) => setN(Number(e.target.value))}
+          onPointerUp={go}
+          onKeyUp={go}
+          onBlur={go}
+        />
+      </label>
+      {hint?.(n)}
+    </>
+  );
+}
+
 // the sounds of a mower with MowBite OS: each situation to listen to and to give an own sound, one volume for all
 export function SoundSettings({styles}: {styles: Record<string, string>}) {
   useLang();
@@ -190,10 +236,9 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
   const {sure, confirm} = useSure();
   // undefined: loading, null: it didn't answer
   const [sounds, setSounds] = useState<Sounds | null>();
-  const [volume, setVol] = useState(0);
+  // the volume for talking, undefined: the mower has none of its own
+  const [talk, setTalk] = useState<number>();
   const [note, setNote] = useState<{situation?: string; text: string; error?: boolean} | null>(null);
-  // the volume last sent or loaded: letting go and leaving the slider both send, the second one only if it changed
-  const sent = useRef<number | null>(null);
   // one upload at a time: its situation and how far it got
   const [busy, setBusy] = useState<{situation: string; text: string} | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -207,11 +252,10 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
         heardQuiet('sound', s);
         if (stop) return;
         setSounds(s);
-        setVol(s.volume);
-        sent.current = s.volume;
       },
       () => !stop && setSounds(null),
     );
+    soundVolumes().then((v) => !stop && setTalk(v.talk), () => undefined);
     return () => {
       stop = true;
     };
@@ -219,24 +263,18 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
   if (sounds === undefined) return <p className={styles.dim}>{tr('loading…')}</p>;
   if (sounds === null) return <p className={styles.error}>{tr('The mower did not answer.')}</p>;
 
-  // the mower writes each volume to its storage: sent once the slider is let go
-  const sendVolume = () => {
-    if (volume === sent.current) return;
-    sent.current = volume;
-    setVolume(volume).then(
+  const sendVolumes = (set: {volume?: number; talk?: number}) =>
+    soundVolumes(set).then(
       (r) => {
         setSounds((s) => (s ? {...s, volume: r.volume} : s));
-        setVol(r.volume);
-        sent.current = r.volume;
+        setTalk(r.talk);
         setNote(null);
       },
       (e) => {
-        setVol(sounds.volume);
-        sent.current = sounds.volume;
         setNote({text: answerError(e), error: true});
+        throw e;
       },
     );
-  };
   const upload = async (situation: string, file: File) => {
     setNote(null);
     setBusy({situation, text: ''});
@@ -290,21 +328,15 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
         />
       )}
       <section className={styles.card}>
-        <label className={styles.field}>
-          {tr('Volume {n} %', {n: volume})}
-          <input
-            className={local.range}
-            type="range"
-            min={0}
-            max={100}
-            value={volume}
-            onChange={(e) => setVol(Number(e.target.value))}
-            onPointerUp={sendVolume}
-            onKeyUp={sendVolume}
-            onBlur={sendVolume}
-          />
-        </label>
-        {volume === 0 && <p className={styles.dim}>{tr('Silent: the mower plays nothing, not even for an emergency stop.')}</p>}
+        <VolumeRange
+          key={sounds.volume}
+          label={(n) => tr('Volume {n} %', {n})}
+          value={sounds.volume}
+          send={(volume) => sendVolumes({volume})}
+          hint={(n) => n === 0 && <p className={styles.dim}>{tr('Silent: the mower plays nothing, not even for an emergency stop.')}</p>}
+          styles={styles}
+        />
+        {talk !== undefined && <VolumeRange key={talk} label={(n) => tr('Talk volume {n} %', {n})} value={talk} send={(talk) => sendVolumes({talk})} styles={styles} />}
         <button type="button" className={styles.linkButton} onClick={() => stopSound().catch((e) => setNote({text: answerError(e), error: true}))}>
           {tr('Stop the sound')}
         </button>
@@ -408,7 +440,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
             )}
             {s.file?.source === 'upload' && methods?.has(RPC.soundDelete) && (
               <button type="button" className={styles.linkButton} disabled={!!busy} onClick={() => confirm(s.name, () => void remove(s.name))}>
-                {sure === s.name ? tr('Really delete your own sound?') : tr("Manufacturer's sound")}
+                {sure === s.name ? tr('Really delete your own sound?') : tr('Original sound')}
               </button>
             )}
           </div>

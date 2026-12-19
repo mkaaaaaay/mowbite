@@ -438,7 +438,7 @@ export function PlannerSimple({
   const summary = area
     ? null
     : slic3r
-      ? [tr("OpenMower's slic3r planner, with OpenMower's settings")]
+      ? [tr("OpenMower's Slic3r planner, with OpenMower's settings")]
       : [
         styleNow ? tr(STYLE_LABELS[styleNow]) : null,
         tr(PATTERN_LABELS[String(global('fill_pattern'))] ?? String(global('fill_pattern') ?? '')),
@@ -472,7 +472,7 @@ export function PlannerSimple({
           <p className={local.line}>{tr('Only for this area. Saved with the map ("Save map"), the preview shows it right away.')}</p>
           {slic3r && (
             <p className={local.line}>
-              {tr("Here OpenMower's slic3r planner plans (Planner for all areas): the area's OpenMower values apply. Its MowBite settings only take effect with the MowBite Planner.")}
+              {tr("Here OpenMower's Slic3r planner plans (Planner for all areas): the area's OpenMower values apply. Its MowBite settings only take effect with the MowBite Planner.")}
             </p>
           )}
           {own.length ? (
@@ -514,14 +514,14 @@ export function PlannerSimple({
             help={tr(FIELDS.planner.help)}
             note={
               slic3r
-                ? tr("OpenMower's slic3r planner, as without MowBite: OpenMower's outline passes, lane spacing and mow angles, no collision check.")
+                ? tr("OpenMower's Slic3r planner, as without MowBite: OpenMower's outline passes, lane spacing and mow angles, no collision check.")
                 : tr('The MowBite Planner, with the settings below.')
             }
           >
             <Choice
               options={[
                 ['mowbite', tr('MowBite')],
-                ['slic3r', tr('slic3r (OpenMower)')],
+                ['slic3r', tr('Slic3r (OpenMower)')],
               ]}
               value={slic3r ? 'slic3r' : 'mowbite'}
               disabled={state.busy}
@@ -1249,7 +1249,7 @@ export function PlannerSimple({
       )}
       {asking?.key === 'planner' && (
         <AskSheet
-          title={tr("Plan with OpenMower's slic3r planner?")}
+          title={tr("Plan with OpenMower's Slic3r planner?")}
           lines={[
             tr('It plans without the collision check and without the safety distances set here.'),
             tr('Plans are then no longer adjusted: in tight spots and in turns the mower can stick out past a real edge or into an obstacle with the blade running.'),

@@ -68,7 +68,7 @@ export default function Guide({steps, items, itemsTitle, done, tallArt}: {steps:
   );
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-free-text>
       <main className={styles.main}>
         <header className={styles.head}>
           <button className={styles.back} onClick={() => go(step - 1)} aria-label={tr('Back')}>

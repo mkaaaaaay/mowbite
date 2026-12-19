@@ -11,7 +11,7 @@ vi.mock('./rpc', () => ({
 }));
 vi.mock('./sha256', () => ({sha256Hex: async () => current.sha}));
 
-const {forgetImage, KEPT_IMAGES, rpcImage} = await import('./rpcImage');
+const {forgetImage, forgetImages, KEPT_IMAGES, rpcImage} = await import('./rpcImage');
 const {forgetPhotos} = await import('./obstacles');
 
 const get = async (name: string) => {
@@ -35,7 +35,7 @@ describe('images kept in memory', () => {
 
   it('go when they are gone on the mower', async () => {
     await get('b');
-    forgetImage('sha-b');
+    forgetImage('vision.obstacles.image', 'sha-b');
     expect(await fetches('b')).toBe(1);
     await get('c');
     const photo = (id: number, name: string) => ({id, image: {name, sha256: `sha-${name}`, bytes: 1}}) as never;
@@ -44,5 +44,17 @@ describe('images kept in memory', () => {
     expect(await fetches('c')).toBe(1);
     forgetPhotos([photo(1, 'b'), photo(2, 'c')], null);
     expect(await fetches('b')).toBe(1);
+  });
+
+  it("go all at once for a method, the others' stay", async () => {
+    current.sha = 'sha-e';
+    await rpcImage('emergency.image', {name: 'e', sha256: 'sha-e', bytes: 1}, 'image/jpeg', 100, 100);
+    await get('d');
+    forgetImages('emergency.image');
+    current.sha = 'sha-e';
+    const before = asked.names.length;
+    await rpcImage('emergency.image', {name: 'e', sha256: 'sha-e', bytes: 1}, 'image/jpeg', 100, 100);
+    expect(asked.names.length - before).toBe(1);
+    expect(await fetches('d')).toBe(0);
   });
 });

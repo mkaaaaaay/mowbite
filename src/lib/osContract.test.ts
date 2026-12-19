@@ -24,8 +24,8 @@ import {ACTIVITIES} from './stops';
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-os',
   path: 'src/mowbite_api/api.schema.json',
-  commit: 'a6c66a51eb9b3055c4422130823df9cec8cc894c',
-  sha256: 'd9ab9614ef90c27a1b726d54918d5dfab7a0717ddb52b4f9172de91e0cc81f23',
+  commit: '1891702ce34e68abf3beffc8f8799023c1b57008',
+  sha256: 'f3b14db5de0ec005e95adc9e51a9d2be0ebe9cfdeac74c149cb194a6dc971a90',
 };
 const raw = readFileSync(join(__dirname, 'os-api.schema.json'));
 // a reason's rating, when: another one for these values of the event's fields
@@ -55,6 +55,7 @@ const NOT_OFFERED: Record<string, string> = {
   'host.hardware': "the setup program's step hardware asks the host to switch the drivers on; off isn't offered",
   'vision.obstacles.label': 'to come: saying what an entry really is, for checking the model by hand',
   'sound.login_tone': "mowbite-host's, it plays the login's tones on the OS's speaker",
+  'host.kernel_probe': "the installer's, it starts the kernel it wrote for a test once",
 };
 // what the app calls on a mower; planner.* is the MowBite Planner's, not the OS's
 const appMethods = new Set(
@@ -64,7 +65,7 @@ const osMethods = Object.keys(api['x-methods']);
 
 // decided for a later api and in the app already, not in the pinned copy yet: TOO_SHORT (a sound under 0.2 s, the
 // phone says it), the quiet times of the lights and the sounds (api 82, shown only where the lists have them). one the
-// copy has is red until it's taken out here
+// copy has is red until it's taken out here. The hotspot's methods are the OS's decided interface (lib/hotspot)
 const AHEAD: Record<'reasons' | 'events' | 'methods' | 'variants', string[]> = {
   reasons: ['TOO_SHORT'],
   events: [],
@@ -107,7 +108,11 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
 
   it('has words for every reason of every event', () => {
     for (const [type, reasons] of Object.entries(groups))
-      for (const reason of Object.keys(reasons)) expect(pick(REASONS[reason], {type, reason}), `${type} ${reason}`).toBeDefined();
+      for (const reason of Object.keys(reasons)) {
+        // (a sentence of its own in the event, without the reason after it, is words too)
+        const own = EVENTS[type]?.variants.some((v) => v.with_reason === false && v.when?.reason === reason);
+        if (!own) expect(pick(REASONS[reason], {type, reason}), `${type} ${reason}`).toBeDefined();
+      }
   });
 
   it("has the catalog's words for each cause and detail of the dock camera and the docking test, in german too", () => {

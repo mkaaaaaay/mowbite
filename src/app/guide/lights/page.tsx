@@ -140,7 +140,7 @@ function OwnSoundArt() {
           {tr('{n} s, {from}', {n: 4, from: tr('your own')})}
         </text>
         <text x={36} y={166} fontSize={12} textDecoration="underline" style={dim}>
-          {tr("Manufacturer's sound")}
+          {tr('Original sound')}
         </text>
       </g>
     </Scene>
@@ -211,17 +211,17 @@ const QUIET_SOUNDS: GuideStep = {
 };
 const SOUNDS: GuideStep = {
   title: 'Sounds',
-  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop.',
+  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop. Talking from the app has a volume of its own.',
   Art: SoundsArt,
 };
 // where the owner fits the speaker themselves (sound.speaker offered), the step also tells the question comes first
 const SOUNDS_FITTED: GuideStep = {
   ...SOUNDS,
-  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop. If you fit the speaker yourself, the app asks there first whether you have fitted one. If you fit one later, you can say so there.',
+  text: 'A mower with a speaker plays a sound in some situations, such as when mowing starts or the battery is low. Settings › Mower › Sounds lists them: tap Listen to hear one on the mower. One volume applies to all of them. At 0 it plays nothing at all, not even for an emergency stop. Talking from the app has a volume of its own. If you fit the speaker yourself, the app asks there first whether you have fitted one. If you fit one later, you can say so there.',
 };
 const OWN_SOUND: GuideStep = {
   title: 'Your own sounds',
-  text: "Choose your own sound picks an MP3 on this device for a situation, at most 30 s long and 2 MB in size. It goes to the mower in parts, the mower checks it, then plays it instead of the manufacturer's. Sound of the manufacturer deletes yours again, tap it twice.",
+  text: "Choose your own sound picks an MP3 on this device for a situation, at most 30 s long and 2 MB in size. It goes to the mower in parts, the mower checks it, then plays it instead of the manufacturer's. Original sound deletes yours again, tap it twice.",
   Art: OwnSoundArt,
 };
 

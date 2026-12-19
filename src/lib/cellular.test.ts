@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {dataText, parseLpa, signalQuality} from './cellular';
+import {apnOk, confirmationOk, dataText, limitOk, parseLpa, profileNameOk, signalQuality} from './cellular';
 
 describe('cellular', () => {
   it('rates the signal by rsrp, else by rssi', () => {
@@ -22,5 +22,16 @@ describe('cellular', () => {
     expect(parseLpa('LPA:1$smdp.example.com$ABC$1.2.3$1')?.server).toBe('smdp.example.com');
     expect(parseLpa('LPA:1$smdp.example.com$')).toBe(null);
     expect(parseLpa('https://example.com')).toBe(null);
+  });
+
+  it('takes only what the host takes: the limit, the APN, the confirmation code, a name', () => {
+    expect([null, 1, 10_000_000].every(limitOk)).toBe(true);
+    expect([0, 10_000_001, 1.5].some(limitOk)).toBe(false);
+    expect(['', 'internet.t-mobile', 'a_b-c.d'].every(apnOk)).toBe(true);
+    expect(['web de', 'x'.repeat(64), 'ä'].some(apnOk)).toBe(false);
+    expect(['', 'AB12!#', 'x'.repeat(32)].every(confirmationOk)).toBe(true);
+    expect(['a b', 'x'.repeat(33), 'ü'].some(confirmationOk)).toBe(false);
+    expect(['', 'Work eSIM', 'Mäher'].every(profileNameOk)).toBe(true);
+    expect(['-x', 'a\tb', 'x'.repeat(33)].some(profileNameOk)).toBe(false);
   });
 });

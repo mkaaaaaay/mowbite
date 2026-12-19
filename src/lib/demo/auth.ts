@@ -435,7 +435,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
     },
     'notify.sms_remove': (p) => (notify = {...notify, sms: notify.sms.filter((s) => s.number !== p.number)}),
   };
-  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'ntrip.set']) inBox[m] = (p) => world.call(m, p);
+  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.hotspot_get', 'host.hotspot_set', 'ntrip.set']) inBox[m] = (p) => world.call(m, p);
 
   const session: Record<string, (p: Params, user: string) => unknown> = {
     // window.mowbiteDemoLoginFails 'devices': the list can't be read

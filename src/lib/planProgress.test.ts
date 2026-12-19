@@ -34,6 +34,27 @@ describe('splitPlan', () => {
     expect(splitPlan([line(0, 10)], 1, 0)?.fraction).toBe(1);
   });
 
+  it('counts a piece left out as to do, and the part of it mowed again as done', () => {
+    // the plan is done (current pose at the end of the last path), poses 3 to 7 of the second path were left out
+    const paths = [line(0, 10), line(1, 10)];
+    const out = [{path: 1, first: 3, last: 7}];
+    const r = splitPlan(paths, 1, 10, out);
+    expect(r?.todo).toEqual([[{x: 3, y: 1}, {x: 7, y: 1}]]);
+    expect(r?.doneLength).toBeCloseTo(16);
+    expect(r?.todoLength).toBeCloseTo(4);
+    // mowed again up to pose 5
+    const again = splitPlan(paths, 1, 10, out, {...out[0], index: 5});
+    expect(again?.todo).toEqual([[{x: 5, y: 1}, {x: 7, y: 1}]]);
+    expect(again?.doneLength).toBeCloseTo(18);
+    // while the path is still being mowed: ahead of the mower and the piece are to do
+    const early = splitPlan(paths, 1, 2, out);
+    expect(early?.done[1]).toEqual([{x: 0, y: 1}, {x: 2, y: 1}]);
+    expect(early?.todo[0].at(0)).toEqual({x: 2, y: 1});
+    expect(early?.todoLength).toBeCloseTo(8);
+    // a piece of a path not reached yet is no different
+    expect(splitPlan(paths, 0, 5, out)?.todoLength).toBeCloseTo(15);
+  });
+
   it("can't tell without the pose index of the points", () => {
     expect(splitPlan([{...line(0, 10), index: undefined}], 0, 5)).toBeNull();
   });

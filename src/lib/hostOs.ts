@@ -1,13 +1,14 @@
 import {useSyncExternalStore} from 'react';
 import {clock} from './dates';
 import {isReasonCode, reasonSentence, reasonText} from './events';
-import {mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
+import {isDemo, mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
 import {tr} from './i18n';
-import {topicStore} from './mqttClient';
+import {brokerHost, topicStore} from './mqttClient';
 import type {Last} from './osUpdate';
 import {RPC, SSH_PASSWORD, TOPIC, USB_MODE_MS, TRON_PLATFORM} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
 import {answerError, refusalEvent} from './rpcText';
+import {DEMO_ADDRESS, parseHotspotStatus, type HotspotStatus} from './hotspotRules';
 
 // MowBite OS as its host sees it (mowbite/host/status, retained; masterplan 3.5): whether it runs, why it stays off, and
 // starting it again. The host answers while MowBite OS is off too. Only on a mower with MowBite OS, no other has the topic
@@ -55,11 +56,19 @@ export interface HostStatus {
   ssh?: SshState;
   // the drivers of the platform run (api 72); an installation leaves them off until the setup's step hardware
   hardware?: boolean;
+  // the mower as a Wi-Fi extender; missing where the host doesn't tell or has no use for it
+  hotspot?: HotspotStatus;
+  // the running kernel and what of the hardware came up under it, only on a Tron (api 100)
+  kernel?: {release: string; kind: 'mowbite' | 'vendor'};
+  kernel_checks?: Record<string, 'ok' | 'missing'>;
+  // the restart into a kernel on test that didn't happen, until the next try
+  kernel_probe_failed?: {t: number; error: string};
 }
 
 export function parseHost(text: string): HostStatus {
   const s = JSON.parse(text);
   const online = s.online === true;
+  const hotspot = online ? parseHotspotStatus(s.hotspot) : null;
   return {
     online,
     methods: online && Array.isArray(s.methods) ? s.methods : [],
@@ -70,8 +79,26 @@ export function parseHost(text: string): HostStatus {
     ...(online && Number.isFinite(s.usb_mode_failed?.t) && {usb_mode_failed: {t: s.usb_mode_failed.t, error: String(s.usb_mode_failed.error ?? '')}}),
     ...(online && typeof s.ssh?.enabled === 'boolean' && {ssh: {enabled: s.ssh.enabled, password: s.ssh.password === true}}),
     ...(online && typeof s.hardware === 'boolean' && {hardware: s.hardware}),
+    ...(hotspot && {hotspot}),
+    ...(online &&
+      typeof s.kernel?.release === 'string' &&
+      (s.kernel.kind === 'mowbite' || s.kernel.kind === 'vendor') && {kernel: {release: s.kernel.release, kind: s.kernel.kind}}),
+    ...(online &&
+      s.kernel_checks &&
+      typeof s.kernel_checks === 'object' && {
+        kernel_checks: Object.fromEntries(Object.entries(s.kernel_checks).filter(([, v]) => v === 'ok' || v === 'missing')) as Record<string, 'ok' | 'missing'>,
+      }),
+    ...(online && Number.isFinite(s.kernel_probe_failed?.t) && {kernel_probe_failed: {t: s.kernel_probe_failed.t, error: String(s.kernel_probe_failed.error ?? '')}}),
   };
 }
+
+// the parts of a Tron the kernel's checks name
+const KERNEL_PARTS: Record<string, string> = {cameras: 'Cameras', mcu: 'Board', npu: 'AI chip', watchdog: 'Watchdog', wlan: 'Wi-Fi'};
+// what didn't come up under the running kernel, in words
+export const kernelMissing = (h: HostStatus | undefined) =>
+  Object.entries(h?.kernel_checks ?? {})
+    .filter(([, v]) => v === 'missing')
+    .map(([k]) => (KERNEL_PARTS[k] ? tr(KERNEL_PARTS[k]) : k));
 
 // undefined until the host or its last will was heard
 const host = topicStore<HostStatus | undefined>(TOPIC.hostStatus, undefined, (payload) => parseHost(payload.toString()));
@@ -122,6 +149,20 @@ export const useHostWifiSsid = () =>
   useSyncExternalStore(host.subscribe, () => (host.get()?.wifi?.state === 'connected' ? host.get()!.wifi!.ssid : null), () => null);
 // the drivers of the platform off (api 72): an installation leaves them off until the setup's step hardware
 export const useHardwareOff = () => useSyncExternalStore(host.subscribe, () => host.get()?.hardware === false, () => false);
+// the hotspot as the status tells it, null where it isn't there or not supported: nothing is shown then
+export const useHotspot = () => useSyncExternalStore(host.subscribe, () => host.get()?.hotspot ?? null, () => null);
+// the app reaches the mower over the mower's own Wi-Fi: only the broker is open there, not the live view
+export const overHotspot = (hotspot: HotspotStatus | null | undefined, host: string) => !!hotspot?.address && hotspot.address === host;
+const reachedAt = () => (isDemo() ? DEMO_ADDRESS : brokerHost());
+export const useOverHotspot = () =>
+  useSyncExternalStore(
+    host.subscribe,
+    () => {
+      const h = host.get()?.hotspot;
+      return !!h?.address && overHotspot(h, reachedAt());
+    },
+    () => false,
+  );
 export const useSetupWifiUntil = () => useSyncExternalStore(host.subscribe, () => host.get()?.setup_wifi?.until ?? null, () => null);
 
 // the setup WLAN open, in words

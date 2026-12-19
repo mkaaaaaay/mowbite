@@ -148,6 +148,18 @@ describe('systemInfo without an answer', () => {
     rpc.heard.forEach((l) => l(rpc.methods));
     await vi.waitFor(() => expect(os.runsMowbiteOs()).toBe(true));
   });
+
+  it('asks again once system.info is gone from the list after MowBite OS (back to OpenMower)', async () => {
+    rpc.heard = [];
+    rpc.methods = new Set(['params.set', 'system.info']);
+    rpc.answer = {name: 'mowbite-os', api: 53};
+    const os = await load();
+    expect(os.isMowbiteOs(await os.systemInfo())).toBe(true);
+    rpc.methods = new Set(['params.set']);
+    rpc.heard.forEach((l) => l(rpc.methods));
+    await vi.waitFor(() => expect(os.knownSystemInfo()).toBeNull());
+    expect(os.runsMowbiteOs()).toBe(false);
+  });
 });
 
 describe('MowBite OS back as another mower', () => {

@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoEmergency, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
 // them on. four entries, the hedgehog and the ball with a photo, the person without, all of the job under way; the cat of
@@ -54,6 +54,33 @@ test.describe('obstacles', () => {
     await tab(page, '/settings').click();
     await page.locator('#obstacles summary').click();
     await expect(page.locator('#obstacles')).toContainText('4 entries on the mower');
+  });
+
+  test('an emergency stop keeps a photo, shown at its entry in the activity; turned off after asking, it is gone', async ({page}) => {
+    await demoWith(page, 'Os', 'Obstacles');
+    await page.goto('/');
+    await page.waitForFunction(() => 'mowbiteDemo' in window);
+    await demoEmergency(page, ['MOWER_RPM_TIMEOUT']);
+    await tab(page, '/activity').click();
+    const problem = page.locator('li').filter({hasText: "Emergency stop: mow motor didn't reach its speed"});
+    await problem.getByRole('button', {expanded: false}).click();
+    const photo = problem.locator('[data-emergency-photo]');
+    await expect(photo.getByRole('img', {name: 'Photo from just before the emergency stop'})).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+    await expect(photo).toContainText('Kept on the mower only.');
+
+    await tab(page, '/settings').click();
+    await page.locator('#obstacles summary').click();
+    const group = page.locator('#obstacles');
+    const keep = group.getByRole('checkbox', {name: 'Photo at each emergency stop'});
+    await expect(keep).toBeChecked();
+    await keep.uncheck();
+    await expect(group).toContainText('All emergency stop photos on the mower are deleted right away.');
+    await group.getByRole('button', {name: 'Turn off'}).click();
+    await expect(keep).not.toBeChecked();
+
+    await tab(page, '/activity').click();
+    await problem.getByRole('button', {expanded: false}).click();
+    await expect(photo).toContainText('Photo gone: the mower no longer has this photo.');
   });
 
   test('in the settings: only the modes the mower can do, the photos, how often it would have stopped, deleting all', async ({page}) => {

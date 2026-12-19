@@ -20,6 +20,13 @@ test.describe("a Tron's USB mode", () => {
     await expect(entry(page)).toHaveCount(0);
   });
 
+  test("shows the kernel next to MowBite OS and what didn't come up under it", async ({page}) => {
+    await mower(page, 'airseekers_tron');
+    const kernel = page.locator('#update [data-kernel]');
+    await expect(kernel).toContainText("Kernel 5.10.160 the maker's");
+    await expect(kernel.locator('[data-kernel-missing]')).toHaveText("Not found under this kernel: AI chip. MowBite OS can't use them.");
+  });
+
   test('restarts into it after what it means and a tick, then says where the mower went', async ({page}) => {
     await mower(page, 'airseekers_tron');
     await entry(page).click();

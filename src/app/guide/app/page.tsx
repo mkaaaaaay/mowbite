@@ -13,7 +13,7 @@ import {useDockTestSeries, useOsApi} from '@/lib/mowerOs';
 import {REMOTE_STOP_API} from '@/lib/remoteStop';
 import {soundLanguageText} from '@/lib/openMowerSounds';
 import {MANUAL} from '@/lib/manualMowing';
-import {DOCK_TEST_REACH, DOCK_TEST_RUNS, RPC} from '@/lib/openmower';
+import {DOCK_TEST_REACH, DOCK_TEST_RUNS, LEFT_OUT_API, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
 import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
@@ -185,7 +185,7 @@ function CameraArt() {
 
 const CAMERA_STEP: GuideStep = {
   title: 'Camera',
-  text: "A mower with MowBite OS and cameras can show their picture on the dashboard: tap the camera at the top right of the status card, or check Camera picture in Settings › App › Appearance › Dashboard. On the picture you switch between the mower's cameras, such as front, side and rear, open it full screen or take it off the dashboard again. Where a camera recognizes things, AI view turns the boxes around them in the picture on and off. A tap on the picture puts these buttons away and brings them back. While recording an area, View picks the map or a camera, in landscape at the top. The mower only sends a picture while someone is watching, to at most two at a time. While the blade runs there is no picture for now, the app says why. A camera locked after a crash of the mower's system shows Unlock the camera: tap it twice, but only once it's clear the crash didn't come from the camera.",
+  text: "A mower with MowBite OS and cameras can show their picture on the dashboard: tap the camera at the top right of the status card, or check Camera picture in Settings › App › Appearance › Dashboard. On the picture you switch between the mower's cameras, such as front, side and rear, open it full screen or take it off the dashboard again. Where a camera recognizes things, AI view turns the boxes around them in the picture on and off. A tap on the picture puts these buttons away and brings them back. While recording an area, View picks the map or a camera, in landscape at the top. The mower only sends a picture while someone is watching, to at most two at a time. While the blade runs there is no picture for now, the app says why. A camera locked after a crash of the mower's system shows Unlock the camera: tap it twice, but only once it's clear the crash didn't come from the camera. In the Android app, you can talk through the mower's speaker: tap the round microphone button at the top right of the live view, and tap it again to stop. Everyone near the mower can hear you; the sound isn't saved. After 10 minutes the transmission ends automatically; a warning sound or the emergency stop ends it at once. The feature is only available on mowers with a speaker and with the login turned on.",
   Art: CameraArt,
 };
 
@@ -309,6 +309,35 @@ function SoundsArt() {
   );
 }
 
+// mowed lanes solid, one piece left out dashed like the open lanes below, then the warning on it and below
+function LeftOutArt() {
+  const open = {stroke: '#fff', strokeOpacity: 0.7, strokeWidth: 1.5, strokeDasharray: '5 5'};
+  return (
+    <Scene label={tr('Pieces left out')}>
+      <rect x={24} y={12} width={272} height={165} rx={12} style={{fill: '#4f8a43'}} />
+      <path d="M50 36 H270 M50 64 H130 M190 64 H270" style={{stroke: '#6aa85c', strokeWidth: 18}} />
+      <path d="M130 64 H190 M50 92 H270 M50 120 H270" style={open} />
+      <circle cx={260} cy={92} r={9} style={accent} />
+      <g opacity={0}>
+        {appear(0.45)}
+        <path d="M152 70 l8 -14 l8 14 z" style={{fill: '#e0a100'}} />
+        <rect x={40} y={134} width={240} height={34} rx={10} style={card} />
+        <path d="M58 158 l8 -14 l8 14 z" style={{fill: '#e0a100'}} />
+        <text x={84} y={156} fontSize={12} fontWeight={600} style={text}>
+          {tr('Piece left out')}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+// MowBite OS skips a piece where the position is lost again and comes back for it once
+const LEFT_OUT_STEP: GuideStep = {
+  title: 'Pieces left out',
+  text: "If the mower loses its position at one spot again and again, it skips a short piece there and mows the rest of the area. On the map these spots stay dashed like open lanes and don't count towards the progress. As soon as the rest of the area is done, it comes back for them once. If that doesn't work either, they stay unmowed and you get a warning.",
+  Art: LeftOutArt,
+};
+
 // OpenMower's own sounds, on a mower that has them (1.5.0 on)
 const SOUNDS_STEP: GuideStep = {
   title: 'Sounds',
@@ -431,7 +460,7 @@ function CellularArt() {
 
 const CELLULAR_STEP: GuideStep = {
   title: 'Mobile data',
-  text: 'A Tron with a modem can go online over mobile data: Settings › Mower › Mobile data. Add an eSIM there from the QR code of your provider; the code works only once. Choose when the mower uses mobile data and whether the correction data for RTK may come over it. The app still reaches the mower only over Wi-Fi; over mobile data go the correction data, push messages and SMS. Who gets an SMS is set under Notifications. Updates and the live picture only go over mobile data if you allow it there. At 80 % and at 100 % of your data limit the mower lets you know.',
+  text: 'A Tron with a modem can go online over mobile data: Settings › Mower › Mobile data. Add an eSIM there from the QR code of your provider; the code works only once. Choose when the mower uses mobile data and whether the correction data for RTK may come over it. The app still reaches the mower only over Wi-Fi; over mobile data go the correction data, push messages and SMS. Who gets an SMS is set under Notifications. Updates and the live view only go over mobile data if you allow it there. At 80 % and at 100 % of your data limit the mower lets you know.',
   Art: CellularArt,
 };
 
@@ -567,7 +596,8 @@ export default function AppGuidePage() {
   const series = useDockTestSeries() ? ` ${tr(DOCK_TEST_SERIES, {n: DOCK_TEST_RUNS})}` : '';
   const testStep = {...DOCK_TEST_STEP, vars: {...DOCK_TEST_REACH, series}};
   const sounds = useMowerSounds()?.kind === 'openmower';
-  const stop = useOsApi() >= REMOTE_STOP_API;
+  const api = useOsApi();
+  const stop = api >= REMOTE_STOP_API;
   // a mower with the login (mowbite/auth/status), on or off
   const login = useAuth().status !== null;
   // api 91: what a deleted one does, and the sensitivity where the mower offers levels
@@ -590,6 +620,7 @@ export default function AppGuidePage() {
     ...(obstacles ? [obstaclesStep] : []),
     ...(dockTest ? [testStep] : []),
     ...(learn ? [LEARN_STEP] : []),
+    ...(api >= LEFT_OUT_API ? [LEFT_OUT_STEP] : []),
     ...(back ? [BACK_STEP] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
     ...STEPS.slice(1),

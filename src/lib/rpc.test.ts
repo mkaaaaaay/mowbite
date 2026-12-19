@@ -76,7 +76,10 @@ describe('calls while offline', () => {
     published: {method: string; id: string; params?: unknown}[] = [];
     // the response topic each request asked for, null without one
     asked: (string | null)[] = [];
-    publish(_topic: string, payload: string, opts?: {properties?: {responseTopic?: string}}) {
+    // the topic each one went to
+    sentTo: string[] = [];
+    publish(topic: string, payload: string, opts?: {properties?: {responseTopic?: string}}) {
+      this.sentTo.push(topic);
       this.published.push(JSON.parse(payload));
       this.asked.push(opts?.properties?.responseTopic ?? null);
     }
@@ -96,6 +99,8 @@ describe('calls while offline', () => {
   let client: FakeClient;
   // the login of MowBite OS set: these calls go in the box of a confirmation
   let boxed: string[] = [];
+  // this device's own branch, null without an access
+  let branch: {request: string; response: string} | null = null;
   const confirmed = vi.fn(async (method: string) => ({boxed: method}));
   // a fresh rpc module per test, it asks rpc.methods only once per page load
   const load = async () => {
@@ -107,6 +112,7 @@ describe('calls while offline', () => {
       withPrefix: (t: string) => t,
       mqtt5: () => client.v5,
       responseTopic: () => 'rpc/response/me',
+      appBranch: () => branch,
       onTopic: (topic: string, h: (p: Buffer, t: string) => void) => {
         client.on('message', (t: string, p: Buffer) => t === topic && h(p, t));
         return () => {};
@@ -123,7 +129,88 @@ describe('calls while offline', () => {
     vi.doUnmock('./mqttClient');
     vi.doUnmock('./auth/login');
     boxed = [];
+    branch = null;
     vi.useRealTimers();
+  });
+
+  describe("this device's own branch", () => {
+    const BRANCH = {request: 'rpc/app/d-abcdefghij/request', response: 'rpc/app/d-abcdefghij/response/me'};
+    const answerTo = (method: string, result: unknown, topic = 'rpc/response') => {
+      const sent = client.published.findLast((m) => m.method === method)!;
+      client.emit('message', topic, Buffer.from(JSON.stringify({id: sent.id, result})));
+    };
+    // the mower's lists answered as they are asked for
+    const lists = async (methods: string[], app?: string[]) => {
+      await vi.advanceTimersByTimeAsync(0);
+      answerTo('rpc.methods', methods);
+      await vi.advanceTimersByTimeAsync(0);
+      if (app) answerTo('rpc.app_methods', app);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('takes a call the mower names for it, the answer read there alone', async () => {
+      const {callApp} = await load();
+      branch = BRANCH;
+      client.online();
+      const call = callApp('talk.start', {}, 1000);
+      await lists(['rpc.app_methods'], ['talk.start', 'talk.stop']);
+      expect(client.sentTo.at(-1)).toBe(BRANCH.request);
+      expect(client.asked.at(-1)).toBe(BRANCH.response);
+      answerTo('talk.start', {url: 'x'}, BRANCH.response);
+      await expect(call).resolves.toEqual({url: 'x'});
+      // the list is asked once
+      const again = callApp('talk.stop', {}, 1000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'rpc.app_methods', 'talk.start', 'talk.stop']);
+      answerTo('talk.stop', null, BRANCH.response);
+      await again;
+    });
+
+    it('tells no answer from an empty list, and asks again after it', async () => {
+      const {appMethods} = await load();
+      client.online();
+      const first = appMethods();
+      await lists(['rpc.app_methods']);
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(first).resolves.toBeNull();
+      const again = appMethods();
+      await vi.advanceTimersByTimeAsync(0);
+      answerTo('rpc.app_methods', ['talk.start']);
+      await expect(again).resolves.toEqual(new Set(['talk.start']));
+    });
+
+    it('sends nothing the mower does not name, nothing without an access and nothing offline', async () => {
+      let {callApp} = await load();
+      branch = BRANCH;
+      client.online();
+      let call = callApp('talk.start', {}, 1000);
+      call.catch(() => {});
+      await lists(['rpc.app_methods'], []);
+      await expect(call).rejects.toMatchObject({code: -32601});
+      // a mower without the list is not asked for it
+      client = new FakeClient();
+      ({callApp} = await load());
+      client.online();
+      call = callApp('talk.start', {}, 1000);
+      call.catch(() => {});
+      await lists(['map.replace']);
+      await expect(call).rejects.toMatchObject({code: -32601});
+      expect(client.published.map((m) => m.method)).toEqual(['rpc.methods']);
+      // named, but this device has no access
+      client = new FakeClient();
+      ({callApp} = await load());
+      branch = null;
+      client.online();
+      call = callApp('talk.start', {}, 1000);
+      call.catch(() => {});
+      await lists(['rpc.app_methods'], ['talk.start']);
+      await expect(call).rejects.toMatchObject({code: -32601});
+      // offline once the lists are known: not kept for later
+      branch = BRANCH;
+      client.offline();
+      await expect(callApp('talk.start', {}, 1000)).rejects.toMatchObject({code: 'timeout', message: 'offline'});
+      expect(client.published.map((m) => m.method)).not.toContain('talk.start');
+    });
   });
 
   it('sends a call that carries a secret only in the box once the login is set', async () => {

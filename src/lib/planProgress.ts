@@ -55,11 +55,68 @@ export interface PlanProgress {
 
 export const length = (pts: Point[]) => pts.reduce((s, p, i) => (i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0), 0);
 
-export function splitPlan(paths: PlanPath[], path: number, pose: number): PlanProgress | null {
+// pieces of the plan the mower left out (robot state left_out) and the one it mows again now (retry): they count as
+// not mowed, a retry piece from the pose it got to
+export interface LeftOutPiece {
+  path: number;
+  first: number;
+  last: number;
+}
+export interface RetryPiece extends LeftOutPiece {
+  index: number;
+}
+
+// the point of the path at a pose, between the two points whose poses it lies between
+function pointAt(p: PlanPath, pose: number): Point {
+  const index = p.index!;
+  let k = 0;
+  while (k + 1 < index.length && index[k + 1] <= pose) k++;
+  const a = p.points[k];
+  const b = p.points[k + 1];
+  if (!b || index[k + 1] <= index[k]) return a;
+  const t = Math.min(1, Math.max(0, (pose - index[k]) / (index[k + 1] - index[k])));
+  return {x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y)};
+}
+
+// the stretch of a path from one pose to another
+function stretch(p: PlanPath, from: number, to: number): Point[] {
+  const index = p.index!;
+  const inside = p.points.filter((_, i) => index[i] > from && index[i] < to);
+  return [pointAt(p, from), ...inside, pointAt(p, to)];
+}
+
+// a path with pieces left out: what lies before `reached` and outside the pieces is done, the rest is still to do
+function splitLeftOut(p: PlanPath, reached: number, out: [number, number][], done: Point[][], todo: Point[][]) {
+  const index = p.index!;
+  const lo = index[0];
+  const hi = index[index.length - 1];
+  const cuts = [...new Set([lo, hi, reached, ...out.flat()].filter((v) => v >= lo && v <= hi))].sort((a, b) => a - b);
+  let run: {isDone: boolean; points: Point[]} | null = null;
+  const end = () => run && (run.isDone ? done : todo).push(run.points);
+  for (let i = 1; i < cuts.length; i++) {
+    const mid = (cuts[i - 1] + cuts[i]) / 2;
+    const isDone = mid <= reached && !out.some(([a, b]) => mid >= a && mid <= b);
+    const pts = stretch(p, cuts[i - 1], cuts[i]);
+    if (run && run.isDone === isDone) run.points.push(...pts.slice(1));
+    else {
+      end();
+      run = {isDone, points: pts};
+    }
+  }
+  end();
+}
+
+export function splitPlan(paths: PlanPath[], path: number, pose: number, leftOut: LeftOutPiece[] = [], retry?: RetryPiece | null): PlanProgress | null {
   if (paths.some((p) => !p.index)) return null;
   const done: Point[][] = [];
   const todo: Point[][] = [];
   paths.forEach((p, i) => {
+    // the part of a piece mowed again so far counts as done
+    const out = leftOut
+      .filter((l) => l.path === i)
+      .map((l): [number, number] => [retry && retry.path === i && retry.first === l.first && retry.last === l.last ? retry.index : l.first, l.last])
+      .filter(([a, b]) => b > a);
+    if (out.length) return splitLeftOut(p, i < path ? Infinity : i > path ? -Infinity : pose, out, done, todo);
     if (i < path) done.push(p.points);
     else if (i > path) todo.push(p.points);
     else {
@@ -67,13 +124,7 @@ export function splitPlan(paths: PlanPath[], path: number, pose: number): PlanPr
       const index = p.index!;
       let k = 0;
       while (k + 1 < index.length && index[k + 1] <= pose) k++;
-      const a = p.points[k];
-      const b = p.points[k + 1];
-      let at = a;
-      if (b && index[k + 1] > index[k]) {
-        const t = Math.min(1, Math.max(0, (pose - index[k]) / (index[k + 1] - index[k])));
-        at = {x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y)};
-      }
+      const at = pointAt(p, pose);
       done.push([...p.points.slice(0, k + 1), at]);
       todo.push([at, ...p.points.slice(k + 1)]);
     }

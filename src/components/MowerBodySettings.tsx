@@ -75,6 +75,12 @@ export function geometryError(e: unknown): string {
     case 'OUT_OF_RANGE':
       return tr('{what} has to be between {min} and {max} cm.', range);
     case 'OUTSIDE_BODY':
+      // max 0: where the blade sits now, no cut at all lies on the body
+      if (key === 'mower_width' && !(typeof d.max === 'number' && d.max > 0))
+        return tr('The blade sits outside the body. Move it inside first with "{ahead}" and "{offset}".', {
+          ahead: tr(LABELS.blade_ahead),
+          offset: tr(LABELS.blade_offset),
+        });
       return tr('{what} has to be inside the body, between {min} and {max} cm.', range);
     case 'NOT_SETTABLE':
       return tr("{what} is set by the mower's platform and can't be changed here.", {what});

@@ -43,11 +43,13 @@ const heard = new Set<(i: SystemInfo | null) => void>();
 let watching = false;
 
 export function systemInfo(): Promise<SystemInfo | null | undefined> {
-  // taken for OpenMower and then system.info shows up in the list (MowBite OS was still starting): asked again
+  // asked again when the list no longer fits the answer: system.info shows up after it was taken for OpenMower (MowBite
+  // OS was still starting), or it's gone from MowBite OS's list (the mower went back to OpenMower)
   if (!watching) {
     watching = true;
     onMethodsChanged((m) => {
-      if (known !== null || !m?.has(RPC.systemInfo)) return;
+      const listed = !!m?.has(RPC.systemInfo);
+      if (!m || !((known === null && listed) || (isMowbiteOs(known) && !listed))) return;
       info = null;
       void systemInfo();
     });

@@ -11,12 +11,14 @@ import {callCommand, callRpc} from './rpc';
 
 export type CellMode = 'off' | 'always' | 'no_wifi';
 export type NtripWay = 'wifi' | 'cellular' | 'auto';
-export type CellOp = 'list' | 'add' | 'enable' | 'disable' | 'delete' | 'rename' | 'restart' | 'apn' | 'sms';
+export type CellOp = 'list' | 'add' | 'enable' | 'disable' | 'delete' | 'rename' | 'restart';
 export interface CellJob {
   op: CellOp;
   state: 'running' | 'done' | 'failed';
   // english, from the OS
   message: string | null;
+  // why it failed, a reason of UPDATE_REFUSED (api 99); null or missing otherwise
+  reason?: string | null;
 }
 export interface Signal {
   rssi: number | null;
@@ -76,6 +78,13 @@ export const loadEsims = (refresh = false) =>
 const ESIM_OP = {enable: RPC.hostEsimEnable, disable: RPC.hostEsimDisable, delete: RPC.hostEsimDelete} as const;
 export const esimOp = (op: keyof typeof ESIM_OP, iccid: string) => callCommand(ESIM_OP[op], {iccid}, 10000).then(look);
 export const renameEsim = (iccid: string, name: string) => callCommand(RPC.hostEsimRename, {iccid, name}, 10000).then(look);
+// what the host takes (api 99), checked before sending
+const LIMIT_MB_MAX = 10_000_000;
+export const limitOk = (mb: number | null) => mb === null || (Number.isInteger(mb) && mb >= 1 && mb <= LIMIT_MB_MAX);
+export const apnOk = (apn: string) => /^[A-Za-z0-9._-]{0,63}$/.test(apn);
+// empty: none, it isn't sent
+export const confirmationOk = (code: string) => /^[!-~]{0,32}$/.test(code);
+export const profileNameOk = (name: string) => name.length <= 32 && !/[\x00-\x1f\x7f]/.test(name) && !name.startsWith('-');
 export const addEsim = (code: string, confirmation: string) =>
   callCommand(RPC.hostEsimAdd, {code, ...(confirmation ? {confirmation} : {})}, 10000).then(look);
 

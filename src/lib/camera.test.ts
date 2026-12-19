@@ -374,7 +374,7 @@ describe('a stream of a camera', () => {
   it('says in words why an address gave no picture', () => {
     setLangChoice('de');
     expect(streamFailure(new StreamError(401, 'mower:8889', 'authentication error'))).toEqual({
-      text: 'Der Mäher hat die Verbindung nicht angenommen.',
+      text: 'Der Mäher hat die Verbindung abgelehnt.',
       detail: 'HTTP 401: authentication error',
     });
     expect(streamFailure(new StreamError(400, 'mower:8889'))).toEqual({text: 'Die Kamera hat kein Bild geliefert.', detail: 'HTTP 400'});
@@ -443,6 +443,16 @@ describe('a stream of a camera', () => {
     peer.secured.state = 'closed';
     peer.secured.onstatechange!();
     expect(ended).not.toHaveBeenCalled();
+  });
+
+  it('sends the microphone without DTX, whatever the answer offers', async () => {
+    Peer.made = [];
+    vi.stubGlobal('RTCPeerConnection', Peer);
+    vi.stubGlobal('RTCRtpSender', {getCapabilities: () => ({codecs: []})});
+    vi.stubGlobal('fetch', async () => new Response('a=fmtp:111 minptime=10;usedtx=1', {status: 201}));
+    const {playWhip} = await import('./talkWhip');
+    await playWhip(whep, {getAudioTracks: () => [{}]} as unknown as MediaStream, () => {});
+    expect(Peer.made[0].remote).toEqual({type: 'answer', sdp: 'a=fmtp:111 minptime=10;'});
   });
 
   it('over webrtc tells once when the connection is over: closed by the mower at once, lost only once it counts as failed', async () => {

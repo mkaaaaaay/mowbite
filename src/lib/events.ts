@@ -35,6 +35,10 @@ export interface MowerEvent {
   state?: string;
   available?: boolean;
   camera_id?: string;
+  // EMERGENCY_PHOTO (api 103): the EMERGENCY it belongs to and the photo for emergency.image ({name, sha256, bytes,
+  // type}); OBSTACLE_SEEN: whether it has a photo
+  emergency_id?: string;
+  image?: unknown;
   // OBSTACLE_SEEN, OBSTACLES_CLEARED: the entry of vision.obstacles.list, null for all of them
   obstacle_id?: number | null;
   // CAMERA_CHANGED: what it streams with now and at which size
@@ -46,6 +50,12 @@ export interface MowerEvent {
   area_name?: string;
   // AREA_SKIPPED OBSTACLES_COVER_REST: the paths of the area left unmowed, in m
   left_out?: number;
+  // JOB_COMPLETE, JOB_RESET (api 105): how many pieces of the plan stayed unmowed, their length is left_out
+  left_out_pieces?: number;
+  // PIECE_LEFT_OUT, PIECE_MOWED: the piece of the path (poses first to last); retry: it's mowed again once the area is done
+  first?: number;
+  last?: number;
+  retry?: boolean;
   reason?: string;
   attempts?: number;
   emergency?: boolean;
@@ -527,7 +537,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
         return POSITION_PAUSE.includes(e.reason)
           ? tr('It continues by itself once the position has been good for a while.')
           : e.reason === 'OBSTACLE'
-            ? tr('It continues by itself once the camera has seen the spot clear for a while.')
+            ? tr('Careful: once the camera has seen the spot clear for a while, it mows on by itself, with the blade running. Press STOP on the mower first if you need to get close.')
             : tr('It goes on by itself once that is over.');
       if (e.reason === 'NO_WAY_AROUND')
         return tr('It waits where it is. Take the obstacle away, then continue: it drives its plan as before and no longer avoids the spot.');
@@ -574,8 +584,8 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
     // MowBite OS's catalog has these words
     case 'DOCK_OUTSIDE_AREAS':
       return e.reason === 'STATION_OUTSIDE'
-        ? tr('Record a navigation area around the docking station that touches the mowing area.')
-        : tr('Record the mowing area or a navigation area up to and around the docking station.');
+        ? tr('Record a navigation area around the dock that touches the mowing area.')
+        : tr('Record the mowing area or a navigation area up to and around the dock.');
     case 'DRIVE':
       if (e.reason !== 'TRANSIT_FAILED') return undefined;
       if (e.cause === 'START_OUTSIDE') return tr('Drive the mower back into an area by remote control, then try again.');
@@ -665,6 +675,23 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       if (e.reason === 'START_UNREACHABLE') return tr('Check that a drivable area connects the mower with this area.');
       if (e.reason === 'OBSTACLES_COVER_REST') return tr('Take the obstacles away and mow the area again later.');
       return undefined;
+    case 'PIECE_LEFT_OUT': {
+      const unstable = e.reason === 'POSITION_UNSTABLE';
+      return [
+        unstable && tr('The mower lost its position twice at this spot. It skips the piece and mows the rest of the area.'),
+        e.retry ? tr('As soon as the rest of the area is done, it comes back for it once.') : tr('It stays unmowed in this job.'),
+        unstable && tr('If it happens at the same spot often, check the reception there (e.g. by a house wall or under trees).'),
+      ]
+        .filter(Boolean)
+        .join(' ');
+    }
+    case 'JOB_COMPLETE':
+    case 'JOB_RESET': {
+      const n = e.left_out_pieces ?? 0;
+      if (n < 1) return undefined;
+      const m = fmt(e.left_out ?? 0, 0);
+      return n === 1 ? tr('1 piece ({m} m) stayed unmowed.', {m}) : tr('{n} pieces ({m} m) stayed unmowed.', {n, m});
+    }
     case 'CHARGING_LOST':
       return e.reason === 'NO_DOCK_CONTACT'
         ? tr("It lost the charging contacts for more than 10 s without driving itself: pushed, lifted, or the contacts don't touch well. It doesn't drive off by itself.")

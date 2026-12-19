@@ -4,6 +4,7 @@ import {mowerFetch, apiBase} from './mowers';
 import {HEIGHT_AT_ONCE_API, OWN_LOGIC, OWN_NAMES_API, PARAM, RPC} from './openmower';
 import {FIRST_PASS} from './plannerFields';
 import {callRpc} from './rpc';
+import {forgetImages} from './rpcImage';
 import {containerFetch} from './updates';
 
 // mower_logic's settings an app can change while the mower runs (params.set, newer OpenMower only). Which ones,
@@ -52,6 +53,10 @@ export interface ParamField {
   under?: string;
   // a choice's values this mower offers where it says so itself (ParamGroupRows)
   offered?: number[];
+  // only where rpc.methods lists this method (ParamGroupRows)
+  method?: string;
+  // what the app forgets once the mower took it switched off
+  off?: () => void;
 }
 
 // a value of a choice to offer: up to max, among those offered, and the one it has
@@ -177,6 +182,19 @@ export const PARAM_FIELDS: ParamField[] = [
     def: false,
     reported: true,
     under: 'obstacle_photos',
+  },
+  // a photo from just before each emergency (api 103), only where emergency.image is offered; off deletes them all
+  {
+    key: 'emergency_photos',
+    group: 'obstacles',
+    label: 'Photo at each emergency stop',
+    help: 'A photo from the camera facing the way the mower was driving, taken just before each emergency stop. It stays on the mower only and shows in the activity at the emergency stop. "Keep photos of people" applies to it too.',
+    type: 'bool',
+    def: true,
+    reported: true,
+    confirmOff: 'Turn it off? All emergency stop photos on the mower are deleted right away.',
+    method: RPC.emergencyImage,
+    off: () => forgetImages(RPC.emergencyImage),
   },
 ];
 

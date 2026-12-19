@@ -36,7 +36,11 @@ export function demoClient(): MqttClient {
   const client = {
     connected: false,
     // MowBite OS answers its login to the client's own id (lib/auth/login), only the demo with it (lib/demo/auth) has one
-    options: demoOn('Login') ? {clientId: `mb_demo${Math.random().toString(36).slice(2, 12)}`} : {},
+    // (with talking, an access's name too: its own branch names it, lib/mqttClient appBranch)
+    options:
+      demoOn('Login') || demoOn('Talk')
+        ? {clientId: `mb_demo${Math.random().toString(36).slice(2, 12)}`, ...(demoOn('Talk') && {username: 'd-demo000001'})}
+        : {},
     on(event: string, l: Listener) {
       let set = listeners.get(event);
       if (!set) listeners.set(event, (set = new Set()));
@@ -71,9 +75,9 @@ export function demoClient(): MqttClient {
       for (const t of Array.isArray(topics) ? topics : [topics]) subscribed.delete(t);
       return client;
     },
-    publish(topic: string, message: string | Buffer) {
+    publish(topic: string, message: string | Buffer, opts?: {properties?: {responseTopic?: string}}) {
       // the stick's commands are bson, the rest text
-      world?.published(topic, typeof message === 'string' ? message : new Uint8Array(message));
+      world?.published(topic, typeof message === 'string' ? message : new Uint8Array(message), opts?.properties?.responseTopic);
       return client;
     },
   };
