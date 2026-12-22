@@ -304,6 +304,11 @@ export const FIELDS: Record<string, Field> = {
     step: 0.01,
     area: true,
   },
+  blade_over_navigation: {
+    label: 'Blade over paths',
+    help: 'On: When turning, driving around obstacles, or mowing leftovers, the spinning blade may reach over paths (navigation areas) next to the lawn. Edges along paths get cleaner. Off: The blade stays over the lawn. For all areas.',
+    group: 'turns',
+  },
   back_out: {
     label: 'Back out of dead ends',
     help: "Where the mower can't turn at the end of a lane, it backs up along its own way to where it can. The body is checked like for any drive. Off: it turns only where it has room for it; where not, the end of the lane stays unmowed. For all areas.",
@@ -395,9 +400,8 @@ export const DROPPED_CHOICES: Record<string, string[]> = {fill_pattern: ['auto']
 export const COUNTED = ['angle_steps', 'finished_mows'];
 // not offered on MowBite OS until it's cleared there (masterplan 3.4 F4)
 const NOT_ON_OS = ['skip_lanes'];
-// left out everywhere until the app has a warning for them: the drive (slope and reverse drive backwards), the running
-// blade reaching over navigation areas beside the lawn
-export const HIDDEN = ['drive', 'blade_over_navigation'];
+// left out everywhere until the app has a warning for it: the drive (slope and reverse drive backwards)
+export const HIDDEN = ['drive'];
 // a setting left out of every menu and list: one of HIDDEN, or one the planner says it goes without (ignored; the planner
 // menu shows the recorded outline pass and backing out anyway, with why)
 export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDEN.includes(key) || !!s?.ignored;
@@ -408,12 +412,21 @@ const BACK_OUT_WHY: [string, string][] = [
   ['no body set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
   ['MowBite OS: drives forwards only', 'MowBite OS drives forward only for now.'],
 ];
+// how far the spinning blade may reach over a path with blade_over_navigation on: the planner's reach (m) in whole cm,
+// rounded up; a planner without it (before interface 7) gets the warning without a number
+export function bladeReachText(s: {reach?: number} | undefined): string {
+  const reach = s?.reach;
+  if (typeof reach !== 'number' || !(reach > 0))
+    return tr('Careful: where a path borders the lawn, the spinning blade can reach over the path. Update the planner to see the exact distance here.');
+  return tr('Careful: where a path borders the lawn, the spinning blade can reach up to {cm} cm over the path.', {cm: Math.ceil(reach * 100 - 1e-6)});
+}
 export const backOutNote = (reason: string) =>
   tr('Backing out not possible: {reason}', {reason: tr(BACK_OUT_WHY.find(([starts]) => reason.startsWith(starts))?.[1] ?? reason)});
 // in the planner menu at the map (PlannerSimple), the lists for experts leave them out
 export const SIMPLE = [
   'planner',
   'back_out',
+  'blade_over_navigation',
   'fill_pattern',
   'crosshatch_angle',
   'lane_spacing_mode',

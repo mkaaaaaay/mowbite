@@ -138,7 +138,7 @@ export const RPC = {
   hostWifiSet: 'host.wifi_set',
   // root's login over ssh, on a mower whose host manages it (lib/hostOs)
   hostSsh: 'host.ssh',
-  // the mower as a Wi-Fi extender for devices near it, the password in the box (lib/hotspot)
+  // the mower as a Wi-Fi extender for devices near it, in the box (lib/hotspot)
   hostHotspotGet: 'host.hotspot_get',
   hostHotspotSet: 'host.hotspot_set',
   // the modem and its eSIM profiles, on a mower that has one (lib/cellular)
@@ -182,6 +182,7 @@ export const RPC = {
   statsPartDone: 'stats.part_done',
   statsPartDue: 'stats.part_due',
   statsStops: 'stats.stops',
+  statsStopsDelete: 'stats.stops.delete',
   updateCheck: 'update.check',
   updateSetAuto: 'update.set_auto',
   updateSetChannel: 'update.set_channel',
@@ -257,7 +258,7 @@ export const ACTION = {
 
 // MowBite OS's parts whose update waits for the mower idle in the dock and restarts MowBite OS (masterplan 3.5), the
 // others switch at any time
-export const UPDATE_GATED = ['os', 'planner'];
+export const UPDATE_GATED = ['os', 'planner', 'kernel'];
 
 // how far off the line straight out of the station the docking test may start (MowBite OS's dock camera)
 export const DOCK_TEST_REACH = {cm: 5, deg: 20};

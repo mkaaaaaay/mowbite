@@ -41,6 +41,11 @@
   background: color-mix(in srgb, var(--card) 60%, transparent);
 }
 
+/* folded, its hidden content takes no gap below the title */
+details.part:not([open]) {
+  gap: 0;
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -51,6 +56,17 @@
 .name {
   font-size: 15px;
   font-weight: 600;
+}
+
+/* a fold's ▾ at the end of its line, as on the groups */
+.fold {
+  display: flex;
+  align-items: baseline;
+  column-gap: 6px;
+}
+
+.fold::after {
+  margin-left: auto;
 }
 
 .badge {

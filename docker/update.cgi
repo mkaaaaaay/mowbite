@@ -4,21 +4,8 @@
 # the mower's address for mqtt, or nothing: the same host as MowBite). without the updater: {} for the status, the app
 # shows how to add it
 . /origin.sh
+. /updater.sh
 plain() { cors; printf 'Content-Type: text/plain\r\nCache-Control: no-store\r\n\r\n%s\n' "$1"; exit 0; }
-# where the updater answers: UPDATER_URL, else on the mower's own network. MowBite on the mower: here with host
-# networking, else the host behind this container's gateway. MowBite somewhere else: the mower it has for mqtt
-updater() {
-  [ -n "${UPDATER_URL:-}" ] && echo "$UPDATER_URL" && return
-  case ${MOWER_MQTT_HOST:-localhost} in
-  localhost | 127.* | ::1 | host.docker.internal) ;;
-  *) echo "http://$MOWER_MQTT_HOST:8083" && return ;;
-  esac
-  gw=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
-  for h in 127.0.0.1 $gw host.docker.internal; do
-    nc -z -w 2 "$h" 8083 2>/dev/null && echo "http://$h:8083" && return
-  done
-  echo "http://$gw:8083"
-}
 # (as json, the way the updater takes changes from programs. what MowBite's other scripts take from a browser, it
 # passes on too: origin.sh)
 post() { wget -q -T 10 -O - --header 'Content-Type: application/json' --post-data "$2" "$(updater)/cgi-bin/updater?$1" 2>/dev/null || echo failed; }

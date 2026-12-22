@@ -15,6 +15,7 @@ import {soundLanguageText} from '@/lib/openMowerSounds';
 import {MANUAL} from '@/lib/manualMowing';
 import {DOCK_TEST_REACH, DOCK_TEST_RUNS, LEFT_OUT_API, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
+import {SearchIcon, SpeakerIcon} from '@/components/icons';
 import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
@@ -120,6 +121,46 @@ function AddArt() {
       <text x={98} y={155} fontSize={12} textAnchor="middle" style={onAccent}>
         {tr('Add mower')}
       </text>
+    </Scene>
+  );
+}
+
+// the search at the top of the settings: a word typed, the hit under it tapped
+function SearchArt() {
+  const hit = `${tr('Sounds')} › ${tr('Talk volume')}`;
+  return (
+    <Scene label={tr('Find a setting')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={24} y={42} fontSize={18} fontWeight={600} style={text}>
+        {tr('Settings')}
+      </text>
+      <rect x={24} y={56} width={272} height={32} rx={16} style={field} />
+      <rect x={24} y={56} width={272} height={32} rx={16} fill="none" stroke="var(--accent)" opacity={0}>
+        {appear(0.12)}
+      </rect>
+      <g transform="translate(36 64)" style={{color: 'var(--text-secondary)'}}>
+        <SearchIcon size={16} />
+      </g>
+      <text x={60} y={76.5} fontSize={12} style={dim}>
+        {anim('opacity', DUR, [0, 0.25, 0.28, 1], [1, 1, 0, 0])}
+        {tr('Search settings')}
+      </text>
+      <text x={60} y={76.5} fontSize={12} style={text} opacity={0}>
+        {appear(0.28)}
+        {tr('volume')}
+      </text>
+      <g opacity={0}>
+        {appear(0.4)}
+        <rect x={24} y={98} width={272} height={34} rx={8} style={field}>
+          {tap(0.75)}
+        </rect>
+        <g transform="translate(36 107)" style={{color: 'var(--text-secondary)'}}>
+          <SpeakerIcon size={16} />
+        </g>
+        <text x={62} y={119.5} fontSize={12} style={text}>
+          {hit}
+        </text>
+      </g>
     </Scene>
   );
 }
@@ -573,6 +614,11 @@ const STEPS: GuideStep[] = [
     Art: ValuesArt,
   },
   {
+    title: 'Find a setting',
+    text: 'At the top of Settings, use Search settings to find an option by name, such as “volume”. Tap a result to jump straight to it.',
+    Art: SearchArt,
+  },
+  {
     title: 'More than one mower',
     text: 'You can add each of your mowers with MowBite: in Settings › App › Your mowers, under Add another mower, enter a name and its address in your home network (IP or name) and tap Add mower.',
     Art: AddArt,
@@ -610,7 +656,7 @@ export default function AppGuidePage() {
     },
   };
   const steps = [
-    ...STEPS.slice(0, 1),
+    ...STEPS.slice(0, 2),
     ...(stop ? [STOP_STEP] : []),
     ...(login ? [LOGIN_STEP] : []),
     ...(alarm ? [ALARM_STEP] : []),
@@ -623,7 +669,7 @@ export default function AppGuidePage() {
     ...(api >= LEFT_OUT_API ? [LEFT_OUT_STEP] : []),
     ...(back ? [BACK_STEP] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
-    ...STEPS.slice(1),
+    ...STEPS.slice(2),
     SUPPORT_STEP,
   ];
   return <Guide steps={steps} done={{label: 'To the dashboard', href: '/'}} />;

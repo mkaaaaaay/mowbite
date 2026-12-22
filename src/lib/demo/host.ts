@@ -1,6 +1,6 @@
 import type {Cellular, CellOp, CellSwitch, EsimProfile} from '../cellular';
 import type {HostOs, OsState, SshState, WifiChange, WifiNetwork} from '../hostOs';
-import {DEMO_ADDRESS, HOTSPOT_ACCESS, hotspotProblems, type Hotspot, type HotspotChange, type HotspotLimits} from '../hotspotRules';
+import type {HotspotStatus} from '../hotspotRules';
 import {RPC, SETUP_WIFI_MINUTES, SSH_PASSWORD, TOPIC, TRON_PLATFORM} from '../openmower';
 import {demoFlags} from './flags';
 
@@ -10,10 +10,10 @@ import {demoFlags} from './flags';
 // it runs the maker's kernel without the AI chip.
 // SSH starts off without a password; window.mowbiteDemoSshNoPassword has root without one whatever the status says.
 // window.mowbiteDemoHardwareOff: the drivers off as after an installation, until the setup's step hardware.
-// window.mowbiteDemoCellular: a modem with an eSIM in use and the maker's profile ('fault': the modem has one); a code with
-// FAIL in it fails to download.
-// window.mowbiteDemoHotspot: 'unsupported' (no hotspot in the status, its methods answer UNSUPPORTED), 'held' (on, held for HOT once it is turned on), 'mowing' (the
-// settings are turned down with NOT_YET), 'inside' (the page reaches the mower over the mower's own Wi-Fi); the login's state isn't known here, so LOGIN_OPEN is never answered
+// window.mowbiteDemoCellular: a modem with an eSIM in use and the maker's profile ('fault': the modem has one, 'unread':
+// host.cellular_get fails); a code with FAIL in it fails to download.
+// window.mowbiteDemoHotspot: 'unsupported' (no extender in the status, its methods answer UNSUPPORTED), 'held' (on, held for
+// HOT once it is turned on), 'mowing' (on, held for MOWING); the login's state isn't known here, so LOGIN_OPEN is never answered
 
 const START_MS = 300;
 const WIFI_MS = 400;
@@ -23,19 +23,6 @@ const NETWORKS: WifiNetwork[] = [
   {ssid: 'Shed', signal: 48, secure: true, in_use: false},
   {ssid: 'Guests', signal: 31, secure: false, in_use: false},
 ];
-const HOTSPOT_LIMITS: HotspotLimits = {
-  ssid_max: 32,
-  password_min: 12,
-  password_max: 63,
-  password_made: 16,
-  limit_day_mb: [10, 10_000],
-  limit_month_mb: [10, 100_000],
-  max_devices: [8, 8],
-  modes: ['off', 'extender'],
-};
-// what the demo makes up where the mower would: as long as password_made
-const hotspotMade = () => 'demo-hotspot-net'.slice(0, HOTSPOT_LIMITS.password_made);
-const HOTSPOT_KEYS = ['mode', 'ssid', 'password', 'access', 'limit_day_mb', 'limit_month_mb', 'max_devices'];
 const OFF: Partial<Record<OsState, Partial<HostOs>>> = {
   stopped: {},
   down: {reason: 'CRASH_LOOP', restarts: 5},
@@ -89,28 +76,11 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
     if (m.emergency) throw refuse('EMERGENCY', emergency);
     if (!m.idle) throw refuse(...busy);
   };
-  // the hotspot starts off, without a name and a password until it is first turned on; with a modem it has the mobile mode too
+  // the extender starts off
   const hotspotFlag = demoFlags().mowbiteDemoHotspot;
-  const hotspotLimits: HotspotLimits = {...HOTSPOT_LIMITS, ...(demoFlags().mowbiteDemoCellular ? {modes: [...HOTSPOT_LIMITS.modes!, 'extender_cellular' as const]} : {})};
-  let hotspot: Hotspot = {
-    state: 'off',
-    reason: null,
-    devices: 0,
-    used_day_mb: 0,
-    used_month_mb: 0,
-    mode: 'off',
-    ssid: null,
-    access: 'app',
-    while_mowing: hotspotFlag === 'mowing',
-    address: hotspotFlag === 'inside' ? DEMO_ADDRESS : '10.88.7.1',
-    limit_day_mb: 200,
-    limit_month_mb: 1000,
-    max_devices: 8,
-    password: null,
-    limits: hotspotLimits,
-  };
+  let hotspot: HotspotStatus = {mode: 'off', state: 'off', reason: null, devices: 0};
   const hotspotGet = () => {
-    if (hotspotFlag === 'unsupported') throw refuse('UNSUPPORTED', 'this mower has no hotspot');
+    if (hotspotFlag === 'unsupported') throw refuse('UNSUPPORTED', 'this mower has no repeater');
     return hotspot;
   };
   // the methods that are in the box and not in the method lists
@@ -119,34 +89,13 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
     [RPC.hostHotspotSet]: (params) => {
       hotspotGet();
       const change = (params ?? {}) as Record<string, unknown>;
-      const unknown = Object.keys(change).find((k) => !HOTSPOT_KEYS.includes(k));
-      if (unknown) throw invalid(unknown, `${unknown} is not a setting`);
-      if (change.mode !== undefined && !hotspotLimits.modes!.includes(change.mode as never)) throw invalid('mode', 'mode is not one the mower offers');
-      if (change.access !== undefined && !HOTSPOT_ACCESS.includes(change.access as never)) throw invalid('access', 'access has to be app or internet');
-      for (const k of ['ssid', 'password']) if (change[k] !== undefined && typeof change[k] !== 'string') throw invalid(k, `${k} has to be a string`);
-      for (const k of ['limit_day_mb', 'limit_month_mb', 'max_devices']) if (change[k] !== undefined && typeof change[k] !== 'number') throw invalid(k, `${k} has to be a number`);
-      const problem = Object.keys(hotspotProblems(change as HotspotChange, hotspotLimits))[0];
-      if (problem) throw invalid(problem, `${problem} is out of range`);
-      if (hotspot.while_mowing) throw refuse('NOT_YET', 'the hotspot is not set while the mower mows');
-      const {password, ...rest} = change as HotspotChange;
-      const mode = rest.mode ?? hotspot.mode;
-      // the first turning on makes up a name and a password
-      const on = mode !== 'off';
-      const held = hotspotFlag === 'held';
-      const first = on && hotspot.ssid === null;
-      const made = password === '' || (password === undefined && first);
-      hotspot = {
-        ...hotspot,
-        ...rest,
-        ssid: rest.ssid ?? hotspot.ssid ?? (first ? 'MowBite-DEMO' : null),
-        password: made ? hotspotMade() : (password ?? hotspot.password),
-        state: !on ? 'off' : held ? 'held' : 'on',
-        reason: on && held ? 'HOT' : null,
-        // two devices and some use while it is on
-        devices: on && !held ? 2 : 0,
-        used_day_mb: mode === 'extender_cellular' ? 120 : 0,
-        used_month_mb: mode === 'extender_cellular' ? 640 : 0,
-      };
+      const unknown = Object.keys(change).find((k) => k !== 'mode');
+      if (unknown) throw invalid(unknown, `host.hotspot_set takes mode, not ${unknown}`);
+      if (change.mode !== 'off' && change.mode !== 'repeater') throw invalid('mode', 'mode is one of off, repeater');
+      const on = change.mode === 'repeater';
+      const held = on && (hotspotFlag === 'held' ? 'HOT' : hotspotFlag === 'mowing' ? 'MOWING' : null);
+      // two devices while it is on
+      hotspot = {mode: change.mode, state: !on ? 'off' : held ? 'held' : 'on', reason: held || null, devices: on && !held ? 2 : 0};
       said();
       return hotspot;
     },
@@ -220,13 +169,7 @@ export function demoHost(deliver: (topic: string, text: string) => void, mower: 
   const status = () =>
     !online
       ? JSON.stringify({schema: 1, online: false})
-      : JSON.stringify({schema: 1, online: true, t: now(), methods: [...others, ...Object.keys(methods)], os: {...os, stalled: null}, trial, wifi, setup_wifi: setupWifi, ssh, hardware, hotspot: hotspotFlag === 'unsupported' ? null : hotspotStatus(), ...kernel});
-  const hotspotStatus = () => {
-    const status: Partial<Hotspot> = {...hotspot};
-    delete status.password;
-    delete status.limits;
-    return status;
-  };
+      : JSON.stringify({schema: 1, online: true, t: now(), methods: [...others, ...Object.keys(methods)], os: {...os, stalled: null}, trial, wifi, setup_wifi: setupWifi, ssh, hardware, repeater: hotspotFlag === 'unsupported' ? null : hotspot, ...kernel});
   const said = () => deliver(TOPIC.hostStatus, status());
   if (demoFlags().mowbiteDemoCellular) Object.assign(methods, demoModem(deliver, atRest, note));
   // as the host: params are an object or left out
@@ -313,7 +256,10 @@ function demoModem(deliver: (topic: string, text: string) => void, atRest: (emer
   };
   const rest = () => atRest('an emergency stands: release it first', ['NOT_AT_REST', 'the mower is not at rest']);
   return {
-    [RPC.hostCellularGet]: () => cell,
+    [RPC.hostCellularGet]: () => {
+      if (demoFlags().mowbiteDemoCellular === 'unread') throw Object.assign(new Error("the modem's state can't be read"), {code: -32603});
+      return cell;
+    },
     [RPC.hostCellularSet]: (params) => {
       const {mode, ntrip, limit_mb, apn, ...switches} = (params ?? {}) as Partial<
         Record<CellSwitch, boolean> & {mode: Cellular['mode']; ntrip: Cellular['ntrip']; limit_mb: number | null; apn: string}

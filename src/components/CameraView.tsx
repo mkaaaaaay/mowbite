@@ -27,7 +27,6 @@ import {
   unlockCamera,
   type Camera,
 } from '@/lib/camera';
-import {useOverHotspot} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {useOsApi} from '@/lib/mowerOs';
 import {brokerHost} from '@/lib/mqttClient';
@@ -53,7 +52,6 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
   // the boxes asked for only where the camera has them and the mower takes the switch, else as the mower sends them
   const detections = camera?.detections && api >= CAMERA_DETECTIONS_API ? boxes : undefined;
   const shown = usePageShown();
-  const overHotspot = useOverHotspot();
   const [live, setLive] = useState(false);
   const [hidden, setHidden] = useState(false);
   // (the buttons stay while talking, so the tap that stops it is always there)
@@ -62,7 +60,7 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
   const box = useRef<HTMLDivElement>(null);
   const [full, setFull] = useWholeScreen(box);
   if (!on) return null;
-  const playing = !!camera?.available && shown && !overHotspot;
+  const playing = !!camera?.available && shown;
   const whole = fill || full;
   const wholeText = tr(full ? 'Leave full screen' : 'Full screen');
   return (
@@ -73,9 +71,7 @@ export default function CameraView({plain, fill, onHide, onPicture}: {plain?: bo
       data-no-swipe={full || undefined}
     >
       <div className={styles.picture} style={whole ? undefined : {aspectRatio: pictureRatio(list ?? [])}}>
-        {overHotspot ? (
-          <Note title={tr('No picture')} text={tr("The live view isn't available on the mower's Wi-Fi yet. Switch to your home Wi-Fi to see it.")} />
-        ) : !list ? (
+        {!list ? (
           failed ? (
             <Note title={tr('No picture')} text={failed} />
           ) : (

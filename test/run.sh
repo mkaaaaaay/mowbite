@@ -908,5 +908,67 @@ sizes() { docker exec mbt-web sh -c 'wc -l < /data/stats/hours; wc -l < /data/ba
 for _ in $(seq 30); do [ "$(sizes)" = '10000 2000 4000 ' ] && break; sleep 1; done
 expect "the logs in /data kept to their size" "$(sizes)" '10000 2000 4000 '
 
+# --- the count, to a counter of the test's own (it notes what it got) and an updater that answers ---
+
+docker run -d --name mbt-counter --label "$LABEL" --network "$NET" -v "$PWD/test/counter:/c:ro" \
+  --entrypoint httpd "$IMAGE" -f -p 8080 -h /c > /dev/null
+COUNTER=MOWBITE_COUNT_URL=http://mbt-counter:8080/cgi-bin/count
+BATCH=
+start count "$(state)" '' RUN=/count.sh "$COUNTER"
+start countupd "$(state)" '' RUN=/count.sh "$COUNTER" UPDATER_URL=http://mbt-counter:8080
+start countsim "$(state)" '' RUN=/count.sh "$COUNTER" 'METHODS={"jsonrpc":"2.0","result":["sim.reset"],"id":"@ID@"}'
+start countos "$(state)" '' RUN=/count.sh "$COUNTER" 'METHODS={"jsonrpc":"2.0","result":["system.info"],"id":"@ID@"}' \
+  'INFO={"jsonrpc":"2.0","result":{"name":"mowbite-os"},"id":"@ID@"}'
+start countoff "$(state)" '' RUN=/count.sh "$COUNTER"
+docker exec mbt-countoff sh -c 'echo "enabled 0" > /data/count.conf'
+docker exec mbt-count sh -c 'echo "{\"version\":\"1.5.0-beta.6\",\"level\":6}" > /www/version.json'
+sleep 3
+got() { docker exec mbt-counter cat /tmp/got 2> /dev/null; }
+for c in countupd countsim countos countoff count; do docker exec "mbt-$c" /count.sh once; done
+id=$(docker exec mbt-count cat /data/count.id)
+expect "count: a random ID of 32 hex" "$(grep -Ecx '[0-9a-f]{32}' <<< "$id")" 1
+expect "count: only the mower nothing else counts reports, with its five fields" "$(got)" \
+  "{\"id\":\"$id\",\"system\":\"app\",\"platform\":\"openmower\",\"version\":\"1.5.0-beta.6\",\"channel\":\"beta\"}"
+expect "count: under 512 bytes" "$(($(got | wc -c) < 512))" 1
+expect "count: switched off, no ID is made" "$(docker exec mbt-countoff ls /data/count.id 2> /dev/null)" ''
+docker exec mbt-count /count.sh once
+expect "count: once a day" "$(got | wc -l)" 1
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: the next day again, with the same ID" "$(got | sed -n 2p | grep -c "\"id\":\"$id\"")" 1
+docker exec -u root mbt-count mv /usr/bin/openssl /usr/bin/openssl.away
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: nothing without openssl (no certificate check)" "$(got | wc -l)" 2
+docker exec -u root mbt-count mv /usr/bin/openssl.away /usr/bin/openssl
+docker stop mbt-counter > /dev/null
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: a report that fails waits for tomorrow" "$(docker exec mbt-count cat /data/count.day)" "$(date -u +%F)"
+
+# --- https from the container: wget checks the certificate (through openssl), against a server of the test's own ---
+docker exec mbt-count sh -c 'cd /tmp &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.pem -days 2 -subj /CN=mbt-ca &&
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout s.key -out s.csr -subj /CN=localhost &&
+  echo subjectAltName=DNS:localhost > ext &&
+  openssl x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out s.pem -days 2 -extfile ext' > /dev/null 2>&1
+docker exec -d mbt-count openssl s_server -quiet -accept 8443 -cert /tmp/s.pem -key /tmp/s.key -www
+sleep 1
+tls() { docker exec mbt-count sh -c "$1 wget -q -T 5 -O /dev/null $2" > /dev/null 2>&1 && echo taken || echo refused; }
+expect "tls: a certificate of an unknown CA is refused" "$(tls '' https://localhost:8443/)" refused
+expect "tls: the same with its CA known is taken" "$(tls SSL_CERT_FILE=/tmp/ca.pem https://localhost:8443/)" taken
+expect "tls: a name other than the certificate's is refused" "$(tls SSL_CERT_FILE=/tmp/ca.pem https://127.0.0.1:8443/)" refused
+expect "tls: the CA certificates are in the image" "$(docker exec mbt-count sh -c 'test -s /etc/ssl/certs/ca-certificates.crt && echo yes')" yes
+
+# (a new port since its restart above)
+K=http://127.0.0.1:$(docker port mbt-web 8080 | head -n1 | sed 's/.*://')/cgi-bin/count
+expect "count: on from the start" "$(curl -s "$K")" 'enabled 1'
+docker exec mbt-web sh -c 'echo 0123456789abcdef0123456789abcdef > /data/count.id'
+expect "count: something else is turned down, it stays on" "$(code --data-binary 'enabled 2' "$K") $(curl -s "$K")" '400 enabled 1'
+expect "count: switched off" "$(curl -s --data-binary 'enabled 0' "$K")" 'enabled 0'
+expect "count: off deletes the ID" "$(docker exec mbt-web ls /data/count.id 2> /dev/null)" ''
+expect "count: on again" "$(curl -s --data-binary 'enabled 1' "$K")" 'enabled 1'
+expect "count: not from a second copy (MOWBITE_SCHEDULER=off)" "$(docker exec mbt-web ps -o args | grep -c '[c]ount.sh')" 0
+
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

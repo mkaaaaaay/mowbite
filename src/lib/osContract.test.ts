@@ -24,8 +24,8 @@ import {ACTIVITIES} from './stops';
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-os',
   path: 'src/mowbite_api/api.schema.json',
-  commit: '1891702ce34e68abf3beffc8f8799023c1b57008',
-  sha256: 'f3b14db5de0ec005e95adc9e51a9d2be0ebe9cfdeac74c149cb194a6dc971a90',
+  commit: '91a58058eac5dd6761e1a3d193e54b70a573ae05',
+  sha256: '744c37dea674553ec277d0288d71751eb900a37b08a9002aecd07358dc614cf5',
 };
 const raw = readFileSync(join(__dirname, 'os-api.schema.json'));
 // a reason's rating, when: another one for these values of the event's fields
@@ -138,13 +138,18 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     }
   });
 
-  it("says the catalog's help and fix for the refusals of the modem and the eSIM, in german too", () => {
+  it("says the catalog's help and fix for the refusals of the modem and the eSIM and for the kernel, in german too", () => {
     type Texts = Record<'en' | 'de', {help: string; fix: string}>;
     const said = (t: {help: string; fix: string}) => `${t.help.charAt(0).toLowerCase()}${t.help.slice(1)} ${t.fix}`.replace(/\.$/, '');
-    for (const reason of ['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED']) {
-      const {texts} = groups.UPDATE_REFUSED[reason] as Rating & {texts: Texts};
-      const en = pick(REASONS[reason], {type: 'UPDATE_REFUSED', reason})!.en;
-      expect([en, de[en]], reason).toEqual([said(texts.en), said(texts.de)]);
+    const told = [
+      ...['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED', 'KERNEL_CONFIRM_NEEDED'].map((r) => ['UPDATE_REFUSED', r]),
+      ['UPDATE', 'KERNEL_WRITE_FAILED'],
+      ...['KERNEL_FALLBACK', 'KERNEL_FELL_BACK'].flatMap((type) => Object.keys(groups[type]).map((r) => [type, r])),
+    ];
+    for (const [type, reason] of told) {
+      const {texts} = groups[type][reason] as Rating & {texts: Texts};
+      const en = pick(REASONS[reason], {type, reason})!.en;
+      expect([en, de[en]], `${type} ${reason}`).toEqual([said(texts.en), said(texts.de)]);
     }
   });
 

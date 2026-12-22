@@ -873,14 +873,16 @@ export function markSentHome(sorted: MowerEvent[]): MowerEvent[] {
 // MowBite OS from api 4 on: charging in the dock only once DOCKED says the current came, it's newer than what leaves it
 // unconfirmed: a start of MowBite OS, a docking or undocking given up, the charge lost, the mower off the contacts
 // (setting off, or seen off them: left is the time of the newest event then, in the mower's clock, -Infinity for none).
-// null when the events have none of them
+// null when the events have none of them. slow: CHARGING_SLOW, only a small current so far (a battery charged gently, api 112)
+export type ChargeConfirmed = boolean | 'slow' | null;
 const UNCONFIRMS = new Set(['BOOTED', 'CHARGING_LOST', 'DOCKING_FAILED', 'UNDOCKING_FAILED', 'UNDOCKED']);
-export function chargeConfirmed(events: readonly MowerEvent[], left?: number): boolean | null {
+export function chargeConfirmed(events: readonly MowerEvent[], left?: number): ChargeConfirmed {
   const sorted = [...events].sort((a, b) => a.t - b.t);
   for (let i = sorted.length - 1; i >= 0; i--) {
     const e = sorted[i];
     if (left !== undefined && e.t <= left) return false;
     if (e.type === 'DOCKED') return true;
+    if (e.type === 'CHARGING_SLOW') return 'slow';
     if (UNCONFIRMS.has(e.type) || (e.type === 'STATE' && e.state !== 'IDLE' && e.state !== 'AREA_RECORDING')) return false;
   }
   return left !== undefined ? false : null;

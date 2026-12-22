@@ -125,7 +125,8 @@ test.describe("OpenMower's sounds", () => {
 
   test('the app guide has a step for them', async ({page}) => {
     await page.goto('/guide/app/');
-    await expect(page.getByText('1/5')).toBeVisible();
+    await expect(page.getByText('1/6')).toBeVisible();
+    await page.getByRole('button', {name: 'Next'}).last().click();
     await page.getByRole('button', {name: 'Next'}).last().click();
     await expect(page.getByRole('heading', {level: 1, name: 'Sounds'})).toBeVisible();
     await expect(page.getByText('Settings › Mower › Sounds')).toBeVisible();

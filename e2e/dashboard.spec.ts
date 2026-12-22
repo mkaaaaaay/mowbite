@@ -1,4 +1,4 @@
-import {demoFlag, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
 
 // what the dashboard's status card shows is set in the settings, one switched off is gone from it. the demo keeps its
 // settings until it's left, so the pages change through the tabs
@@ -20,6 +20,31 @@ test.describe('dashboard', () => {
     await tab(page, '/').click();
     await expect(status).toContainText('Left ESC');
     await expect(status).not.toContainText('Mow motor');
+  });
+
+  // api 116
+  test('a job waiting for its lanes says so, then what it mows', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoPlanning', true);
+    await page.goto('/');
+    const status = page.locator('main section').first();
+    await expect(status.getByRole('heading')).toHaveText('The planner is working out the lanes');
+    await demoFlagNow(page, 'mowbiteDemoPlanning', false);
+    await expect(status.getByRole('heading')).toHaveText(/^Mowing/);
+  });
+
+  // (planner interface 8)
+  test('the leftovers of the last mow say how much of each area was mowed', async ({page}) => {
+    await demoWith(page, 'Planner');
+    await demoFlag(page, 'mowbiteDemoLeftovers', {
+      'demo-front-lawn': {paths: [{}, {}], left_m2: 0.62, mowed_pct: 98.4},
+      'demo-back-lawn': {paths: [], left_m2: 48.2, mowed_pct: 3.1, reason: 'most_left', message: 'most of the area is left'},
+    });
+    await page.goto('/');
+    await demoDocked(page);
+    await page.getByRole('button', {name: 'Check the last mow for leftovers'}).click();
+    await expect(page.getByText('0.62 m² left in 2 lanes: Front lawn (0.62 m²).')).toBeVisible();
+    await expect(page.locator('[data-mowed]')).toHaveText('Mowed: Front lawn 98.4 %, Back lawn 3.1 %.');
   });
 });
 

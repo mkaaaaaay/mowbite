@@ -1049,6 +1049,8 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     if (setup?.choosing()) return 'PLATFORM';
     if (setup?.driving()) return 'SETUP';
     if (osCalib?.running()) return CALIBRATING;
+    // (window.mowbiteDemoPlanning: a job waiting for its lanes, like MowBite OS says it)
+    if (demoFlags().mowbiteDemoPlanning && state() === 'MOWING') return 'PLANNING';
     if (!rec) return '';
     if (rec.dockFrom) return 'RECORD_DOCKING_POSITION';
     if (rec.line) return rec.outline ? 'RECORD_OBSTACLE' : 'RECORD_OUTLINE';

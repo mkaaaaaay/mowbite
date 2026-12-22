@@ -40,7 +40,7 @@ import TopWeather from '@/components/TopWeather';
 import {clock, dayKey, dayLabel, duration} from '@/lib/dates';
 import {gpsOffNow} from '@/lib/gpslog';
 import {fileDay} from '@/lib/history';
-import {describe, emergencyText, explain, groupRuns, noteworthy, OUTCOMES, resetRefusedText, stopReleaseText, type MowerEvent, type Run} from '@/lib/events';
+import {describe, emergencyText, explain, groupRuns, noteworthy, OUTCOMES, resetRefusedText, stopReleaseText, type ChargeConfirmed, type MowerEvent, type Run} from '@/lib/events';
 import {useOsApi, usePlatform, useStopRelease} from '@/lib/mowerOs';
 import {afterBladeStop, useBladeStop} from '@/hooks/useBladeStop';
 import CameraView from '@/components/CameraView';
@@ -53,7 +53,7 @@ import {mowerKey} from '@/lib/mowers';
 import {settingsStore, showDashCamera} from '@/lib/settings';
 import {PARTS, useDueParts} from '@/lib/stats';
 import {containerHas, useUpdates} from '@/lib/updates';
-import {batteryColor, chargeOf, dockText, choosingPlatform, GPS_QUALITY_LABEL, gpsQuality, GOES_ON, inCalibration, inSetupStep, isDocked, onCharger, plainIdle, staleText, WIFI_LEVEL_LABEL, type Charge} from '@/lib/status';
+import {batteryColor, chargeOf, dockText, choosingPlatform, GPS_QUALITY_LABEL, gpsQuality, GOES_ON, inCalibration, inSetupStep, isDocked, onCharger, plainIdle, planningLanes, staleText, WIFI_LEVEL_LABEL, type Charge} from '@/lib/status';
 import Link from 'next/link';
 import {memo, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import styles from './page.module.css';
@@ -85,9 +85,9 @@ import {useLeftoverRun} from '@/hooks/useLeftoverRun';
 import MowerSwitch from '@/components/MowerSwitch';
 import {useMowerChoice} from '@/hooks/useMowerChoice';
 import {UpdateBanner} from '@/components/Updates';
+import {KernelHold, KernelRestart} from '@/components/KernelRestart';
 import {HardwareOff, OsRestart, SetupWifiLost, SetupWifiOpen, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {useHardwareOff} from '@/lib/hostOs';
-import {turnedAway} from '@/lib/mqttClient';
 import {ACTION, PARAM, RPC} from '@/lib/openmower';
 
 // skipping an area or a path drops what's left of it, so it goes out only after a few seconds; a second tap or leaving
@@ -145,8 +145,8 @@ function FactValue({value}: {value: string}) {
   );
 }
 
-// confirmed: MowBite OS said it charges (true) or not yet (false), null when it isn't known, undefined on OpenMower
-function headline(state: MowerState, docked: boolean, charger: boolean, charge: Charge, area: string | undefined, confirmed?: boolean | null) {
+// confirmed: MowBite OS said it charges (true), slowly ('slow') or not yet (false), null when it isn't known, undefined on OpenMower
+function headline(state: MowerState, docked: boolean, charger: boolean, charge: Charge, area: string | undefined, confirmed?: ChargeConfirmed) {
   if (state.emergency) return {title: tr('Emergency stop'), tone: 'error'};
   // left on in the dock it says so, it's why the map shows. docked is idle only, so it's the station's contacts here
   if (state.current_state === 'AREA_RECORDING') return {title: charger ? tr('Recording mode, in the dock') : tr('Recording an area'), tone: 'live'};
@@ -156,6 +156,7 @@ function headline(state: MowerState, docked: boolean, charger: boolean, charge: 
   }
   switch (state.current_state) {
     case 'MOWING':
+      if (planningLanes(state)) return {title: tr('The planner is working out the lanes'), tone: 'live'};
       return {title: area ? tr('Mowing {area}', {area}) : tr('Mowing'), tone: 'live'};
     case 'DOCKING':
       return {title: tr('Heading home'), tone: 'live'};
@@ -226,7 +227,6 @@ export default function Home() {
     const t = setTimeout(() => setUnreachable(true), 12000);
     return () => clearTimeout(t);
   }, [state, connected]);
-  const away = useSyncExternalStore(turnedAway.subscribe, turnedAway.get, () => false);
   // offline or no fresh state: what's shown is old and commands wouldn't arrive, so the buttons are off
   const live = isLive(link);
   const {hasAction, publishAction} = useMowerActions();
@@ -502,6 +502,8 @@ export default function Home() {
         <UpdateBanner />
         <OsRestart banner />
         <UsbMode banner />
+        <KernelRestart banner />
+        <KernelHold banner />
         <TrialConfirm banner />
         <SetupWifiOpen banner />
         <HardwareOff banner />
@@ -519,10 +521,6 @@ export default function Home() {
             <p className={styles.dim}>
               {connected ? (
                 tr('waiting for the mower…')
-              ) : away ? (
-                <span className={styles.offline} data-turned-away="">
-                  {tr("You can't sign in over the mower's Wi-Fi. Connect this device to your home Wi-Fi to sign in, after that it works here too.")}
-                </span>
               ) : unreachable ? (
                 <>
                   <span className={styles.offline}>{tr("Can't reach the mower. Is it turned on and on the same network?")}</span>{' '}
@@ -533,7 +531,7 @@ export default function Home() {
               )}
             </p>
           ))}
-        {!state && !connected && unreachable && !away && <SetupWifiLost />}
+        {!state && !connected && unreachable && <SetupWifiLost />}
 
         {state && head && (
           <section className={[styles.status, live ? styles[`tone-${head.tone}`] : styles.stale].join(' ')}>
@@ -575,7 +573,9 @@ export default function Home() {
                           ? tr("MowBite OS doesn't know yet which mower this is, so it doesn't talk to any board. Choose the mower in the setup.")
                           : pausedInDock && hasAction(ACTION.goHome)
                             ? tr('Put it in the dock by hand? Tap End here, then it counts as docked and charges. The next start mows on where it stopped.')
-                            : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
+                            : docked && confirmed === 'slow'
+                              ? tr("The battery is charging gently first, for example when it's very low or cold. It will charge normally after that.")
+                              : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
                                 .filter(Boolean)
                                 .join(' · ')}
                   </span>

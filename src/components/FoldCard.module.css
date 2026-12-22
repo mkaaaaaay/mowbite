@@ -1,0 +1,31 @@
+/* the marker and the ▾ come from globals.css, here the ▾ on the right */
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* the title and, folded, a line on what's inside */
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.title small.warn {
+  color: var(--warning);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  margin-top: 10px;
+}

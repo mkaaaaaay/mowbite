@@ -370,6 +370,11 @@ describe('heading home and charging on MowBite OS', () => {
     expect(chargeConfirmed([ev(5, 'DOCKED')], 8)).toBe(false);
     expect(chargeConfirmed([ev(5, 'DOCKED')], 3)).toBe(true);
     expect(chargeConfirmed([], 3)).toBe(false);
+    // a small current first: slow, then charging once DOCKED comes, or not after the charge is lost
+    expect(chargeConfirmed([ev(5, 'BOOTED'), ev(10, 'CHARGING_SLOW', {current: 0.2})])).toBe('slow');
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2}), ev(20, 'DOCKED')])).toBe(true);
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2}), ev(20, 'CHARGING_LOST', {reason: 'NO_CHARGE_CURRENT'})])).toBe(false);
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2})], 12)).toBe(false);
     // left: the newest event when it was seen off them, the DOCKED known then doesn't count, one after it does
     expect(chargeConfirmed([ev(5, 'DOCKED')], 5)).toBe(false);
     expect(chargeConfirmed([ev(5, 'DOCKED'), ev(9, 'DOCKED')], 5)).toBe(true);
@@ -921,17 +926,31 @@ describe('reasons as fixed names (MowBite OS)', () => {
 
   it('says how the mower got free where it had no room to set off, and when that did not help', () => {
     const freed = {reason: 'OUTSIDE', escape_result: 'freed', escape: 0.3, escape_try: 1, try: 1, tries: 1};
-    expect(said('STUCK', {...freed, escape_way: 'left'})).toBe('No room to set off, moved ahead to the left to get free');
+    expect(said('STUCK', {...freed, escape_way: 'left'})).toBe('No room to set off, moved forward left to get free');
     expect(said('STUCK', {...freed, escape: -0.2, escape_way: 'back'})).toBe('No room to set off, moved back to get free');
     expect(said('STUCK', {...freed, escape_way: 'sideways'})).toBe('No room to set off, moved to get free');
-    expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'failed', escape_try: 3})).toBe("Paused: no room to set off, getting free didn't help");
+    expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'failed', escape_try: 3})).toBe("Paused: no room to set off, couldn't get free");
     expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'none'})).toBe('Paused: no room to set off, no way to get free');
     expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE'})).toBe('Paused: no room to set off');
     const home = os('DOCKING_RETRY', {reason: 'approach_failed', cause: 'OUTSIDE', escape_result: 'failed', attempt: 1, attempts: 3} as Partial<MowerEvent>);
-    expect(describeEvent(home, undefined, true).text).toContain("no room to set off, getting free didn't help");
+    expect(describeEvent(home, undefined, true).text).toContain("no room to set off, couldn't get free");
     expect(explain(home, undefined, undefined, true)).toBe(
       'At the start of the way to the dock the mower stood too close to an obstacle or the edge. Push the mower a little way onto open lawn.',
     );
+  });
+
+  it('says which way a stuck mow path gets free, and why mowing paused when that did not help (api 114)', () => {
+    const stuck = {reason: 'TIMEOUT', try: 1, tries: 3};
+    expect(said('STUCK', {...stuck, escape_way: 'back'})).toBe('Stuck, backing out (1/3): not making progress, maybe stuck');
+    expect(said('STUCK', {...stuck, escape_way: 'left'})).toBe('Stuck, moving forward left to get free (1/3): not making progress, maybe stuck');
+    expect(said('STUCK', {...stuck, reason: 'WHEELS_SLIPPING', escape_way: 'right'})).toBe('Stuck, moving forward right to get free (1/3): wheels slipping');
+    expect(said('STUCK', {...stuck, escape_way: 'ahead'})).toBe('Stuck, moving forward to get free (1/3): not making progress, maybe stuck');
+    const paused = (fields: Record<string, unknown>) => said('STATE', {state: 'PAUSED', ...fields});
+    expect(paused({reason: 'TIMEOUT', escape_result: 'none'})).toBe('Paused: not making progress, found no way out');
+    expect(paused({reason: 'TIMEOUT', escape_result: 'failed', escape_way: 'back', back: 'TIMEOUT'})).toBe("Paused: not making progress, backing out didn't help");
+    expect(paused({reason: 'WHEELS_SLIPPING', escape_result: 'failed', escape_way: 'left'})).toBe("Paused: wheels slipping, couldn't get free");
+    expect(paused({reason: 'WHEELS_SLIPPING', escape_result: 'none'})).toBe('Paused: wheels slipping, found no way out');
+    expect(paused({reason: 'TIMEOUT', backed_out: 2})).toBe('Paused: not making progress, maybe stuck');
   });
 
   it('says why mowing by hand or its blade was turned down, and why the blade went off', () => {

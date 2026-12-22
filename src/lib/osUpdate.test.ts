@@ -3,11 +3,13 @@ import de from './i18n/de';
 import {
   apiMisfit,
   appTooOld,
+  asPart,
   goingBack,
   inWindow,
   netLook,
   nextByItself,
   ORIGIN_TEXT,
+  partsOf,
   partVersion,
   runningMisfit,
   runSteps,
@@ -18,6 +20,7 @@ import {
   versionName,
   wentBackByHand,
   type Component,
+  type Kernel,
   type Origin,
   type UpdateStatus,
 } from './osUpdate';
@@ -77,6 +80,58 @@ describe("the steps of MowBite OS's update going on", () => {
   it('takes a part it does not know as gated once it waits with a reason', () => {
     const s = status([part('lidar', {available: newer('lidar')})], {phase: 'waiting_gate', component: 'lidar', revision: 'lidar-new', reason: 'NO_DOCK_CONTACT'});
     expect(runSteps(s).steps).toContain('waiting_gate');
+  });
+});
+
+describe('the kernel of a Tron', () => {
+  const kernel = (more: Partial<Kernel> = {}): Kernel => ({
+    ...part('kernel', {running: v('6.12.69-12-mowbite'), auto: false}),
+    slot: 'boot',
+    vendor_exit: false,
+    fallback: null,
+    times: {expected_s: 60, guide_after_s: 180, battery_after_s: 1080, check_s: 600},
+    restart: null,
+    ...more,
+  });
+  const at = (k: Kernel, run: Partial<UpdateStatus> = {}) => status([part('os')], {kernel: k, component: 'kernel', ...run});
+
+  it('is a part beside the others, waiting at the gate too', () => {
+    const s = at(kernel({available: newer('kernel')}), {phase: 'verifying', revision: 'kernel-new'});
+    expect(partsOf(s).map((c) => c.id)).toEqual(['os', 'kernel']);
+    expect(partsOf(status([part('os')], {kernel: null})).map((c) => c.id)).toEqual(['os']);
+    expect(runSteps(s)).toEqual({steps: ['verifying', 'unpacking', 'waiting_gate', 'switching', 'checking'], now: 0});
+  });
+
+  it('is called by its release, and held back when the mower left it by itself', () => {
+    const fallback = {reason: 'UNHEALTHY', release: 'kernel-new', t: 7};
+    const k = asPart(kernel({available: newer('kernel'), fallback}));
+    expect(k.running?.version).toBe('6.12.69-12-mowbite');
+    expect(k.available).toMatchObject({version: 'kernel-new', blocked: {reason: 'KERNEL_FELL_BACK', result: 'rolled_back', t: 7}});
+    // another one than the one it left, and one the mower holds back itself
+    expect(asPart(kernel({available: newer('kernel'), fallback: {...fallback, release: 'kernel-old'}})).available?.blocked).toBeNull();
+    const byHand = {reason: 'ROLLED_BACK_BY_HAND', result: 'rolled_back' as const, t: 9};
+    expect(asPart(kernel({available: newer('kernel', {blocked: byHand}), fallback})).available?.blocked).toEqual(byHand);
+  });
+
+  it('is never what the automatic update installs next', () => {
+    expect(nextByItself(at(kernel({available: newer('kernel')})))).toBeUndefined();
+  });
+
+  it('goes on or back also once the kernel it leads to runs', () => {
+    const on = kernel({running: v('new'), previous: v('fixed'), slot: 'recovery'});
+    expect(goingBack(at(on, {phase: 'checking', revision: 'new'}))).toBe(false);
+    expect(runTarget(at(on, {phase: 'checking', revision: 'new'}))?.revision).toBe('new');
+    expect(goingBack(at(on, {phase: 'switching', revision: 'fixed'}))).toBe(true);
+    // restarted: the fixed one has none before it
+    expect(goingBack(at(kernel({running: v('fixed')}), {phase: 'checking', revision: 'fixed'}))).toBe(true);
+    // fell back while it was checked: still the update to the new one
+    expect(goingBack(at(kernel({running: v('fixed')}), {phase: 'checking', revision: 'new'}))).toBe(false);
+  });
+
+  it('went back by hand when the fixed one was installed last, also with nothing newer there', () => {
+    const last = (revision: string) => ({result: 'installed' as const, reason: null, message: '', revision, component: 'kernel', t: 1});
+    expect(wentBackByHand(at(kernel({running: v('fixed')}), {last: last('fixed')}))).toBe(true);
+    expect(wentBackByHand(at(kernel({running: v('new'), slot: 'recovery'}), {last: last('new')}))).toBe(false);
   });
 });
 

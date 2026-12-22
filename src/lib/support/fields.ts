@@ -74,7 +74,7 @@ export function pickLines(text: string, spec: Record<string, boolean>, r: Redact
 const plannerSettings = {
   settings: {
     '*': {value: true, default: true, stored: true, type: true, unit: true, min: true, max: true, choices: [true], settable: true, confirmed: true, from: true,
-    nullable: true, auto_value: true, ignored: true} satisfies All<PlannerSetting>,
+    nullable: true, auto_value: true, ignored: true, reach: true} satisfies All<PlannerSetting>,
   },
   own_angle: true,
   file: false,
@@ -298,6 +298,8 @@ export const FIELDS = {
       value: true,
       value_id: true,
       sub_state: true,
+      // the kernel that didn't stay
+      release: true,
       times: true,
       crashed_at: true,
       job_id_before: true,
@@ -408,6 +410,17 @@ export function pickParams(params: Record<string, unknown>, r: Redactor, p: Pick
 // a value of a setup step or of a run of the firmware measurement, without its texts
 const setupValue = {id: true, value: true, unit: true, min: true, max: true, ok: true, texts: false};
 const version = {date: true, revision: true, version: true};
+// a part of update.status, the kernel's row has them too
+const updatePart = {
+  auto: true,
+  available: {api: true, api_break: true, blocked: {reason: true, result: true, t: true}, from: true, min_app: true, ...version},
+  crashes_since_install: true,
+  id: true,
+  installed_at: true,
+  name: true,
+  previous: version,
+  running: version,
+};
 // a key of robot.geometry.get: a number, or points in metres from the drive axle
 const geometryKey = (value: Spec) => ({
   value,
@@ -460,21 +473,19 @@ export const OS = {
     auto: {enabled: true, from: true, to: true},
     bytes: true,
     component: true,
-    components: [
-      {
-        auto: true,
-        available: {api: true, api_break: true, blocked: {reason: true, result: true, t: true}, from: true, min_app: true, ...version},
-        crashes_since_install: true,
-        id: true,
-        installed_at: true,
-        name: true,
-        own_skipped: {reason: true, revision: true},
-        previous: version,
-        running: version,
-        source: true,
-      },
-    ],
-    last: {component: true, message: true, reason: true, result: true, revision: true, t: true},
+    components: [{...updatePart, own_skipped: {reason: true, revision: true}, source: true}],
+    battery_percentage: true,
+    kernel: {
+      ...updatePart,
+      fallback: {reason: true, release: true, t: true},
+      restart: {at: true, slot: true},
+      slot: true,
+      times: {battery_after_s: true, check_s: true, expected_s: true, guide_after_s: true},
+      vendor_exit: true,
+    },
+    kernel_trial_hold: true,
+    last: {battery_percentage: true, component: true, limit: true, message: true, name: true, reason: true, result: true, revision: true, t: true},
+    limit: true,
     origin: {
       channel: true,
       checked_at: true,

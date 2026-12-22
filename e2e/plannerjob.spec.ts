@@ -29,6 +29,50 @@ test.describe('planner settings during a mow', () => {
     await expect(check).not.toBeChecked();
   });
 
+  test('the blade over paths: asked before it goes on with its cm, not before it goes off, no warning under the switch', async ({page}) => {
+    await openMap(page);
+    await unfoldAll(page);
+    const check = page.getByRole('checkbox', {name: 'Blade over paths'});
+    const sheet = page.getByRole('alertdialog', {name: 'Let the blade reach over paths?'});
+    const job = page.getByRole('alertdialog', {name: 'Save during a mow?'});
+    const note = page.getByText('the spinning blade can reach up to 29 cm over the path.');
+    await expect(check).not.toBeChecked();
+    await expect(note).toHaveCount(0);
+
+    await check.click();
+    // (the planner's reach 0.287 m, rounded up)
+    await expect(sheet).toContainText('up to 29 cm over the path');
+    await sheet.getByRole('button', {name: 'Cancel'}).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(job).toHaveCount(0);
+    await expect(check).not.toBeChecked();
+
+    await check.click();
+    await sheet.getByRole('button', {name: 'Turn on'}).click();
+    await job.getByRole('button', {name: 'Save anyway'}).click();
+    await expect(check).toBeChecked();
+    await expect(note).toHaveCount(0);
+
+    await check.click();
+    await job.getByRole('button', {name: 'Save anyway'}).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(check).not.toBeChecked();
+    await expect(note).toHaveCount(0);
+  });
+
+  test('the blade over paths: an older planner warns without a number, MowBite OS has no switch', async ({page}) => {
+    await demoFlag(page, 'mowbiteDemoNoReach', true);
+    await openMap(page);
+    await unfoldAll(page);
+    await page.getByRole('checkbox', {name: 'Blade over paths'}).click();
+    await expect(page.getByRole('alertdialog', {name: 'Let the blade reach over paths?'})).toContainText('Update the planner to see the exact distance here.');
+    await demoWith(page, 'Os');
+    await openMap(page);
+    await unfoldAll(page);
+    await expect(page.getByRole('checkbox', {name: 'Collision check'})).toBeVisible();
+    await expect(page.getByRole('checkbox', {name: 'Blade over paths'})).toHaveCount(0);
+  });
+
   test("switching to OpenMower's slic3r planner asks first, back to MowBite doesn't", async ({page}) => {
     await openMap(page);
     await unfoldAll(page);

@@ -175,7 +175,7 @@ test.describe("the updater's page", () => {
     app: string,
     where: string,
     status: Record<string, string>,
-    {parts, posts, down}: {parts?: object[]; posts?: string[]; down?: () => boolean} = {},
+    {parts, posts, down, none}: {parts?: object[]; posts?: string[]; down?: () => boolean; none?: boolean} = {},
   ) {
     await page.addInitScript(() => localStorage.removeItem('mower'));
     // (mqtt goes nowhere: nothing answers it)
@@ -191,8 +191,15 @@ test.describe("the updater's page", () => {
       }
       if (url.pathname === '/cgi-bin/update') {
         if (down?.()) return route.fulfill({status: 502, body: ''});
+        // (no updater answers the container)
+        if (none) return route.fulfill({json: {}});
         const all = {embed: '1', mowbite_running: '1.4.0 2026-10-24', mowbite_available: 'no ghcr.io/mkaaaaaay/mowbite:latest', ...status};
         return route.fulfill({json: {conf, parts, requested: !!posts?.length, status: all, log: []}});
+      }
+      if (url.pathname === '/cgi-bin/count') {
+        const body = route.request().postData() ?? 'enabled 1';
+        if (route.request().method() === 'POST') posts?.push(`count ${body}`);
+        return route.fulfill({contentType: 'text/plain', body: body + '\n'});
       }
       if (url.pathname.startsWith('/cgi-bin/')) return route.fulfill({contentType: 'text/plain', body: ''});
       // the built app, as the container hands it out
@@ -293,6 +300,19 @@ test.describe("the updater's page", () => {
     await card.getByRole('button', {name: 'Switch', exact: true}).click();
     await expect(page.locator('#update [data-update="os"]')).toContainText('Switching to MowBite OS…');
     expect(posts).toEqual(['switch=os']);
+  });
+
+  test('without an updater: not set up yet, the container counts the mower until it is switched off', async ({page, baseURL}) => {
+    const posts: string[] = [];
+    await madeUp(page, baseURL!, '', {}, {posts, none: true});
+    const updates = page.locator('#update');
+    await expect(updates.locator('summary').first()).toContainText('Not set up yet');
+    await expect(updates.getByText('not set up yet, how to:')).toBeVisible();
+    const box = updates.getByRole('checkbox', {name: 'Count this mower'});
+    await expect(box).toBeChecked();
+    await box.click();
+    await expect(box).not.toBeChecked();
+    expect(posts).toEqual(['count enabled 0']);
   });
 
   test("one that's quiet for a while is still there, not one to set up", async ({page, baseURL}) => {
