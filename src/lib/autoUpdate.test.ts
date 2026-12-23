@@ -6,6 +6,7 @@ import de from './i18n/de';
 import {
   OS_TEXTS,
   loadOsModels,
+  loadUpdate,
   osBackLeft,
   osModelMissing,
   osModelOf,
@@ -56,6 +57,28 @@ const state = (status: Record<string, string>, openmower = 'edge'): UpdateState 
   requested: false,
   status,
   log: [],
+});
+
+describe('loadUpdate', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks each time, unless the answer somebody else got a moment ago will do', async () => {
+    vi.useFakeTimers();
+    const fetched = vi.fn(async () => new Response('{"conf":{},"status":{"mode_value":"0"}}'));
+    vi.stubGlobal('fetch', fetched);
+    await loadUpdate();
+    await loadUpdate();
+    expect(fetched).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(5000);
+    expect(await loadUpdate(undefined, 6000)).toMatchObject({status: {mode_value: '0'}});
+    expect(fetched).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    await loadUpdate(undefined, 6000);
+    expect(fetched).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('the updater on the mower', () => {
@@ -214,6 +237,12 @@ describe('the updater on the mower', () => {
     expect(partResult(state({openmower: 'error schedule 1792831337'}), 'openmower')).toMatchObject({level: 'ok', text: expect.stringContaining('schedule')});
     expect(runResult(state({openmower: 'error schedule 1792831337', result: 'waiting'}))).toContain('schedule');
     expect(runResult(state({openmower: 'error schedule 1792831337', mowbite: 'error not_docked', result: 'waiting'}))).toContain('dock');
+    // not restarted by itself, it could set off after that: something to know, with what to tap
+    for (const why of ['paused', 'params', 'automatic']) {
+      const r = partResult(state({openmower: `error ${why}`}), 'openmower')!;
+      expect(r).toMatchObject({level: 'warn', text: expect.stringMatching(/^not started automatically: .*Tap "Update" to install anyway\.$/)});
+      expect(de[r.text]).toMatch(/^nicht automatisch gestartet: /);
+    }
     // went back by itself, the one before runs: something to know. couldn't go back: something wrong
     expect(partResult(state({mowbite: 'rolled_back'}), 'mowbite')!.level).toBe('warn');
     expect(partResult(state({mowbite: 'error back'}), 'mowbite')!.level).toBe('warn');

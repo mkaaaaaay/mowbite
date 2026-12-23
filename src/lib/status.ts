@@ -1,4 +1,5 @@
 import type {MowerLink} from '@/hooks/useMowerState';
+import type {ChargeConfirmed} from './events';
 import {clock} from './dates';
 import {tr} from './i18n';
 import {ALIGNING, CALIBRATING} from './openmower';
@@ -69,10 +70,11 @@ export function chargeOf(chargeState: string | undefined, current?: number, batt
   return done ? 'done' : 'charging';
 }
 
-// idle in the dock, the dashboard's words. confirmed: MowBite OS said it charges (true) or not yet (false), null when it
-// isn't known, undefined on OpenMower. warn: MowBite OS saw no charge on the contacts, or the charger reports a fault
-export function dockText(charge: Charge, confirmed?: boolean | null): {text: string; warn: boolean} {
+// idle in the dock, the dashboard's words. confirmed: MowBite OS said it charges (true), slowly ('slow') or not yet (false),
+// null when it isn't known, undefined on OpenMower. warn: MowBite OS saw no charge on the contacts, or the charger reports a fault
+export function dockText(charge: Charge, confirmed?: ChargeConfirmed): {text: string; warn: boolean} {
   if (charge === 'fault') return {text: tr('In the dock, charging error'), warn: true};
+  if (confirmed === 'slow') return {text: tr('Charging slowly in the dock'), warn: false};
   if (confirmed === false || charge === 'off') return {text: tr('In the dock, not charging'), warn: confirmed === false};
   if (confirmed === null || charge === 'unknown') return {text: tr('In the dock'), warn: false};
   return {text: charge === 'done' ? tr('Charged, in the dock') : tr('Charging in the dock'), warn: false};
@@ -87,6 +89,12 @@ export const plainIdle = (s: {current_state: string; current_sub_state?: string}
 // MowBite OS's calibration drive runs: the mower drives by itself, without the blade
 export const inCalibration = (s: {current_state: string; current_sub_state?: string}) => s.current_state === 'IDLE' && s.current_sub_state === CALIBRATING;
 
+// MowBite OS drives straight ahead to find its heading before it runs a command, idle by its state
+export const aligning = (s: {current_state: string; current_sub_state?: string}) => s.current_state === 'IDLE' && s.current_sub_state === ALIGNING;
+
+// a job of MowBite OS waits for the lanes of its area, the blade off (api 116)
+export const planningLanes = (s: {current_state: string; current_sub_state?: string}) => s.current_state === 'MOWING' && s.current_sub_state === 'PLANNING';
+
 // MowBite OS runs as no mower yet, it waits for the choice in the setup (api 57): no driver, no actions
 export const choosingPlatform = (s: {current_state: string; current_sub_state?: string}) => s.current_state === 'SETUP' && s.current_sub_state === 'PLATFORM';
 
@@ -94,14 +102,15 @@ export function statusText(
   state: {current_state: string; current_sub_state?: string; emergency: number; is_charging: number} | null | undefined,
   docked: boolean,
   charge: Charge,
-  confirmed?: boolean | null,
+  confirmed?: ChargeConfirmed,
 ): string {
   if (!state) return '';
   if (state.emergency) return tr('Emergency');
   if (docked) return dockText(charge, confirmed).text;
   if (inSetupStep(state)) return tr('Setup step running');
   if (inCalibration(state)) return tr('Calibration drive running');
-  if (state.current_state === 'IDLE' && state.current_sub_state === ALIGNING) return tr('Finding its heading');
+  if (aligning(state)) return tr('Finding its heading');
+  if (planningLanes(state)) return tr('The planner is working out the lanes');
   if (choosingPlatform(state)) return tr('Choose the mower');
   const names: Record<string, string> = {
     // not in the dock (that's above), as the dashboard says it
@@ -116,6 +125,37 @@ export function statusText(
   const name = names[state.current_state];
   if (name) return tr(name);
   return state.current_state.toLowerCase().replace(/_/g, ' ');
+}
+
+// confirmed: MowBite OS said it charges (true), slowly ('slow') or not yet (false), null when it isn't known, undefined on OpenMower
+// the overview's words for the state, and their colour. charger: on the station's contacts
+export function headline(state: {current_state: string; current_sub_state?: string; emergency: number; is_charging: number}, docked: boolean, charger: boolean, charge: Charge, area: string | undefined, confirmed?: ChargeConfirmed) {
+  if (state.emergency) return {title: tr('Emergency stop'), tone: 'error'};
+  // left on in the dock it says so, it's why the map shows. docked is idle only, so it's the station's contacts here
+  if (state.current_state === 'AREA_RECORDING') return {title: charger ? tr('Recording mode, in the dock') : tr('Recording an area'), tone: 'live'};
+  if (docked) {
+    const d = dockText(charge, confirmed);
+    return {title: d.text, tone: d.warn ? 'warn' : 'good'};
+  }
+  switch (state.current_state) {
+    case 'MOWING':
+      if (planningLanes(state)) return {title: tr('The planner is working out the lanes'), tone: 'live'};
+      return {title: area ? tr('Mowing {area}', {area}) : tr('Mowing'), tone: 'live'};
+    case 'DOCKING':
+      return {title: tr('Heading home'), tone: 'live'};
+    case 'UNDOCKING':
+      return {title: tr('Leaving the dock'), tone: 'live'};
+    case 'PAUSED':
+      // carried into the dock say, it only counts once it's ended there
+      return {title: charger ? tr('Paused, in the dock') : tr('Paused'), tone: 'warn'};
+    case 'IDLE':
+      if (inCalibration(state)) return {title: tr('Calibration drive running'), tone: 'live'};
+      if (aligning(state)) return {title: tr('Finding its heading'), tone: 'live'};
+      return inSetupStep(state) ? {title: tr('Setup step running'), tone: 'live'} : {title: tr('Waiting on the lawn'), tone: 'warn'};
+    default:
+      if (choosingPlatform(state)) return {title: tr('Choose the mower'), tone: 'warn'};
+      return {title: statusText(state, docked, charge, confirmed), tone: 'neutral'};
+  }
 }
 
 // said with it for a mower on a way it was sent on from here: without the connection it isn't stopped from here

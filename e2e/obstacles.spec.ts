@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoEmergency, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoEmergency, demoFlag, demoParams, demoState, demoWith, expect, SIM, tab, test} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
 // them on. four entries, the hedgehog and the ball with a photo, the person without, all of the job under way; the cat of
@@ -196,7 +196,7 @@ test.describe('obstacles', () => {
     const group = page.locator('#obstacles');
     const photos = group.getByRole('checkbox', {name: 'Keep a photo of each'});
     const people = group.getByRole('checkbox', {name: 'Keep photos of people'});
-    const kept = async () => (await demoHas<Record<string, unknown>>(page, 'params/json'))['/mower_logic/obstacle_photos_people'];
+    const kept = async () => (await demoParams(page))['/mower_logic/obstacle_photos_people'];
     await expect(people).not.toBeChecked();
     expect(await kept()).toBeFalsy();
     await people.check();

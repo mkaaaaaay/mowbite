@@ -1,6 +1,7 @@
 import type {MowerMap} from '@/hooks/useMowerMap';
 import {tr} from '../i18n';
 import {isPin} from '../mowerBody';
+import {PARAM} from '../openmower';
 import {CONTAINER_LEVEL} from '../updates';
 import {closedRings} from '../rings';
 import {CALIB_LIST, demoYaml} from './calib';
@@ -401,6 +402,24 @@ function demoCalib(status: Record<string, string>, now: number) {
   });
 }
 
+// OpenMower's mode in its mower_params.yaml (?mode), written 4 s after it's asked. Click tests set
+// window.mowbiteDemoModeFile (what the file has, '' for an updater that doesn't say) and mowbiteDemoModeRefused (why
+// it's turned down)
+let modeAsk: {t: number; mode: string} | null = null;
+let modeFile: string | null = null;
+let modeSaid = '';
+function demoMode(status: Record<string, string>, now: number) {
+  modeFile ??= String(demoFlags().mowbiteDemoModeFile ?? DEMO_PARAMS[PARAM.automaticMode]);
+  if (modeAsk && now - modeAsk.t >= 4) {
+    const why = demoFlags().mowbiteDemoModeRefused;
+    if (!why) modeFile = modeAsk.mode;
+    modeSaid = why ? `refused ${now} ${why}` : `written ${now}`;
+    modeAsk = null;
+  }
+  if (modeFile) status.mode_value = modeFile;
+  if (modeSaid) status.mode = modeSaid;
+}
+
 function demoUpdate(): Record<string, unknown> {
   const c = Object.fromEntries(updateConf.trim().split('\n').map((l) => [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)]));
   const now = Math.round(Date.now() / 1000);
@@ -441,6 +460,7 @@ function demoUpdate(): Record<string, unknown> {
   else if (demoLook && now >= demoLook) status.checked = String(demoLook + 8);
   demoCalib(status, now);
   demoSoundStatus(status, now);
+  demoMode(status, now);
   demoOsSwitch(status, now, c.os_model);
   return {
     conf: {...c, mowbite_auto: Number(c.mowbite_auto), openmower_auto: Number(c.openmower_auto), planner_auto: Number(c.planner_auto), count: Number(c.count)},
@@ -547,6 +567,12 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
         return text('ok');
       }
       if (post && q.has('sound')) return text(demoSoundAsk(body) ? 'ok' : 'bad');
+      if (post && q.has('mode')) {
+        const mode = body.match(/^automatic_mode ([012])$/)?.[1];
+        if (!mode) return text('bad');
+        modeAsk = {t: Math.round(Date.now() / 1000), mode};
+        return text('ok');
+      }
       if (post && q.get('free')) {
         const what = q.get('free')!;
         take(`free:${what.split(':')[0]}`, () => {

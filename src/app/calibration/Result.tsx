@@ -273,7 +273,7 @@ export function Sent({
                     : tr('{n} values applied', {n: asked.length})
                   : line?.what === 'back'
                     ? tr('Values reverted')
-                    : line?.tone === 'poor'
+                    : line?.what === 'refused' || line?.what === 'error'
                       ? tr('Not applied')
                       : asked.length === 1
                         ? tr('Applying 1 value')

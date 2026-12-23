@@ -2,7 +2,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react';
 import {DOCK_TEST_RUNS_API, MOWBITE_OS, RPC, SETUP_WIFI_API, SETUP_WIFI_MINUTES, SETUP_WIFI_PRESSES, SETUP_WIFI_WITHIN_S, TRON_PLATFORM} from './openmower';
 import {noteMqtt} from './mqttClient';
 import {keptOs, noteOs, noteSetupWifi} from './mowers';
-import {askUntilAnswered, callRpc, isMissingMethod, methodsUnknown, onMethodsChanged, RpcError, rpcMethods} from './rpc';
+import {askUntilAnswered, callRpc, isMissingMethod, knownMethods, methodsUnknown, onMethodsChanged, RpcError, rpcMethods} from './rpc';
 
 // What runs on the mower, from system.info. Only MowBite OS answers it, on OpenMower there's none. On MowBite OS the
 // planner is the one place for what makes the plan: the values for all areas in planner.settings, an area's own in
@@ -106,6 +106,13 @@ export const isMowbiteOs = (i: SystemInfo | null | undefined) => i?.name === MOW
 // what system.info said, without waiting for it: false until it's known
 export const runsMowbiteOs = (): boolean => isMowbiteOs(known);
 export const knownSystemInfo = () => known;
+
+// the same once it answered. without an answer OpenMower only by its list of methods, which has no system.info, or by
+// what it was here last time
+export async function askRunsMowbiteOs(): Promise<boolean> {
+  const i = known === undefined ? await systemInfo() : known;
+  return i === undefined ? (knownMethods()?.has(RPC.systemInfo) ?? keptOs() === true) : isMowbiteOs(i);
+}
 
 // MowBite OS says -32601 too for a method it lists when the node that answers it is gone (the planner, the cameras'
 // process): away for now, not a method the mower doesn't have. OpenMower keeps what it listed, there the error stays

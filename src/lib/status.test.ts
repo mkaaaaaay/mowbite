@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {clock} from './dates';
 import {setLangChoice} from './i18n';
-import {chargeOf, chargeStateText, dockText, gpsQuality, inCalibration, plainIdle, staleText, statusText} from './status';
+import {chargeOf, chargeStateText, dockText, gpsQuality, headline, inCalibration, plainIdle, planningLanes, staleText, statusText} from './status';
 
 describe('gpsQuality', () => {
   it('tells fix, float and too inaccurate by the accuracy, against the mower limit', () => {
@@ -42,6 +42,19 @@ describe('plainIdle', () => {
   });
 });
 
+describe('headline', () => {
+  const at = (state: string, sub = '') => headline({current_state: state, current_sub_state: sub, emergency: 0, is_charging: 0}, false, false, 'unknown', undefined);
+  it('says a mower that finds its heading drives, not that it waits', () => {
+    expect(at('IDLE', 'ALIGNING')).toEqual({title: 'Finding its heading', tone: 'live'});
+    expect(at('IDLE')).toEqual({title: 'Waiting on the lawn', tone: 'warn'});
+    expect(at('IDLE', 'CALIBRATING').title).toBe('Calibration drive running');
+  });
+  it('has the words of the header for a state without its own', () => {
+    expect(at('MANUAL_MOWING').title).toBe('Mowing by hand');
+    expect(at('SOMETHING_NEW')).toEqual({title: 'something new', tone: 'neutral'});
+  });
+});
+
 describe('statusText', () => {
   const docked = {current_state: 'IDLE', emergency: 0, is_charging: 0};
   it("says in the dock as the dashboard does, with MowBite OS's word on charging", () => {
@@ -60,13 +73,19 @@ describe('statusText', () => {
   it('says MowBite OS drives straight ahead to find its heading', () => {
     expect(statusText({current_state: 'IDLE', current_sub_state: 'ALIGNING', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Finding its heading');
   });
+  it('says the planner works out the lanes while a job waits for them, mowing with any other sub state', () => {
+    const mowing = {current_state: 'MOWING', emergency: 0, is_charging: 0};
+    expect(statusText({...mowing, current_sub_state: 'PLANNING'}, false, 'unknown')).toBe('The planner is working out the lanes');
+    for (const sub of [undefined, '', 'SOMETHING']) expect(statusText({...mowing, current_sub_state: sub}, false, 'unknown')).toBe('Mowing');
+    expect(planningLanes({current_state: 'PAUSED', current_sub_state: 'PLANNING'})).toBe(false);
+  });
   it('says a MowBite OS that runs as no mower yet waits for the choice', () => {
     expect(statusText({current_state: 'SETUP', current_sub_state: 'PLATFORM', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Choose the mower');
   });
 });
 
 describe('dockText by the charger', () => {
-  const dock = (state: string, confirmed?: boolean | null) => dockText(chargeOf(state, 0, 50), confirmed);
+  const dock = (state: string, confirmed?: boolean | 'slow' | null) => dockText(chargeOf(state, 0, 50), confirmed);
   it('says a fault with a warning, not charging and unknown plainly, the other states of the firmware as charging', () => {
     for (const s of ['Fault', 'Error (Fault)', 'Comms Error', 'Charger Not Found', 'Charger Comms Error'])
       expect(dock(s)).toEqual({text: 'In the dock, charging error', warn: true});
@@ -87,6 +106,8 @@ describe('dockText by the charger', () => {
     expect(dock('Fault', true)).toEqual({text: 'In the dock, charging error', warn: true});
     expect(dock('Not Charging', false)).toEqual({text: 'In the dock, not charging', warn: true});
     expect(dock('Fast Charge (CC)', null)).toEqual({text: 'In the dock', warn: false});
+    // a small current only so far, no warning
+    expect(dock('Fast Charge', 'slow')).toEqual({text: 'Charging slowly in the dock', warn: false});
   });
 });
 

@@ -26,6 +26,10 @@ export const TOPIC = {
   hostStatus: 'mowbite/host/status',
   // whether the next start of the schedule would go as things are now (retained, empty without one to come)
   scheduleReady: 'mowbite/schedule/ready',
+  // mowing by hand on OpenMower: this app switched the blade on and is still there (every second, never retained), and
+  // whose blade the container switched off without that (retained), see docker/bladewatch.awk
+  bladeKeep: 'mowbite/blade/keep',
+  bladeOff: 'mowbite/blade/off',
   // MowBite OS's setup program (retained where the platform has a step list, see lib/setup)
   setup: 'setup/json',
   // MowBite OS's stop without a login and its answer under /<client id> (lib/remoteStop)
@@ -52,6 +56,8 @@ export const RPC = {
   systemInfo: 'system.info',
   // the map checked after MowBite OS went back to an older backup of its data, mowing by itself is free again (api 58)
   dataRollbackConfirm: 'data.rollback.confirm',
+  // the user knows of a setting an update of MowBite OS changed (lib/settingNotices, api 118)
+  settingsNoticeConfirm: 'settings.notice.confirm',
   // docks by the dock camera alone from in front of the station, without map or position (MowBite OS, where it lists it)
   dockingTest: 'docking.test',
   // home from idle away from the station, MowBite OS where it docks by itself
@@ -138,7 +144,7 @@ export const RPC = {
   hostWifiSet: 'host.wifi_set',
   // root's login over ssh, on a mower whose host manages it (lib/hostOs)
   hostSsh: 'host.ssh',
-  // the mower as a Wi-Fi extender for devices near it, the password in the box (lib/hotspot)
+  // the mower as a Wi-Fi extender for devices near it, in the box (lib/hotspot)
   hostHotspotGet: 'host.hotspot_get',
   hostHotspotSet: 'host.hotspot_set',
   // the modem and its eSIM profiles, on a mower that has one (lib/cellular)
@@ -182,6 +188,7 @@ export const RPC = {
   statsPartDone: 'stats.part_done',
   statsPartDue: 'stats.part_due',
   statsStops: 'stats.stops',
+  statsStopsDelete: 'stats.stops.delete',
   updateCheck: 'update.check',
   updateSetAuto: 'update.set_auto',
   updateSetChannel: 'update.set_channel',
@@ -257,7 +264,7 @@ export const ACTION = {
 
 // MowBite OS's parts whose update waits for the mower idle in the dock and restarts MowBite OS (masterplan 3.5), the
 // others switch at any time
-export const UPDATE_GATED = ['os', 'planner'];
+export const UPDATE_GATED = ['os', 'planner', 'kernel'];
 
 // how far off the line straight out of the station the docking test may start (MowBite OS's dock camera)
 export const DOCK_TEST_REACH = {cm: 5, deg: 20};
@@ -297,6 +304,12 @@ export const PORT_LISTEN_MARGIN_S = 5;
 export const TRON_PLATFORM = 'airseekers_tron';
 export const USB_MODE_MS = 30000;
 
+// an OpenMower from before 1.5.0 (its actions, no reset_job among them): a paused job keeps its lanes whatever map is saved,
+// and it doesn't tell of one
+export const keepsPausedJob = (knows: (id: string) => boolean) => knows(ACTION.startMowing) && !knows(ACTION.resetJob);
+export const JOB_KEPT =
+  'A paused mow keeps following the old lanes, even through new obstacles. Restart OpenMower after saving so the lanes are planned again.';
+
 // MowBite OS calibrates as IDLE with this sub state, the phases its CALIBRATION events name in their order
 export const CALIBRATING = 'CALIBRATING';
 // MowBite OS drives straight ahead as IDLE with this sub state until the heading is known, then runs the command (api 79)
@@ -317,6 +330,8 @@ export const CALIBRATED_KEYS = CALIBRATED.map(([key]) => key);
 export const CALIBRATION_FIXED_API = 75;
 // from this api on (its planner) a drawn obstacle's line can be the mower's middle as well (drawn_edge), as one recorded
 export const OBSTACLE_EDGE_API = 75;
+// from this api on MowBite OS goes on with an open job by itself (auto_continue) and its rain settings act as they say
+export const AUTO_CONTINUE_API = 119;
 // from this api on notify.set takes the events the app offers, the others keep their choice on the mower
 export const NOTIFY_OFFERED_API = 95;
 // the theft alarm's limits for taken as the OS has them, said by alarm.get from api 95 on
@@ -381,6 +396,10 @@ export const omActionId = (id: string) => OM_ID.get(id) ?? id;
 // ros parameters, as they come in params/json
 export const PARAM = {
   mowerLogic: (key: string) => `/mower_logic/${key}`,
+  // 0: starts by hand only, 1: goes on with a mow started by hand, 2: mows whenever it can
+  automaticMode: '/mower_logic/automatic_mode',
+  // OpenMower's own pause of the two that start by themselves, the next start ends it
+  manualPause: '/mower_logic/manual_pause_mowing',
   toolWidth: '/mower_logic/tool_width',
   mowAngleOffset: '/mower_logic/mow_angle_offset',
   mowAngleOffsetIsAbsolute: '/mower_logic/mow_angle_offset_is_absolute',

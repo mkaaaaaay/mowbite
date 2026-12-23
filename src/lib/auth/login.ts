@@ -1,5 +1,6 @@
 import {brokerKey, connectAgain, getMqttClient, onTopic, topicStore, withPrefix} from '../mqttClient';
 import {tr} from '../i18n';
+import {readMower, writeMower} from '../mowers';
 import {TOPIC} from '../openmower';
 import {RpcError} from '../rpc';
 import {anyAccess, connectAccess, connectedKey, connectionNo, dropAccess, lastMower, noteStatus, usableAccess, writeAccess, type Access} from './access';
@@ -140,6 +141,11 @@ export function startAuthStatus() {
 export function accessHere(status: AuthStatus | null): Access | null {
   return status ? usableAccess(brokerKey(), status.mower_id) : null;
 }
+
+// the setup's offer of the login, skipped for this mower
+const LOGIN_SKIPPED_KEY = 'loginSkipped';
+export const loginSkipped = () => readMower<boolean>(LOGIN_SKIPPED_KEY) === true;
+export const skipLogin = () => writeMower(LOGIN_SKIPPED_KEY, true);
 
 // where the app is with the login: none (no login on this mower), open (not switched on, the app reminds), unset
 // (on, no password yet), login (this device has to log in), in (logged in), newer (a login this app can't read)

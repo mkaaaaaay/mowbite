@@ -11,6 +11,7 @@ export const PART_TEXT: Record<string, string> = {
   planner: 'Plans the lanes on your areas and the ways between them.',
   app: 'The interface the mower shows in the browser.',
   host: 'The service on the mower that checks for updates and installs them.',
+  kernel: "The core of the mower's system, with the drivers for Wi-Fi, cameras and modem.",
 };
 
 export const Tick = () => (

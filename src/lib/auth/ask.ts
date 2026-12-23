@@ -7,8 +7,7 @@ import {authStatus, confirmedUntil, confirmNeeded, newerLogin, reason, statusUnc
 const PURPOSE: Record<string, string> = {
   [RPC.hostSsh]: 'To change SSH.',
   [RPC.hostWifiSet]: 'To change the Wi-Fi.',
-  [RPC.hostHotspotGet]: 'Enter the login password to see it.',
-  [RPC.hostHotspotSet]: "To change the Wi-Fi extender's settings.",
+  [RPC.hostHotspotSet]: 'To switch the Wi-Fi extender on or off.',
   [RPC.hostEsimAdd]: 'To add an eSIM profile.',
   [RPC.ntripSet]: 'To change NTRIP.',
   [RPC.notifySet]: 'To change push messages.',

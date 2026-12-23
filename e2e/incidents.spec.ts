@@ -26,6 +26,7 @@ test.describe('incidents', () => {
   test('one looked into, downloaded and deleted', async ({page}) => {
     await demoWith(page, 'Incidents');
     await page.goto('/activity/');
+    await page.locator('#blackbox summary').click();
     const box = page.locator('#blackbox');
     await expect(box).toContainText('1 kept');
     await expect(box).toContainText('Journal: 412 MB of 2.0 GB, the last 14 days.');
@@ -55,6 +56,7 @@ test.describe('incidents', () => {
   test('the whole runs downloaded where MowBite OS offers them, off at first', async ({page}) => {
     await demoWith(page, 'Os', 'Incidents');
     await page.goto('/activity/');
+    await page.locator('#blackbox summary').click();
     const crash = page.locator('#blackbox [data-incident]').filter({hasText: 'A process of MowBite OS ended by itself'});
     await crash.getByRole('button', {expanded: false}).click();
     const whole = crash.getByRole('checkbox', {name: 'Whole runs'});
@@ -71,6 +73,7 @@ test.describe('incidents', () => {
     await demoWith(page, 'Os', 'Incidents');
     await demoFlag(page, 'mowbiteDemoOsApi', 78);
     await page.goto('/activity/');
+    await page.locator('#blackbox summary').click();
     const crash = page.locator('#blackbox [data-incident]').filter({hasText: 'A process of MowBite OS ended by itself'});
     await crash.getByRole('button', {expanded: false}).click();
     await expect(crash.getByRole('checkbox', {name: 'With position and date'})).toBeVisible();
@@ -80,6 +83,7 @@ test.describe('incidents', () => {
   test('a moment marked, and all deleted after asking', async ({page}) => {
     await demoWith(page, 'Incidents');
     await page.goto('/activity/');
+    await page.locator('#blackbox summary').click();
     const box = page.locator('#blackbox');
     await box.getByRole('textbox').fill('it turned round twice');
     await box.getByRole('button', {name: 'Save the last 5 minutes'}).click();
@@ -112,6 +116,11 @@ test.describe('incidents', () => {
     await page.goto('/activity/');
     const book = page.locator('#stops');
     await expect(book.getByRole('heading', {name: 'Stop book'})).toBeVisible();
+    // folded to the newest week
+    await expect(book.locator('summary small')).toHaveText(/^Week of .+ · 2 stops · 1 unexplained$/);
+    await expect(book.locator('[data-stop-reasons]')).toBeHidden();
+    await book.locator('summary').click();
+    await expect(book.locator('summary small')).toHaveCount(0);
     await expect(book.locator('li').first()).toContainText('2 stops0.8 per blade hour1 unexplained');
     await expect(book).toContainText('4 stops0.6 per blade hourstood still 2×');
     const why = book.locator('[data-stop-reasons] > li');
@@ -125,5 +134,18 @@ test.describe('incidents', () => {
     await open.getByRole('button', {name: 'Blackbox'}).click();
     await expect(open).toContainText('Saved from');
     await expect(page.locator('#blackbox [data-incident]').filter({hasText: 'Stopped without a command, no event gave the reason'})).toHaveCount(1);
+  });
+
+  test('the stop book deleted whole, asked first, the incidents stay', async ({page}) => {
+    await demoWith(page, 'Incidents', 'Stops');
+    await page.goto('/activity/');
+    const book = page.locator('#stops');
+    await book.locator('summary').click();
+    await book.getByRole('button', {name: 'Delete all'}).click();
+    await page.waitForTimeout(700);
+    await book.getByRole('button', {name: 'Sure? Delete all 8'}).click();
+    await expect(book).toContainText('No stops counted yet.');
+    await expect(book.getByRole('button', {name: 'Delete all'})).toHaveCount(0);
+    await expect(page.locator('#blackbox [data-incident]')).not.toHaveCount(0);
   });
 });

@@ -1,10 +1,12 @@
 'use client';
 
 import {useSightLost} from '@/hooks/useObstacles';
-import {DRIVING, useMowerStateValue} from '@/hooks/useMowerState';
+import {isOut, useMowerStateValue} from '@/hooks/useMowerState';
 import {describe} from '@/lib/events';
 import {tr} from '@/lib/i18n';
 import {NO_POSE, sightWarns} from '@/lib/obstacles';
+import {ALIGNING} from '@/lib/openmower';
+import {aligning} from '@/lib/status';
 import shared from './AutoUpdate.module.css';
 import styles from './HostOs.module.css';
 
@@ -15,8 +17,8 @@ const sightText = (s: Sight) => describe({id: '', t: 0, type: 'OBSTACLE_SIGHT', 
 // MowBite OS's obstacle sensors without sight while the mower is out on its own (not in recording mode): it carries on
 export function SightBanner() {
   const sight = useSightLost();
-  const state = useMowerStateValue((l) => l.state?.current_state ?? '');
-  if (!sight || !DRIVING.has(state) || state === 'AREA_RECORDING' || !sightWarns(sight, state)) return null;
+  const state = useMowerStateValue((l) => (!l.state || !isOut(l.state) ? '' : aligning(l.state) ? ALIGNING : l.state.current_state));
+  if (!sight || !state || state === 'AREA_RECORDING' || !sightWarns(sight, state)) return null;
   return (
     <div className={[styles.box, shared.warn, styles.banner].join(' ')} data-sight-lost="">
       <b>{sightText(sight)}</b>

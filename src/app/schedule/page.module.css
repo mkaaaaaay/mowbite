@@ -84,17 +84,19 @@
   border-bottom: 1px solid var(--card-border);
 }
 
-/* on a small phone the days get narrower, the × stays beside them */
+/* as wide as a phone leaves beside the ×, up to a finger's width for each day */
 .days {
+  --gap: 4px;
   display: flex;
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  gap: 4px;
+  max-width: calc(7 * var(--tap) + 6 * var(--gap));
+  gap: var(--gap);
 }
 
 .days button {
-  flex: 0 1 38px;
-  min-width: 28px;
+  flex: 1 1 0;
+  min-width: 0;
   padding: 7px 4px;
   border-radius: 8px;
   border: 1px solid var(--card-border);
@@ -105,11 +107,11 @@
   position: relative;
 }
 
-/* a finger's height, the days side by side keep their own width */
+/* a finger's height, side by side up to the middle of the gap */
 .days button::after {
   content: '';
   position: absolute;
-  inset: -5px 0;
+  inset: -5px calc(var(--gap) / -2);
 }
 
 .days .on {

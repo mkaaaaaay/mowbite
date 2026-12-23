@@ -26,6 +26,7 @@ import {answerError} from '@/lib/rpcText';
 import {savePieces} from '@/lib/saveFile';
 import Link from 'next/link';
 import {useEffect, useState, useSyncExternalStore} from 'react';
+import FoldCard from './FoldCard';
 import logStyles from './RosLog.module.css';
 import styles from './Incidents.module.css';
 
@@ -275,7 +276,11 @@ function Row({incident}: {incident: Incident}) {
   );
 }
 
-// the list with what the journal keeps, a moment to mark and deleting all of them
+// what an incident is in one line: when and what set it off
+const headOf = (incident: Incident) =>
+  `${dayLabel(new Date(incident.created * 1000))} ${clock(incident.created)} ${incident.triggers.map(kindText).join(', ')}`;
+
+// the list with what the journal keeps, a moment to mark and deleting all of them. folded to the newest one
 export function Blackbox() {
   const kept = useIncidents();
   const refused = useSyncExternalStore(subscribe, () => failure, () => null);
@@ -300,10 +305,12 @@ export function Blackbox() {
   const {list, status} = kept ?? {};
   const inc = status?.incidents;
   const throttled = inc?.throttled.filter((t) => t.count) ?? [];
+  const newest = list?.reduce<Incident | null>((a, i) => (!a || i.created > a.created ? i : a), null);
+  const off = !!status && !status.enabled;
+  const summary = off ? tr('The journal is off, no incidents are saved.') : newest ? headOf(newest) : list ? tr('No incidents saved.') : null;
 
   return (
-    <section className={styles.box} id="blackbox">
-      <h2>{tr('Blackbox')}</h2>
+    <FoldCard id="blackbox" className={styles.box} title={<h2>{tr('Blackbox')}</h2>} summary={summary} warn={off}>
       <p className={styles.dim}>
         {tr('MowBite OS keeps what its processes did around an emergency stop, a failed docking or a crash, to look into it later or pass it on.')}
       </p>
@@ -365,6 +372,6 @@ export function Blackbox() {
           </button>
         </>
       )}
-    </section>
+    </FoldCard>
   );
 }

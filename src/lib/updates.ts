@@ -212,6 +212,15 @@ export async function cgi(path: string, init: {signal?: AbortSignal; container?:
   return res;
 }
 
+// MowBite's container counts a mower without the updater itself (/cgi-bin/count), null from one too old for it
+const countOn = async (r: Response) => (await r.text()).trim() !== 'enabled 0';
+export const loadAppCount = () => cgi('/cgi-bin/count').then(countOn, () => null);
+export async function saveAppCount(enabled: boolean): Promise<boolean> {
+  const res = await mowerFetch(apiBase() + '/cgi-bin/count', {method: 'POST', body: `enabled ${enabled ? 1 : 0}`});
+  if (!res?.ok) throw new HttpError(res?.status ?? 404);
+  return countOn(res);
+}
+
 // whether the mower's container has it (containerFeatures.json), false when it can't tell
 export async function mowerHas(key: string): Promise<boolean> {
   await askMower();

@@ -3,6 +3,8 @@
 import {ChevronIcon, LockIcon} from '@/components/icons';
 import {dayText} from '@/lib/dates';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {loginSkipped, skipLogin} from '@/lib/auth/login';
+import {useAuth} from '@/lib/auth/ui';
 import {calibrationWay} from '@/lib/calibration';
 import {skipSsh, sshSkipped, useHostSsh} from '@/lib/hostOs';
 import {tr} from '@/lib/i18n';
@@ -42,6 +44,33 @@ function stageLine(state: StepState, steps: SetupStep[], all: SetupStep[], lang:
   return stateWord(state);
 }
 
+// a group of the settings (id) offered beside the steps, until skipped for this mower
+function Offer({id, title, text, skipped, skip}: {id: string; title: string; text: string; skipped: () => boolean; skip: () => void}) {
+  const [asked, setAsked] = useState(() => !skipped());
+  if (!asked) return null;
+  return (
+    <div className={styles.own} data-own={id}>
+      <Link href={`/settings#${id}`} className={styles.stage}>
+        <span className={styles.text}>
+          <b>{title}</b>
+          <span>{text}</span>
+        </span>
+        <ChevronIcon size={16} />
+      </Link>
+      <button
+        type="button"
+        className={styles.reset}
+        onClick={() => {
+          skip();
+          setAsked(false);
+        }}
+      >
+        {tr('Skip')}
+      </button>
+    </div>
+  );
+}
+
 // The program as a whole: whether the lock of driving alone is open, how far it got, the stages, and the steps of the
 // one open (the stage of the chosen step, else the first with something to do)
 export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; lang: string; selected: string | null; onSelect: (step: string) => void}) {
@@ -59,9 +88,9 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
   const calibration = calibrationWay(methods, true) === 'os' && !setup.steps.some((s) => s.id === 'calibration');
   // the whole setup as a file to share (api 91)
   const [reporting, setReporting] = useState(false);
-  // SSH for root offered while it's off, until skipped for this mower
+  // the login and SSH for root offered while they're off
+  const login = useAuth().view === 'open';
   const ssh = useHostSsh();
-  const [sshAsked, setSshAsked] = useState(() => !sshSkipped());
   // the firmware measured and released: its stage is gone then, the result stays to share
   const [sharing, setSharing] = useState(false);
   return (
@@ -179,26 +208,23 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
             <ChevronIcon size={16} />
           </Link>
         )}
-        {ssh && !ssh.enabled && sshAsked && (
-          <div className={styles.own} data-own="ssh">
-            <Link href="/settings#ssh" className={styles.stage}>
-              <span className={styles.text}>
-                <b>{tr('Turn on SSH access?')}</b>
-                <span>{tr('Optional: sign in to the mower from a computer as root.')}</span>
-              </span>
-              <ChevronIcon size={16} />
-            </Link>
-            <button
-              type="button"
-              className={styles.reset}
-              onClick={() => {
-                skipSsh();
-                setSshAsked(false);
-              }}
-            >
-              {tr('Skip')}
-            </button>
-          </div>
+        {login && (
+          <Offer
+            id="login"
+            title={tr('Turn on login?')}
+            text={tr('Recommended: without a login, any device on your Wi-Fi can control the mower.')}
+            skipped={loginSkipped}
+            skip={skipLogin}
+          />
+        )}
+        {ssh && !ssh.enabled && (
+          <Offer
+            id="ssh"
+            title={tr('Turn on SSH access?')}
+            text={tr('Optional: sign in to the mower from a computer as root.')}
+            skipped={sshSkipped}
+            skip={skipSsh}
+          />
         )}
       </div>
       {methods?.has(RPC.setupExport) && (

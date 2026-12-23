@@ -124,6 +124,15 @@ describe("the updater's answer to the sounds", () => {
     const texts = errors.map((why) => stateLine(`error 1793700000 ${why}`, '', true, soundRefused)!.text);
     expect(new Set(texts).size).toBe(errors.length);
     expect(texts.filter((t) => !de[t])).toEqual([]);
+    // left alone because OpenMower could set off after the restart: a hint, sent again it's done
+    const held = ['paused', 'params', 'automatic'].map((why) => stateLine(`error 1793700000 ${why}`, '', true, soundRefused)!);
+    expect(new Set([...texts, ...held.map((l) => l.text)]).size).toBe(errors.length + 3);
+    for (const l of held) {
+      expect(l).toMatchObject({what: 'error', tone: 'fair', text: expect.stringMatching(/^Not written: .*Send the change again to apply it anyway\.$/)});
+      expect(de[l.text]).toMatch(/^Nicht geschrieben: /);
+    }
+    // one it has no words for yet: as it came
+    expect(stateLine('error 1793700000 no_room', '', true, soundRefused)).toMatchObject({tone: 'poor', text: 'The updater wrote nothing: no room'});
     expect(stateLine('written 1793700000', 'refused 1793600000 language', true, soundRefused)).toMatchObject({what: 'written', tone: 'good'});
     expect(stateLine('waiting 1793700000', '', false, soundRefused)).toMatchObject({what: 'waiting', tone: 'fair'});
     // (asked and the line as before: no answer yet, nothing without a request)

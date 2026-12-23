@@ -2,8 +2,10 @@
 
 import {isObj} from '@/lib/mergeChanges';
 import {getMqttClient, onTopic} from '@/lib/mqttClient';
+import type {Waiting} from '@/lib/waiting';
 import {useSyncExternalStore} from 'react';
 import {TOPIC} from '@/lib/openmower';
+import {aligning} from '@/lib/status';
 import {lastSensorAt, useSensorValue} from './useMowerSensors';
 
 export interface MowerState {
@@ -21,6 +23,8 @@ export interface MowerState {
   emergency: number;
   is_charging: number;
   rain_detected: number;
+  // MowBite OS (api 119): what it waits for to go on or home by itself (lib/waiting), unix s
+  waiting?: Waiting | null;
   // MowBite OS: 1 while the blade may turn, 0 once it is off (lib/manualMowing reads it while mowing by hand)
   blade_running?: number;
   pose: {
@@ -71,6 +75,10 @@ let started = false;
 let resumedAt = 0;
 let connectedAt = 0;
 const listeners = new Set<() => void>();
+// each state as it comes
+const hears = new Set<(s: MowerState) => void>();
+// undocking or docking, when it last said so
+let onWay = {state: '', at: 0};
 
 function update(patch: Partial<MowerLink>) {
   if ((Object.keys(patch) as (keyof MowerLink)[]).every((k) => link[k] === patch[k])) return;
@@ -92,19 +100,24 @@ function start() {
     update({connected: true});
   }
   onTopic(TOPIC.robotState, (payload) => {
+    let state: MowerState;
     try {
-      // back once a state comes over a connection made after the return, one still queued on the old one doesn't count
-      const back = link.resuming && connectedAt >= resumedAt;
-      update({
-        state: stateFrom(payload.toString()),
-        lastAt: Date.now(),
-        stale: false,
-        silent: false,
-        ...(back ? {resuming: false} : {}),
-      });
+      state = stateFrom(payload.toString());
     } catch {
       // ignore malformed payloads
+      return;
     }
+    if (state.current_state === 'UNDOCKING' || state.current_state === 'DOCKING') onWay = {state: state.current_state, at: Date.now()};
+    // back once a state comes over a connection made after the return, one still queued on the old one doesn't count
+    const back = link.resuming && connectedAt >= resumedAt;
+    update({
+      state,
+      lastAt: Date.now(),
+      stale: false,
+      silent: false,
+      ...(back ? {resuming: false} : {}),
+    });
+    hears.forEach((l) => l(state));
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
@@ -173,6 +186,15 @@ export function stateNow(): MowerState | null {
   start();
   return link.state;
 }
+// each state that comes from now on, outside a page. returns the stop
+export function onState(l: (s: MowerState) => void): () => void {
+  start();
+  hears.add(l);
+  return () => void hears.delete(l);
+}
+// which of undocking and docking it was at up to a moment ago, null for neither
+export const onWayJustNow = (): string | null => (Date.now() - onWay.at <= STALE_MS ? onWay.state : null);
 // the states in which the mower is out: paused counts too, it's standing somewhere on the lawn then. recording drives
 // with gps as well
-export const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
+const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
+export const isOut = (s: MowerState) => DRIVING.has(s.current_state) || aligning(s);

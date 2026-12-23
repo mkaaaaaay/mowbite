@@ -50,6 +50,22 @@ async function confirmWith(page: Page, purpose: string, password = PASSWORD) {
 test.describe("MowBite OS's login", () => {
   test.skip(SIM, 'the demo mower only');
 
+  test('offered in the setup while it is off, until skipped', async ({page}) => {
+    await demoWith(page, 'Os', 'Login', 'Setup');
+    await page.goto('/setup/');
+    const note = sheet(page, 'Login recommended');
+    await note.getByRole('button', {name: 'Later'}).click();
+    const line = page.locator('[data-own="login"]');
+    await expect(line).toContainText('Turn on login?');
+    await expect(line.getByRole('link')).toHaveAttribute('href', /\/settings\/?#login$/);
+    await page.screenshot({path: test.info().outputPath('setup-login.png'), fullPage: true});
+    await line.getByRole('button', {name: 'Skip'}).click();
+    await expect(line).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('region', {name: 'Setup'})).toBeVisible();
+    await expect(line).toHaveCount(0);
+  });
+
   test('the note once, then turning the login on at the mower and signed in', async ({page}) => {
     await demoWith(page, 'Os', 'Login');
     await page.goto('/');

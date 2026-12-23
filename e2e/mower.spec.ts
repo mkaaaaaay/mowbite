@@ -235,6 +235,76 @@ for (const [width, height] of [
     });
   });
 
+// the connection lost while the blade turns: only the wheels stop by themselves then. without the blade it says so as ever
+for (const [width, height] of [
+  [412, 839],
+  [740, 360],
+])
+  test.describe(() => {
+    test.use({viewport: {width, height}});
+    test(`without the connection it says that the blade may keep turning, ${width}×${height}`, async ({page, isMobile}) => {
+      test.skip(SIM, 'the demo mower only');
+      test.skip(height < 500 && !isMobile, 'sideways on a phone');
+      const wheels = page.getByText('No connection to the mower, it stops by itself.');
+      const blade = page.getByText('No connection! The wheels stop, but the blade may keep turning. Press STOP on the mower now.');
+      for (const on of [false, true]) {
+        await page.goto('/record/');
+        await demoDocked(page);
+        await expect(page.getByText('Keep the mower in sight. The wheels stop when you let go, switch apps or lose the connection, but the blade may keep turning. In an emergency, always press STOP on the mower.')).toBeVisible();
+        await page.getByRole('button', {name: 'Start recording mode'}).click();
+        if (on) await bladeOn(page);
+        await demoDrop(page);
+        await expect(on ? blade : wheels).toBeInViewport();
+        await expect(on ? wheels : blade).toHaveCount(0);
+      }
+    });
+  });
+
+// the container switches the blade off once it doesn't hear the app that switched it on: said here until the next start
+for (const [width, height] of [
+  [412, 839],
+  [740, 360],
+])
+  test.describe(() => {
+    test.use({viewport: {width, height}});
+    test(`the blade stays on while the app is heard and goes off without it, ${width}×${height}`, async ({page, isMobile}) => {
+      test.skip(SIM, 'the demo mower only');
+      test.skip(height < 500 && !isMobile, 'sideways on a phone');
+      const said = page.getByText('Blade switched off for safety: the connection to the app was gone for more than 6 seconds. Switch it on again to go on mowing.');
+      await page.goto('/record/');
+      await demoDocked(page);
+      await page.getByRole('button', {name: 'Start recording mode'}).click();
+      await bladeOn(page);
+      await page.waitForTimeout(8000);
+      expect(await bladeFlag(page)).toBe(true);
+      await demoFlagNow(page, 'mowbiteDemoKeepLost', true);
+      await expect.poll(() => bladeFlag(page)).toBe(false);
+      await expect(said).toBeInViewport();
+      const now = await layoutNow(page);
+      expect.soft(now.covered, 'buttons not on top').toEqual([]);
+      expect.soft(now.cut, 'buttons not whole on the screen').toEqual([]);
+      await page.screenshot({path: test.info().outputPath('taken.png')});
+      await demoFlagNow(page, 'mowbiteDemoKeepLost', false);
+      await bladeOn(page);
+      await expect(said).toHaveCount(0);
+      // switched off from here: nothing to say
+      await page.locator('button:visible', {hasText: 'Blade off'}).first().click();
+      await expect.poll(() => bladeFlag(page)).toBe(false);
+      await page.waitForTimeout(1000);
+      await expect(said).toHaveCount(0);
+    });
+  });
+
+// MowBite OS has no blade while recording: the mower as a whole stops
+test('the recording page of MowBite OS says that it stops, nothing of a blade', async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoFlag(page, 'mowbiteDemoOs', true);
+  await page.goto('/record/');
+  await demoDocked(page);
+  await expect(page.getByText('Keep the mower in sight. It stops as soon as you let go of the joystick, switch apps or lose the connection.')).toBeVisible();
+  await expect(page.getByText(/the blade may keep turning/)).toHaveCount(0);
+});
+
 // the stick takes the reset button's place once the emergency stop is let go: a second tap meant for the reset mustn't
 // drive, also not when it's held on
 test('after an emergency reset on the record page the stick waits a moment', async ({page}) => {
@@ -768,10 +838,13 @@ test('blade on is locked in an emergency stop, blade off is not', async ({page})
 
 // the same on the overview, on its way there from the recording page, and kept on this device for a page loaded again
 test('an emergency stop while mowing says the mower mows on once reset, only then', async ({page}) => {
-  const mowsOn = page.getByText('Careful: once reset, it mows on by itself straight away, with the blade running.');
+  const mowsOn = page.getByText('Careful: once reset, it may mow on by itself straight away, with the blade running.');
   await page.goto('/');
   await expect.poll(() => state(page)).toBe('MOWING');
   await demoEmergency(page);
+  // (OpenMower tells the job as paused then)
+  await expect.poll(() => state(page)).toBe('PAUSED');
+  await expect(page.getByRole('heading', {name: 'Emergency stop'})).toBeVisible();
   await expect(mowsOn).toBeVisible();
   await demoAction(page, 'mower_logic/reset_emergency');
   await expect(mowsOn).toHaveCount(0);

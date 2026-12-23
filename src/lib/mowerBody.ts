@@ -67,6 +67,8 @@ export interface PlannerSetting {
   auto_value?: number;
   // why the planner goes without it (it changes nothing), the app leaves it out then
   ignored?: string;
+  // blade_over_navigation: how far the spinning blade may then reach over a path (m, up to mm; planner interface 7)
+  reach?: number;
 }
 
 export interface PlannerSettings {

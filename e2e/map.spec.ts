@@ -1,5 +1,5 @@
 import type {MowerMap} from '@/hooks/useMowerMap';
-import {demoAction, demoCall, demoDocked, demoHas, expect, handles, lawnPoint, openMap, pickedOutline, tab, test, touchDrag, visibleAreas} from './app';
+import {demoAction, demoCall, demoDocked, demoFlag, demoHas, expect, handles, lawnPoint, openMap, pickedOutline, SIM, tab, test, touchDrag, visibleAreas} from './app';
 
 test('an area picked stays picked while another page is open', async ({page}) => {
   await openMap(page);
@@ -194,6 +194,40 @@ test('saving with an interrupted job asks first and drops the job', async ({page
   await save.click();
   await expect.poll(names).toContain('Changed again');
   await expect(ask).toHaveCount(0);
+});
+
+// OpenMower from before 1.5.0 has no such action and doesn't tell of a paused job: what changes the lanes asks each time
+test("an OpenMower that can't drop a paused job: a change to the lanes asks first, a name doesn't", async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoFlag(page, 'mowbiteDemoNoResetJob', true);
+  await openMap(page);
+  await demoDocked(page);
+  const areas = async () => (await demoHas<MowerMap>(page, 'map/json')).areas;
+  const at = await lawnPoint(page);
+  await page.mouse.click(at.x, at.y);
+  const name = page.getByRole('textbox').first();
+  await expect(name).not.toHaveValue('');
+  await name.fill('Changed here');
+  const save = page.locator('[class*="changesBar"] [class*="saveButton"]');
+  const ask = page.getByText('A paused mow keeps following the old lanes, even through new obstacles. Restart OpenMower after saving so the lanes are planned again.');
+  await save.click();
+  await expect.poll(async () => (await areas()).map((a) => a.properties.name)).toContain('Changed here');
+  await expect(ask).toHaveCount(0);
+
+  await page.getByRole('checkbox', {name: /^active/}).first().click();
+  await save.click();
+  await expect(ask).toBeVisible();
+  await expect(save).toHaveText('Save anyway');
+  const kept = JSON.stringify(await areas());
+  await page.waitForTimeout(500);
+  expect(JSON.stringify(await areas())).toBe(kept);
+  await save.click();
+  await expect.poll(async () => JSON.stringify(await areas())).not.toBe(kept);
+  await expect(ask).toHaveCount(0);
+
+  // the same where an area is recorded
+  await page.goto('/record/');
+  await expect(ask).toBeVisible();
 });
 
 // drawing a new area: the view stays where it is with every point, undo takes back only the last point

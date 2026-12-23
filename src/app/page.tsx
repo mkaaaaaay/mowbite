@@ -7,6 +7,7 @@ import {DockingTestRun} from '@/components/DockingTest';
 import {ManualMowingEntry} from '@/components/ManualMowingEntry';
 import {SetupCard} from '@/components/setup/SetupCard';
 import {DataRollbackCard} from '@/components/DataRollbackCard';
+import {SettingNoticeCards} from '@/components/SettingNoticeCards';
 import {useHalloween, useUmbrella} from '@/lib/eggs';
 import LogicHint from '@/components/LogicHint';
 import LoveMower from '@/components/LoveMower';
@@ -27,7 +28,7 @@ import {datumFromParams, numParam, useMowerParams} from '@/hooks/useMowerParams'
 import {useMowerSensors, type SensorInfo} from '@/hooks/useMowerSensors';
 import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
-import {DRIVING, isLive, useMowerState, type MowerState} from '@/hooks/useMowerState';
+import {isLive, isOut, useMowerState} from '@/hooks/useMowerState';
 import {useMowerTrack} from '@/hooks/useMowerTrack';
 import {useMowerWifi} from '@/hooks/useMowerWifi';
 import {useBatteryLevel} from '@/hooks/useBatteryLevel';
@@ -51,9 +52,11 @@ import {SightAtStart, SightBanner} from '@/components/ObstacleSight';
 import {useChargeConfirmed} from '@/hooks/useChargeConfirmed';
 import {mowerKey} from '@/lib/mowers';
 import {settingsStore, showDashCamera} from '@/lib/settings';
+import {noStartText} from '@/lib/startReason';
+import {waitingText} from '@/lib/waiting';
 import {PARTS, useDueParts} from '@/lib/stats';
 import {containerHas, useUpdates} from '@/lib/updates';
-import {batteryColor, chargeOf, dockText, choosingPlatform, GPS_QUALITY_LABEL, gpsQuality, GOES_ON, inCalibration, inSetupStep, isDocked, onCharger, plainIdle, staleText, WIFI_LEVEL_LABEL, type Charge} from '@/lib/status';
+import {batteryColor, chargeOf, choosingPlatform, GPS_QUALITY_LABEL, gpsQuality, GOES_ON, headline, inCalibration, isDocked, onCharger, plainIdle, staleText, WIFI_LEVEL_LABEL} from '@/lib/status';
 import Link from 'next/link';
 import {memo, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 import styles from './page.module.css';
@@ -85,9 +88,9 @@ import {useLeftoverRun} from '@/hooks/useLeftoverRun';
 import MowerSwitch from '@/components/MowerSwitch';
 import {useMowerChoice} from '@/hooks/useMowerChoice';
 import {UpdateBanner} from '@/components/Updates';
+import {KernelHold, KernelRestart} from '@/components/KernelRestart';
 import {HardwareOff, OsRestart, SetupWifiLost, SetupWifiOpen, TrialConfirm, UsbMode} from '@/components/HostOs';
 import {useHardwareOff} from '@/lib/hostOs';
-import {turnedAway} from '@/lib/mqttClient';
 import {ACTION, PARAM, RPC} from '@/lib/openmower';
 
 // skipping an area or a path drops what's left of it, so it goes out only after a few seconds; a second tap or leaving
@@ -145,34 +148,6 @@ function FactValue({value}: {value: string}) {
   );
 }
 
-// confirmed: MowBite OS said it charges (true) or not yet (false), null when it isn't known, undefined on OpenMower
-function headline(state: MowerState, docked: boolean, charger: boolean, charge: Charge, area: string | undefined, confirmed?: boolean | null) {
-  if (state.emergency) return {title: tr('Emergency stop'), tone: 'error'};
-  // left on in the dock it says so, it's why the map shows. docked is idle only, so it's the station's contacts here
-  if (state.current_state === 'AREA_RECORDING') return {title: charger ? tr('Recording mode, in the dock') : tr('Recording an area'), tone: 'live'};
-  if (docked) {
-    const d = dockText(charge, confirmed);
-    return {title: d.text, tone: d.warn ? 'warn' : 'good'};
-  }
-  switch (state.current_state) {
-    case 'MOWING':
-      return {title: area ? tr('Mowing {area}', {area}) : tr('Mowing'), tone: 'live'};
-    case 'DOCKING':
-      return {title: tr('Heading home'), tone: 'live'};
-    case 'UNDOCKING':
-      return {title: tr('Leaving the dock'), tone: 'live'};
-    case 'PAUSED':
-      // carried into the dock say, it only counts once it's ended there
-      return {title: charger ? tr('Paused, in the dock') : tr('Paused'), tone: 'warn'};
-    case 'IDLE':
-      if (inCalibration(state)) return {title: tr('Calibration drive running'), tone: 'live'};
-      return inSetupStep(state) ? {title: tr('Setup step running'), tone: 'live'} : {title: tr('Waiting on the lawn'), tone: 'warn'};
-    default:
-      if (choosingPlatform(state)) return {title: tr('Choose the mower'), tone: 'warn'};
-      return {title: state.current_state.toLowerCase().replace(/_/g, ' '), tone: 'neutral'};
-  }
-}
-
 function BatteryRing({percent}: {percent: number}) {
   const r = 34;
   const c = 2 * Math.PI * r;
@@ -226,10 +201,9 @@ export default function Home() {
     const t = setTimeout(() => setUnreachable(true), 12000);
     return () => clearTimeout(t);
   }, [state, connected]);
-  const away = useSyncExternalStore(turnedAway.subscribe, turnedAway.get, () => false);
   // offline or no fresh state: what's shown is old and commands wouldn't arrive, so the buttons are off
   const live = isLive(link);
-  const {hasAction, publishAction} = useMowerActions();
+  const {hasAction, noStart, publishAction} = useMowerActions();
   const methods = useRpcMethods();
   const choice = useMowerChoice();
   const {infos, values} = useMowerSensors();
@@ -353,7 +327,7 @@ export default function Home() {
   }, [out]);
   // MowBite OS's calibration drive: idle by its state, on its way all the same
   const calibrationDrive = !!state && inCalibration(state);
-  const driving = DRIVING.has(current) || calibrationDrive;
+  const driving = (!!state && isOut(state)) || calibrationDrive;
   // what the obstacle sensors saw during the job of the trail, on the map; the one tapped with its photo over it
   const seen = useJobObstacles();
   const [seenPicked, setSeenPicked] = useState<number | null>(null);
@@ -364,8 +338,16 @@ export default function Home() {
   // paused on the station's contacts: OpenMower only sees the dock when it's sent home, it's DOCKED then right away
   const charger = onCharger(state, values['om_v_charge']);
   const pausedInDock = current === 'PAUSED' && !state?.emergency && charger;
+  // what MowBite OS waits for to go on or home by itself
+  const waiting = state && !state.emergency ? waitingText(state.waiting, plainIdle(state) && charger, link.lastAt / 1000) : null;
   // home for a mower idle off its station, where MowBite OS docks by itself (rpc.methods)
   const homeFromIdle = !!methods?.has(RPC.dockingStart) && !!state && plainIdle(state) && !charger;
+  // a start the mower doesn't take right now stays there greyed out, with why under it
+  const whyNoStart = state && plainIdle(state) && !state.emergency && !hardwareOff ? noStartText(noStart) : null;
+  // OpenMower set to start by itself, held by its pause until the next start
+  const autoPaused =
+    !os && !!state && plainIdle(state) && !state.emergency && !hardwareOff && !!params[PARAM.automaticMode] && params[PARAM.manualPause] === true;
+  const noStartNow = (id: string) => id === ACTION.startMowing && whyNoStart !== null;
   // the buttons for what the mower offers now, the others left out. paused: the pause button turns into continue. only
   // by the state, the mower also offers continue while mowing until it was paused once. leaving the dock home can't be
   // asked for, stopping can. the emergency stop locks all of them (it still offers start), its reset comes first
@@ -377,7 +359,7 @@ export default function Home() {
         : a.id === ACTION.goHome && current === 'UNDOCKING' && hasAction(ACTION.abortUndocking)
         ? {...a, id: ACTION.abortUndocking, Icon: CloseIcon, label: 'Stop undocking', tone: 'stop'}
         : a,
-  ).filter((a) => (a.id === RPC.dockingStart ? homeFromIdle : hasAction(a.id)) && !state?.emergency);
+  ).filter((a) => (a.id === RPC.dockingStart ? homeFromIdle : hasAction(a.id) || noStartNow(a.id)) && !state?.emergency);
   // the command button tapped last, for a moment and again once the buttons change: a second tap doesn't send it again or
   // set the mower off (lockedAfter)
   const [tapped, setTapped] = useTapLock(actionsNow.map((a) => a.id).join());
@@ -502,6 +484,8 @@ export default function Home() {
         <UpdateBanner />
         <OsRestart banner />
         <UsbMode banner />
+        <KernelRestart banner />
+        <KernelHold banner />
         <TrialConfirm banner />
         <SetupWifiOpen banner />
         <HardwareOff banner />
@@ -519,10 +503,6 @@ export default function Home() {
             <p className={styles.dim}>
               {connected ? (
                 tr('waiting for the mower…')
-              ) : away ? (
-                <span className={styles.offline} data-turned-away="">
-                  {tr("You can't sign in over the mower's Wi-Fi. Connect this device to your home Wi-Fi to sign in, after that it works here too.")}
-                </span>
               ) : unreachable ? (
                 <>
                   <span className={styles.offline}>{tr("Can't reach the mower. Is it turned on and on the same network?")}</span>{' '}
@@ -533,7 +513,7 @@ export default function Home() {
               )}
             </p>
           ))}
-        {!state && !connected && unreachable && !away && <SetupWifiLost />}
+        {!state && !connected && unreachable && <SetupWifiLost />}
 
         {state && head && (
           <section className={[styles.status, live ? styles[`tone-${head.tone}`] : styles.stale].join(' ')}>
@@ -565,8 +545,13 @@ export default function Home() {
                         ? [
                             refused && explain(refused),
                             bladeStop ? afterBladeStop(bladeStop) : !refused && tr('Free the mower, then reset the emergency stop so it can drive again.'),
-                            // OpenMower takes the job up again with the reset, blade and all
-                            !os && !bladeStop && !refused && state.current_state === 'MOWING' && tr('Careful: once reset, it mows on by itself straight away, with the blade running.'),
+                            // OpenMower takes the job up again with the reset, blade and all, unless it was paused by hand
+                            // before (it tells a job in an emergency stop as paused)
+                            !os &&
+                              !bladeStop &&
+                              !refused &&
+                              (state.current_state === 'MOWING' || state.current_state === 'PAUSED') &&
+                              tr('Careful: once reset, it may mow on by itself straight away, with the blade running.'),
                             bladeStop !== 'recording' && stopRelease && stopReleaseText(stopRelease),
                           ]
                             .filter(Boolean)
@@ -575,7 +560,9 @@ export default function Home() {
                           ? tr("MowBite OS doesn't know yet which mower this is, so it doesn't talk to any board. Choose the mower in the setup.")
                           : pausedInDock && hasAction(ACTION.goHome)
                             ? tr('Put it in the dock by hand? Tap End here, then it counts as docked and charges. The next start mows on where it stopped.')
-                            : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
+                            : docked && confirmed === 'slow'
+                              ? tr("The battery is charging gently first, for example when it's very low or cold. It will charge normally after that.")
+                              : [since && tr('since {time}', {time: clock(since)}), homeAt && runStopText(homeAt)]
                                 .filter(Boolean)
                                 .join(' · ')}
                   </span>
@@ -583,6 +570,11 @@ export default function Home() {
                   <span className={styles.dim}>{tr('connecting…')}</span>
                 ) : (
                   <span className={styles.offline}>{staleText(link, os)}</span>
+                )}
+                {live && waiting && (
+                  <span className={styles.dim} data-waiting={state.waiting?.for}>
+                    {waiting}
+                  </span>
                 )}
                 {!live && !link.resuming && (current === 'DOCKING' || calibrationDrive) && <span className={styles.offline}>{tr(GOES_ON)}</span>}
               </div>
@@ -648,7 +640,7 @@ export default function Home() {
                     <button
                       key={a.id}
                       className={styles[`act-${a.tone}`]}
-                      disabled={!live || (justReset && setsOff(a.id)) || (!!tapped && lockedAfter(tapped, a.id))}
+                      disabled={!live || noStartNow(a.id) || (justReset && setsOff(a.id)) || (!!tapped && lockedAfter(tapped, a.id))}
                       onClick={() => {
                         if (a.id === ACTION.skipArea) return toggleSkip(a.id);
                         if (a.id === RPC.dockingStart) return setAskHome(true);
@@ -661,6 +653,16 @@ export default function Home() {
                     </button>
                   ))}
                 </div>
+              )}
+              {live && whyNoStart && (
+                <p className={styles.commandNote} data-no-start>
+                  {whyNoStart}
+                </p>
+              )}
+              {live && autoPaused && hasAction(ACTION.startMowing) && (
+                <p className={styles.commandNote} data-auto-paused>
+                  {tr('Automatic mode is paused. The mower won\'t start again until you tap "Start" or a schedule begins.')}
+                </p>
               )}
               {askHome && (
                 <div className={styles.resetJob}>
@@ -735,6 +737,8 @@ export default function Home() {
                 ))}
               {/* MowBite OS started on an older backup: its map confirmed here, no start is offered before */}
               <DataRollbackCard />
+              {/* settings an update of MowBite OS changed, until they're confirmed */}
+              <SettingNoticeCards />
               {/* MowBite OS's setup program until it's complete */}
               <SetupCard />
               {/* how the docking test started in the settings went */}

@@ -198,6 +198,12 @@ describe('saveQuestion', () => {
     expect(saveQuestion(true, false, false)).toBe('offline');
     expect(saveQuestion(false, false, true)).toBe('offline');
   });
+  it("asks on an OpenMower that can't drop a paused job, after what's more certain", () => {
+    expect(saveQuestion(true, true, false, true)).toBe('keeps');
+    expect(saveQuestion(true, true, true, true)).toBe('ends');
+    expect(saveQuestion(false, true, false, true)).toBe('busy');
+    expect(saveQuestion(true, false, false, true)).toBe('offline');
+  });
 });
 
 describe('an obstacle given up', () => {

@@ -401,7 +401,9 @@ function bytesOf(x: Part): Uint8Array {
 // parts read back are the same and need no new look
 const checked = new WeakMap<Part, {text: string; hits: Hit[]}>();
 
-export type Packed = {ok: true; zip: Uint8Array; files: {name: string; text: string; size: number}[]; left: Manifest['left_out']} | {ok: false; hits: Hit[]} | {ok: false; size: number};
+// with hits the zip is there too: the owner looks at the parts and may save it anyway
+type Zipped = {zip: Uint8Array; files: {name: string; text: string; size: number}[]; left: Manifest['left_out']};
+export type Packed = ({ok: true} & Zipped) | ({ok: false; hits: Hit[]} & Zipped) | {ok: false; size: number};
 
 // fflate packs and reads back in workers of its own, the page doesn't freeze meanwhile
 const zipped = (files: AsyncZippable, o: AsyncZipOptions) => new Promise<Uint8Array>((ok, fail) => zip(files, o, (e, d) => (e ? fail(e) : ok(d))));
@@ -457,5 +459,5 @@ export async function pack(b: Built, chosen: (name: string) => boolean = () => t
     }
     hits.push(...c.hits);
   }
-  return hits.length ? {ok: false, hits} : {ok: true, zip: out, files: back, left};
+  return hits.length ? {ok: false, hits, zip: out, files: back, left} : {ok: true, zip: out, files: back, left};
 }

@@ -9,8 +9,8 @@ import {clock, dayLabel} from '@/lib/dates';
 import {tr, useLang} from '@/lib/i18n';
 import {useMowerActions} from '@/hooks/useMowerActions';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
-import {usePlatform} from '@/lib/mowerOs';
-import {mowsIntoNight, paramField} from '@/lib/mowerParams';
+import {useOsApi, usePlatform} from '@/lib/mowerOs';
+import {mowsIntoNight, rainText} from '@/lib/mowerParams';
 import {containerHas, useUpdates} from '@/lib/updates';
 import Link from 'next/link';
 import {ACTION, RPC} from '@/lib/openmower';
@@ -87,6 +87,7 @@ export default function SchedulePage() {
   // mower_logic's mow_angle_offset
   const platform = usePlatform();
   const os = platform === 'os';
+  const api = useOsApi();
   const om = platform === 'om';
   // undefined until the mower has told
   const methods = useRpcMethods();
@@ -385,7 +386,7 @@ export default function SchedulePage() {
               {canSetParams && (
                 <p className={styles.dim}>
                   {tr("If it rains while mowing, the mower's setting applies: {mode}.", {
-                    mode: tr(paramField('rain_mode')!.choices![Number(params['/mower_logic/rain_mode'] ?? 0)] ?? ''),
+                    mode: tr(rainText(params, os, api) ?? ''),
                   })}{' '}
                   <Link href="/settings#auto">{tr('Change')}</Link>
                 </p>

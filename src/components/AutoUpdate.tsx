@@ -84,11 +84,12 @@ import {fmt, tr, useLang} from '@/lib/i18n';
 import {isDemo, pageFromMower} from '@/lib/mowers';
 import {useOpenMower, useOsPlatform} from '@/lib/mowerOs';
 import {useThemeChoice} from '@/lib/theme';
-import {APP_VERSION, COUNT_TEXT, useUpdates} from '@/lib/updates';
+import {APP_VERSION, COUNT_TEXT, loadAppCount, saveAppCount, useUpdates} from '@/lib/updates';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {RPC} from '@/lib/openmower';
 import local from './AutoUpdate.module.css';
 import os from './OsUpdate.module.css';
+import {CountSwitch} from './OsUpdate';
 import {PlatformPicture} from './setup/PlatformPicture';
 import {Sheet} from './setup/Sheet';
 import sheet from './setup/Sheet.module.css';
@@ -130,7 +131,7 @@ export function DockgeUpdateGuide() {
   if (!useContainer()) return null;
   return (
     <details className={local.part}>
-      <summary className={local.name}>{tr('Update MowBite in Dockge')}</summary>
+      <summary className={`${local.name} ${local.fold}`}>{tr('Update MowBite in Dockge')}</summary>
       <ol className={local.steps}>
         <li>
           {tr('Open Dockge on the mower:')}{' '}
@@ -151,8 +152,10 @@ function AddUpdater() {
   const dockge = useDockgeUrl();
   return (
     <details className={local.part}>
-      <summary>
-        <span className={local.name}>{tr('Updates from the app')}</span> <span className={local.dim}>{tr('not set up yet, how to:')}</span>
+      <summary className={local.fold}>
+        <span>
+          <span className={local.name}>{tr('Updates from the app')}</span> <span className={local.dim}>{tr('not set up yet, how to:')}</span>
+        </span>
       </summary>
       <span className={local.dim}>
         {tr("They need a second, small container next to MowBite, the MowBite Updater. It's added once, then everything is set here or on its own page.")}
@@ -866,7 +869,7 @@ function UpdaterCard({
   page,
   osCounts,
   onUpdate,
-  onConf,
+  onCount,
 }: {
   info: SelfInfo;
   s: UpdateState;
@@ -879,7 +882,7 @@ function UpdaterCard({
   // MowBite OS counts the mower itself (OsCount), the updater doesn't then
   osCounts: boolean;
   onUpdate: () => void;
-  onConf: (patch: Record<string, string | number>) => void;
+  onCount: (on: boolean) => void;
 }) {
   const tag = info.available ? tagOf(info.available, freshly(s, 'updater', now)) : null;
   const head = (
@@ -906,7 +909,7 @@ function UpdaterCard({
       {'count' in s.conf && !osCounts && (
         <>
           <label className={local.check}>
-            <input type="checkbox" checked={s.conf.count === 1} onChange={(e) => onConf({count: e.target.checked ? 1 : 0})} />
+            <input type="checkbox" checked={s.conf.count === 1} onChange={(e) => onCount(e.target.checked)} />
             {tr('Count this mower')}
           </label>
           <span className={local.dim}>{tr(COUNT_TEXT)}</span>
@@ -1055,7 +1058,8 @@ function whereOf(word: string): string {
 // what runs, whether there's something new, its channel and updating it now and at night, the run going on step by
 // step where it was asked for, then when it updates by itself, the free space and the log. what's tapped shows at once
 // and locks the buttons until the updater is done with it
-export function AutoUpdate() {
+// unset: told whether the steps to set the updater up show (MowBite's container and no updater answers), once known
+export function AutoUpdate({unset}: {unset?: (yes: boolean) => void} = {}) {
   const om = useOpenMower();
   const platform = useOsPlatform();
   const setup = useSetup();
@@ -1141,6 +1145,11 @@ export function AutoUpdate() {
     return () => clearInterval(tick);
   }, [on]);
 
+  const steps = s === null && platform !== UPDATER_PLATFORM && !isDemo() && !!container;
+  useEffect(() => {
+    if (s !== undefined) unset?.(steps);
+  }, [s, steps, unset]);
+
   // the updater's page: from MowBite's container, else next to MowBite
   const base = where || page;
   const pageLink = `${base}/?theme=${theme}`;
@@ -1148,7 +1157,13 @@ export function AutoUpdate() {
   if (!s) {
     if (platform === UPDATER_PLATFORM) return osBack ? null : <OsBackLink page={pageLink} checkFailed={setupFailed} />;
     if (isDemo()) return null;
-    if (container) return <AddUpdater />;
+    if (steps)
+      return (
+        <>
+          <AddUpdater />
+          {!osCounts && <CountSwitch load={loadAppCount} save={saveAppCount} />}
+        </>
+      );
     // (an updater the app can't reach through MowBite's container still has its own page)
     return (
       <>
@@ -1361,7 +1376,12 @@ export function AutoUpdate() {
               page={base && !isDemo() ? {base, href: pageLink} : null}
               osCounts={osCounts}
               onUpdate={() => ask('self', requestSelf)}
-              onConf={(patch) => set(patch, 'updater')}
+              // MowBite's container too: it counts the mower once the updater is gone. it takes an off over from the
+              // updater by itself when this doesn't reach it (count.sh)
+              onCount={(on) => {
+                set({count: on ? 1 : 0}, 'updater');
+                saveAppCount(on).catch(() => {});
+              }}
             />
           ))}
       </div>

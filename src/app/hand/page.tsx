@@ -3,6 +3,7 @@
 import DriveView, {driveStyles as ds, useDrive} from '@/components/DriveView';
 import {BladeIcon, CloseIcon} from '@/components/icons';
 import {TitleMark} from '@/components/Logo';
+import PressButton from '@/components/PressButton';
 import {TitleRow} from '@/components/TopWeather';
 import {useBladeOff} from '@/hooks/useBladeOff';
 import {useJustReset} from '@/hooks/useEmergencyReset';
@@ -262,10 +263,10 @@ export default function HandPage() {
   );
   // filled in the stop button's red while the blade turns (or may), plain while it's off: never locked
   const offButton = (
-    <button key="off" className={blade ? ds.urgent : undefined} aria-busy={bladeOffNow.waits || undefined} onClick={switchOff}>
+    <PressButton key="off" className={blade ? ds.urgent : undefined} aria-busy={bladeOffNow.waits || undefined} onPress={switchOff} now>
       <BladeIcon size={18} />
       {tr('Blade off')}
-    </button>
+    </PressButton>
   );
 
   return (

@@ -4,7 +4,8 @@ import {demoFlags} from './flags';
 
 // planner.settings(.set) for the click tests (window.mowbiteDemoPlanner), stored from mowbiteDemoPlannerSet; with
 // mowbiteDemoLoopIgnored the reason it goes without the recorded outline pass, with mowbiteDemoDrawnDefault its
-// drawn_edge_default. jobOpen: the demo has a job
+// drawn_edge_default, with mowbiteDemoNoReach a planner from before the blade's reach over paths. mowbiteDemoLeftovers:
+// the areas planner.leftovers answers with, none: it isn't offered. jobOpen: the demo has a job
 
 type Key = {value: unknown; type: string; unit?: string; choices?: string[]};
 const num = (value: number): Key => ({value, type: 'number', unit: 'm'});
@@ -18,6 +19,7 @@ const DEFAULTS: Record<string, Key> = {
   edges: {value: 'recorded', type: 'string', choices: ['recorded', 'hard']},
   body_fit: {value: true, type: 'boolean'},
   back_out: {value: true, type: 'boolean'},
+  blade_over_navigation: {value: false, type: 'boolean'},
   recorded_loop: {value: false, type: 'boolean'},
   recorded_loop_margin: num(0),
   edge_margin: num(0.1),
@@ -26,6 +28,10 @@ const DEFAULTS: Record<string, Key> = {
 };
 // OpenMower's slic3r planner only next to OpenMower
 const offered = () => Object.entries(DEFAULTS).filter(([k]) => k !== 'planner' || !demoFlags().mowbiteDemoOs);
+
+// the blade over paths: always off on MowBite OS, else how far it reaches (m, up to mm), not from an older planner
+const bladeOver = () =>
+  demoFlags().mowbiteDemoOs ? {ignored: 'MowBite OS: always off, the blade stays off the navigation areas'} : demoFlags().mowbiteDemoNoReach ? {} : {reach: 0.287};
 
 export function demoPlanner(jobOpen: () => boolean) {
   const stored: Record<string, unknown> = {...(demoFlags().mowbiteDemoPlannerSet as Record<string, unknown> | undefined)};
@@ -38,7 +44,16 @@ export function demoPlanner(jobOpen: () => boolean) {
       settings: Object.fromEntries(
         offered().map(([k, d]) => [
           k,
-          {...d, value: k in stored ? stored[k] : d.value, default: d.value, stored: k in stored, settable: true, ...(k === RECORDED_LOOP && why && {ignored: why}), ...(k === 'back_out' && backWhy && {ignored: backWhy})},
+          {
+            ...d,
+            value: k in stored ? stored[k] : d.value,
+            default: d.value,
+            stored: k in stored,
+            settable: true,
+            ...(k === RECORDED_LOOP && why && {ignored: why}),
+            ...(k === 'back_out' && backWhy && {ignored: backWhy}),
+            ...(k === 'blade_over_navigation' && bladeOver()),
+          },
         ]),
       ),
       job_open: jobOpen(),
@@ -56,6 +71,7 @@ export function demoPlanner(jobOpen: () => boolean) {
         }
         return get();
       },
+      ...(!!demoFlags().mowbiteDemoLeftovers && {[RPC.plannerLeftovers]: () => ({armed: 0, areas: demoFlags().mowbiteDemoLeftovers})}),
     },
     // what a plan says of the pass it was planned without
     warnings: (): string[] => {

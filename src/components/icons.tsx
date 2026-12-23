@@ -461,3 +461,215 @@ export function BulbIcon({size = 20}: IconProps) {
     </svg>
   );
 }
+
+// a list with ticks, for the setup
+export function ChecklistIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="m3.5 6 1.5 1.5L8 4.5M3.5 12.5 5 14l3-3M3.5 19l1.5 1.5L8 17.5M12 6h9M12 12.5h9M12 19h9" />
+    </svg>
+  );
+}
+
+// a ruler, for sizes and calibration
+export function RulerIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <rect x="2" y="8" width="20" height="8" rx="1.5" />
+      <path d="M6 8v3M10 8v4M14 8v3M18 8v4" />
+    </svg>
+  );
+}
+
+// a loudspeaker with waves, for sounds
+export function SpeakerIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
+    </svg>
+  );
+}
+
+// the arcs of a Wi-Fi signal, with an arrow pointing out where it is passed on
+export function WifiIcon({size = 20, out = false}: IconProps & {out?: boolean}) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.7 16a5 5 0 0 1 6.6 0" />
+      <circle cx="12" cy="19.5" r="0.6" />
+      {out && <path d="M17 3h4v4M21 3l-5 5" />}
+    </svg>
+  );
+}
+
+// the bars of a mobile signal
+export function SignalIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M5 20v-4M10 20v-8M15 20V8M20 20V4" />
+    </svg>
+  );
+}
+
+// a prompt in a terminal
+export function TerminalIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <rect x="2.5" y="4.5" width="19" height="15" rx="2" />
+      <path d="m7 10 3 2.5L7 15M12.5 15H17" />
+    </svg>
+  );
+}
+
+// a radio mast sending, for the correction data
+export function MastIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M12 11v10M8.5 21 12 11l3.5 10M9.5 17h5M7.5 7.5a6 6 0 0 0 0 5M16.5 7.5a6 6 0 0 1 0 5" />
+      <circle cx="12" cy="9.5" r="1" />
+    </svg>
+  );
+}
+
+// a satellite: a square body, a plain solar panel each side with a gap, a signal arc below
+export function SatelliteIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <g transform="rotate(45 11 11)">
+        <rect x="8.25" y="8.25" width="5.5" height="5.5" rx="0.8" />
+        <rect x="0.5" y="9.25" width="5" height="3.5" rx="0.4" fill="currentColor" strokeWidth={1.2} />
+        <rect x="16.5" y="9.25" width="5" height="3.5" rx="0.4" fill="currentColor" strokeWidth={1.2} />
+      </g>
+      <path d="M3 15a8 8 0 0 0 6 6M3 19a4 4 0 0 0 2 2" />
+    </svg>
+  );
+}
+
+// a traffic cone, for obstacles
+export function ConeIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M10 4h4l5 16H5zM7.8 13h8.4M9 8.5h6M3 20h18" />
+    </svg>
+  );
+}
+
+// a cloud with rain, for rain and the automatic mode
+export function RainIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M7 16a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 8a4 4 0 0 1 0 8M8 19l-1 2M12 19l-1 2M16 19l-1 2" />
+    </svg>
+  );
+}
+
+// a closed book, for the journal; the open one is the guides'
+export function JournalIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM4 19a2 2 0 0 1 2-2h13M9 8h6" />
+    </svg>
+  );
+}
+
+// blades of grass in two tufts with a gap between, for the leftovers
+export function LeftoversIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path
+        d="M2 20Q2 15 1.5 11Q3.5 15 4 20zM4.5 20Q4.5 12 6.5 5Q7.5 13 7.5 20zM8 20Q8.5 16 10 12.5Q10 16.5 10.5 20zM22 20Q22 15 22.5 11Q20.5 15 20 20zM19.5 20Q19.5 12 17.5 5Q16.5 13 16.5 20zM16 20Q15.5 16 14 12.5Q14 16.5 13.5 20z"
+        fill="currentColor"
+        strokeWidth={1}
+      />
+    </svg>
+  );
+}
+
+// an arrow down in a circle, for updates
+export function UpdateIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7.5v8M8.5 12.5l3.5 3.5 3.5-3.5" />
+    </svg>
+  );
+}
+
+// a drive, for the data on the mower
+export function StorageIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <ellipse cx="12" cy="6" rx="8" ry="3" />
+      <path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+    </svg>
+  );
+}
+
+// a parcel, for the support package
+export function PackageIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M12 3 20.5 7.5v9L12 21l-8.5-4.5v-9zM3.5 7.5 12 12l8.5-4.5M12 12v9M7.7 5.2l8.6 4.6" />
+    </svg>
+  );
+}
+
+// a sheet with a folded corner, for the garden file
+export function FileIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5" />
+    </svg>
+  );
+}
+
+// a bell, for notifications
+export function BellIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4" />
+    </svg>
+  );
+}
+
+// a palette, for the appearance
+export function PaletteIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M12 3a9 9 0 0 0 0 18c1.4 0 2-1 1.5-2.2-.5-1.2.2-2.3 1.5-2.3h2.5a3.5 3.5 0 0 0 3.5-3.5C21 7 17 3 12 3z" />
+      <circle cx="7.5" cy="11" r="0.6" />
+      <circle cx="10" cy="7.5" r="0.6" />
+      <circle cx="14.5" cy="7.5" r="0.6" />
+    </svg>
+  );
+}
+
+// a phone, for this app
+export function PhoneIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <rect x="6.5" y="2.5" width="11" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </svg>
+  );
+}
+
+// a robotic mower from the side: a flat wedge, a big wheel at the back and a small one in front
+export function MowerIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <path d="M2.5 15v-2.5a2 2 0 0 1 2-2H10l11 4.5V15z" />
+      <circle cx="7" cy="16" r="3.5" />
+      <circle cx="18.5" cy="17" r="2" />
+    </svg>
+  );
+}
+
+// a magnifying glass, for the search
+export function SearchIcon({size = 20}: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...line} aria-hidden="true">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
+    </svg>
+  );
+}

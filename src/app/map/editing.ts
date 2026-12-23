@@ -146,9 +146,10 @@ export function mergeLoss(area: Area, other: Area): string | null {
 export const DEG = Math.PI / 180;
 
 // what saving or finishing decorating asks first: without a connection or a current state it isn't known whether the
-// mower is out (offline), the mower out (busy), a job it interrupted that the save ends (ends), else nothing
-export function saveQuestion(idle: boolean, live: boolean, ends: boolean): 'offline' | 'busy' | 'ends' | null {
-  return !live ? 'offline' : !idle ? 'busy' : ends ? 'ends' : null;
+// mower is out (offline), the mower out (busy), a job it interrupted that the save ends (ends), one that may be paused and
+// goes by the old map whatever's saved (keeps, lib/openmower keepsPausedJob), else nothing
+export function saveQuestion(idle: boolean, live: boolean, ends: boolean, keeps = false): 'offline' | 'busy' | 'ends' | 'keeps' | null {
+  return !live ? 'offline' : !idle ? 'busy' : ends ? 'ends' : keeps ? 'keeps' : null;
 }
 
 // a range end into -180..180: 180 stays (0 to 180 is half a turn, any way at all), beyond that it wraps round

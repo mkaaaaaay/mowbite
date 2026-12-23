@@ -1,7 +1,7 @@
 import {nearClock} from './dates';
 import {reasonText, type MowerEvent} from './events';
 import {tr} from './i18n';
-import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
+import {ALIGNING, OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
 import {callRpc} from './rpc';
 import {forgetImage, rpcImage, type ImageRef} from './rpcImage';
 
@@ -107,7 +107,7 @@ const newestFirst = (a: Obstacle, b: Obstacle) => b.last_t - a.last_t || b.id - 
 export const lostSince = (sight: Sight | undefined, before: number | undefined, now: number) => (!sight || sight.ok ? undefined : (before ?? now));
 // whether the banner warns in that state: not while the mower leaves the dock without a heading yet, the note before
 // the start said so and the heading comes on the way out
-export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && state === 'UNDOCKING');
+export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && (state === 'UNDOCKING' || state === ALIGNING));
 // the sensor os_obstacle_sight in words: ok, off, or why it can't see (STATUS_MISSING: the logic gets no status, api 101)
 export function sightValue(v: string): string {
   if (v === 'ok') return tr('Sees');

@@ -5,7 +5,8 @@ import {mmss} from '@/lib/auth/ui';
 import {tr, useLang} from '@/lib/i18n';
 import {askMicrophone, explained, markExplained, press, release, showHint, wording} from '@/lib/talk';
 import Link from 'next/link';
-import {useEffect, useState, type CSSProperties} from 'react';
+import {useNow} from '@/hooks/useNow';
+import {useEffect, type CSSProperties} from 'react';
 import {LockIcon, MicIcon} from './icons';
 import styles from './TalkButton.module.css';
 
@@ -107,15 +108,4 @@ export function TalkNote() {
       </span>
     </div>
   );
-}
-
-// the clock in ms, ticking while on
-function useNow(on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setNow(Date.now()), 250);
-    return () => clearInterval(t);
-  }, [on]);
-  return now;
 }

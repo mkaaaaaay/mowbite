@@ -1,4 +1,5 @@
 import {clock, dayClock, nearClock, numericDay} from './dates';
+import {fresh} from './fresh';
 import {fmt, tr} from './i18n';
 import {apiBase, mowerFetch} from './mowers';
 import type {Platform} from './setup';
@@ -72,13 +73,15 @@ export async function updaterWhere(): Promise<string | null> {
   }
 }
 
-export async function loadUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
+async function askUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
   const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
   if (!res?.ok) return null;
   const s = (await res.json()) as UpdateState;
   const at = Number(res.headers.get('X-Now'));
   return s?.conf ? {...s, skew: at > 0 ? at - Date.now() / 1000 : 0} : null;
 }
+// maxAge: how old an answer to somebody else on the page may be (ms)
+export const loadUpdate = (signal?: AbortSignal, maxAge = 0) => fresh('update', () => askUpdate(signal), maxAge);
 
 async function post(query: string, body = ''): Promise<void> {
   const res = await mowerFetch(`${endpoint()}?${query}`, {method: 'POST', body});
@@ -112,19 +115,50 @@ export const requestCalib = (lines: string) => post('calib', lines);
 export const requestCalibBack = () => post('calib=back');
 // OpenMower's sounds into its mower_params.yaml, lines "enabled|volume|language <value>" while it offers them (sound_values)
 export const requestSound = (lines: string) => post('sound', lines);
-// what the updater did with the last request to write into mower_params.yaml (calib, sound), with why
+// OpenMower's mode for its next start into its mower_params.yaml, nothing restarted, while it says what the file has
+// (mode_value)
+export const requestMode = (mode: number) => post('mode', `automatic_mode ${mode}`);
+// what the updater did with the last request to write into mower_params.yaml (calib, sound, mode), with why. same: the
+// file had the mode already
 export interface RequestState {
-  what: 'written' | 'back' | 'refused' | 'waiting' | 'error';
+  what: 'written' | 'same' | 'back' | 'refused' | 'waiting' | 'error';
   at: number;
   why: string | null;
 }
 export function readState(s: string | undefined): RequestState | null {
   const [what, at, why] = (s ?? '').split(' ');
-  if (!['written', 'back', 'refused', 'waiting', 'error'].includes(what) || !Number.isFinite(+at)) return null;
+  if (!['written', 'same', 'back', 'refused', 'waiting', 'error'].includes(what) || !Number.isFinite(+at)) return null;
   return {what: what as RequestState['what'], at: +at, why: why || null};
 }
 // the answer to a request: the state once it differs from the one before it (null without a request), not by its time
 export const answerTo = (s: string | undefined, before: string | null) => (before === null || (s ?? '') !== before ? readState(s) : null);
+
+// left alone because OpenMower could set off by itself after the restart. change: one for mower_params.yaml, sent again it's
+// done anyway. update: one it was to install by itself, with "Update" it's installed anyway
+const HELD: Record<string, {change: string; update: string}> = {
+  paused: {
+    change:
+      'Not written: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower could start moving on its own. Send the change again to apply it anyway.',
+    update:
+      'not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.',
+  },
+  params: {
+    change: "Not written: couldn't read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Send the change again to apply it anyway.",
+    update:
+      'not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.',
+  },
+  automatic: {
+    change:
+      'Not written: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Send the change again to apply it anyway.',
+    update:
+      'not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.',
+  },
+};
+
+// for a change it turned down with a why nobody has words for, and one it didn't take at all
+export const wroteNothing = (why: string | null) => tr('The updater wrote nothing: {why}', {why: (why ?? '').replace(/_/g, ' ')});
+export const notTaken = () =>
+  tr("Not saved: the updater didn't accept the change. If MowBite or the updater on the mower is older than this app, update it first.");
 
 // that state in a line; refused: the words for a why of its own, else the why as it came
 interface StateLine {
@@ -167,22 +201,27 @@ export function stateLine(said: string | undefined, asked: string | null, docked
         what: fresh.what,
         why: fresh.why,
         chip: tr('not written'),
-        text: (fresh.why && refused(fresh.why)) || tr('The updater wrote nothing: {why}', {why: (fresh.why ?? '').replace(/_/g, ' ')}),
+        text: (fresh.why && refused(fresh.why)) || wroteNothing(fresh.why),
         tone: 'poor',
       };
-    default:
+    default: {
+      const held = HELD[fresh.why ?? ''];
       return {
         what: fresh.what,
         why: fresh.why,
         chip: tr('not written'),
-        text:
-          fresh.why === 'not_docked'
+        text: held
+          ? tr(held.change)
+          : fresh.why === 'not_docked'
             ? tr("The mower wasn't idle in the dock within 30 minutes, nothing was written. Try again once it's in the dock.")
             : fresh.why === 'not_running'
               ? tr("OpenMower didn't start with the new values, the old ones apply again.")
-              : tr('The updater could not pause the schedule, nothing was written.'),
-        tone: 'poor',
+              : fresh.why === 'hold'
+                ? tr('The updater could not pause the schedule, nothing was written.')
+                : wroteNothing(fresh.why),
+        tone: held ? 'fair' : 'poor',
       };
+    }
   }
 }
 
@@ -485,6 +524,7 @@ const ROLLED_BACK: Record<string, string> = {
 function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: string | null): PartResult {
   const warn = (text: string) => ({text, level: 'warn' as const, at});
   const error = (text: string) => ({text, level: 'error' as const, at});
+  if (HELD[why]) return warn(tr(HELD[why].update));
   switch (why) {
     case 'not_docked':
       // (after "update all" each part says so, the run's line below says it once)
