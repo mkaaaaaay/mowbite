@@ -1,7 +1,7 @@
 'use client';
 
 import JobNote from '@/components/JobNote';
-import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
 import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {CheckIcon, CloseIcon, GuideIcon, PlayIcon} from '@/components/icons';
@@ -182,7 +182,7 @@ function Ready({mode, status, onGo, onClose}: {mode: CalibMode; status: Record<s
         <div className={styles.buttons}>
           <button onClick={onClose}>{bad ? tr('Close') : tr('Cancel')}</button>
           {!bad && !missing.length && (
-            <button className={styles.primary} onClick={onGo}>
+            <button data-primary onClick={onGo}>
               <PlayIcon size={18} />
               {tr("Let's go")}
             </button>
@@ -207,17 +207,13 @@ export default function CalibrationPage() {
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow>
-          <h1>
-            <TitleMark />
-            {tr('Calibration')}
-          </h1>
+        <TitleRow back>
+          <h1>{tr('Calibration')}</h1>
         </TitleRow>
-        <Link href="/settings#mower" className={styles.link}>
-          ← {tr('Settings')}
-        </Link>
         {missing === 'connecting' ? (
-          <p className={styles.dim}>{tr('connecting…')}</p>
+          <NoConnection>
+            <p className={styles.dim}>{tr('connecting…')}</p>
+          </NoConnection>
         ) : (
           <section className={styles.card}>
             <p>{calibMissingText(missing)}</p>
@@ -400,7 +396,9 @@ function Calibration() {
 
   let body: React.ReactNode;
   if (!state) {
-    body = <p className={styles.dim}>{tr('connecting…')}</p>;
+    body = (
+      <NoConnection />
+    );
   } else if (placing && phase !== 'recording') {
     // into position with the stick first, then the recording started
     body = recordingMode ? (
@@ -423,7 +421,7 @@ function Calibration() {
           {live && hasAction(ACTION.resetJob) && !state?.emergency && <JobNote className={styles.warn} />}
           {hasAction(ACTION.startMowing) && (
             <button
-              className={styles.primary}
+              className={styles.start}
               disabled={startLocked}
               onClick={() => {
                 tap(ACTION.startMowing);
@@ -512,7 +510,7 @@ function Calibration() {
               <span className={styles.chip}>{time}</span>
             </label>
           ))}
-          <button className={styles.primary} disabled={!live} onClick={() => setAsking(true)}>
+          <button data-primary disabled={!live} onClick={() => setAsking(true)}>
             <PlayIcon size={20} />
             {tr('Start calibration')}
           </button>
@@ -534,17 +532,10 @@ function Calibration() {
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow className={drivingByHand ? styles.hideOnPhone : undefined}>
-          <h1>
-            <TitleMark />
-            {show && result ? tr('Result') : tr('Calibration')}
-          </h1>
+        {/* no way off the page by the title while it's driven by hand */}
+        <TitleRow back={!drivingByHand} className={drivingByHand ? styles.hideOnPhone : undefined} still={recordingMode}>
+          <h1>{show && result ? tr('Result') : tr('Calibration')}</h1>
         </TitleRow>
-        {!drivingByHand && (
-          <Link href="/settings#mower" className={styles.link}>
-            ← {tr('Settings')}
-          </Link>
-        )}
         {error && <p className={styles.warn}>{error}</p>}
         {commandNote && <p className={commandNote.warn ? styles.warn : styles.dim}>{commandNote.text}</p>}
         {/* first back to the dock (the updater writes only there), the result under it */}

@@ -34,6 +34,8 @@ import local from './LightSettings.module.css';
 
 // one the app doesn't know readable
 const named = (key: string) => (SITUATION_NAMES[key] ? tr(SITUATION_NAMES[key]) : key.replace(/_/g, ' ').toLowerCase());
+// where a sound came from, as file.source names it
+const FROM: Record<string, string> = {vendor: 'from the manufacturer', os: 'from MowBite OS', upload: 'your own'};
 
 // the hint of the group: a speaker not answered or none fitted, else the quiet time
 export function SoundHint() {
@@ -416,7 +418,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
           <h2>{named(s.name)}</h2>
           <p className={styles.dim}>
             {s.file
-              ? tr('{n} s, {from}', {n: fmt(s.file.seconds, 1), from: s.file.source === 'upload' ? tr('your own') : tr('from the manufacturer')})
+              ? tr('{n} s, {from}', {n: fmt(s.file.seconds, 1), from: tr(FROM[s.file.source] ?? FROM.vendor)})
               : tr('No sound')}
           </p>
           <div className={local.soundButtons}>

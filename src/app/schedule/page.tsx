@@ -1,16 +1,21 @@
 'use client';
 
 import {DataRollbackCard} from '@/components/DataRollbackCard';
+import FoldCard from '@/components/FoldCard';
 import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
+import Switch from '@/components/Switch';
+import Tip from '@/components/Tip';
 import {TitleRow} from '@/components/TopWeather';
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {useDataRollback} from '@/lib/dataRollback';
-import {clock, dayLabel} from '@/lib/dates';
+import {nearClock} from '@/lib/dates';
 import {tr, useLang} from '@/lib/i18n';
 import {useMowerActions} from '@/hooks/useMowerActions';
+import {useMowerStateValue} from '@/hooks/useMowerState';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
-import {usePlatform} from '@/lib/mowerOs';
-import {mowsIntoNight, paramField} from '@/lib/mowerParams';
+import {useOsApi, usePlatform} from '@/lib/mowerOs';
+import {mowsIntoNight, rainText} from '@/lib/mowerParams';
 import {containerHas, useUpdates} from '@/lib/updates';
 import Link from 'next/link';
 import {ACTION, RPC} from '@/lib/openmower';
@@ -29,6 +34,7 @@ import {
   COLD_TEMPS,
   FORECAST_HOURS,
   adoptSchedule,
+  askSchedule,
   loadSchedule,
   loadScheduleLog,
   nextStart,
@@ -37,10 +43,14 @@ import {
   osSun,
   posixTz,
   readyText,
+  removePlan,
+  restorePlan,
   scheduleNow,
   sameSchedule,
   scheduleSaver,
   type LogEntry,
+  type Plan,
+  type Removed,
   type Schedule,
   scheduleLogLine,
   tzUnreadable,
@@ -53,6 +63,16 @@ import {useMowerMap} from '@/hooks/useMowerMap';
 
 // what the time for starts by hand begins with when it's switched on
 const HAND_STOP = '19:00';
+// seconds a deleted start time can be put back
+const UNDO_TIME = 4;
+
+// a start time's key in the list, kept while it's changed here: its row stays open and keeps its question
+const keys = new WeakMap<Plan, number>();
+let lastKey = 0;
+const keyOf = (p: Plan): number => {
+  if (!keys.has(p)) keys.set(p, ++lastKey);
+  return keys.get(p)!;
+};
 
 export default function SchedulePage() {
   useLang();
@@ -87,6 +107,7 @@ export default function SchedulePage() {
   // mower_logic's mow_angle_offset
   const platform = usePlatform();
   const os = platform === 'os';
+  const api = useOsApi();
   const om = platform === 'om';
   // undefined until the mower has told
   const methods = useRpcMethods();
@@ -101,8 +122,12 @@ export default function SchedulePage() {
   const touched = useRef(false);
   // the mower didn't answer and nothing came before: not the same as no container
   const [unreachable, setUnreachable] = useState(false);
-  const load = (again = false) =>
-    void loadSchedule(again).then((s) => {
+  // only the answer asked for last counts: one from before a change could come after it
+  const asked = useRef(0);
+  const load = (again = false) => {
+    const nr = ++asked.current;
+    return loadSchedule(again).then((s) => {
+      if (nr !== asked.current) return;
       setUnreachable(s === undefined);
       if (s === undefined || touched.current) return;
       adoptSchedule(s);
@@ -112,20 +137,26 @@ export default function SchedulePage() {
         return JSON.stringify(shown.os) === JSON.stringify(s.os) ? shown : {...shown, os: s.os};
       });
     });
+  };
+  // no answer before the connection was there: asked again with it
+  const connected = useMowerStateValue((l) => l.connected);
+  useEffect(() => {
+    if (connected && unreachable) void load(true);
+  }, [connected, unreachable]);
   // the map of an older backup was confirmed: asked again, the schedule may start the mower again
   const rollbackOpen = !!useDataRollback()?.confirm;
   const heldByRollback = schedule?.os?.reason === 'data_rollback';
   useEffect(() => {
-    if (!rollbackOpen && heldByRollback) load(true);
+    if (!rollbackOpen && heldByRollback) void load(true);
   }, [rollbackOpen, heldByRollback]);
   useEffect(() => {
-    load();
+    void load();
     void loadScheduleLog().then(setLog);
     const timer = setInterval(() => void loadScheduleLog().then(setLog), 60000);
     const back = () => {
       if (document.visibilityState !== 'visible') return;
       touched.current = false;
-      load(true);
+      void load(true);
     };
     document.addEventListener('visibilitychange', back);
     return () => {
@@ -137,28 +168,74 @@ export default function SchedulePage() {
   // every change is saved right away, one after another. once the last one is through or failed the page shows what
   // the mower has
   const saver = useRef<ReturnType<typeof scheduleSaver> | null>(null);
-  const update = (next: Schedule) => {
+  const failed = (e: unknown) =>
+    setError(
+      e instanceof ScheduleRefused
+        ? refusedText(e)
+        : changedElsewhere(e)
+          ? // MowBite OS: another phone or Home Assistant changed it in between
+            tr('The schedule was changed elsewhere meanwhile, this is how the mower has it now. Make the change again.')
+          : tr("The schedule couldn't be saved on the mower ({why}). This is how the mower has it now.", {why: rpcErrorText(e)}),
+    );
+  // whether the mower took it
+  const update = (next: Schedule): Promise<boolean> => {
     touched.current = true;
     setSchedule(next);
     setError(null);
     saver.current ??= scheduleSaver(() => {
       touched.current = false;
-      load(true);
+      void load(true);
     });
     // the position also gives the scheduler the sun times
-    saver.current(next, datum ?? undefined).catch((e) =>
-      setError(
-        e instanceof ScheduleRefused
-          ? refusedText(e)
-          : changedElsewhere(e)
-            ? // MowBite OS: another phone or Home Assistant changed it in between
-              tr('The schedule was changed elsewhere meanwhile, this is how the mower has it now. Make the change again.')
-            : tr("The schedule couldn't be saved on the mower ({why}). This is how the mower has it now.", {why: rpcErrorText(e)}),
-      ),
+    return saver.current(next, datum ?? undefined).then(
+      () => true,
+      (e) => {
+        failed(e);
+        return false;
+      },
     );
   };
 
   const s = schedule ?? EMPTY_SCHEDULE;
+  const [added, setAdded] = useState<Plan | null>(null);
+  const add = () => {
+    const plan: Plan = {days: [1, 3, 5], time: '10:00', areas: []};
+    setAdded(plan);
+    void update({...s, plans: [...s.plans, plan]});
+  };
+  const change = (p: Plan, q: Plan) => {
+    keys.set(q, keyOf(p));
+    void update({...s, plans: s.plans.map((x) => (x === p ? q : x))});
+  };
+  // the start time deleted last and the seconds left to put it back, 0 while that's on its way
+  const [gone, setGone] = useState<{removed: Removed; left: number} | null>(null);
+  // offered once the mower has it deleted
+  const remove = async (at: number) => {
+    const {schedule: rest, removed} = removePlan(s, at);
+    if (await update(rest)) setGone({removed, left: UNDO_TIME});
+  };
+  useEffect(() => {
+    if (!gone?.left) return;
+    const t = setTimeout(() => setGone(gone.left > 1 ? {...gone, left: gone.left - 1} : null), 1000);
+    return () => clearTimeout(t);
+  }, [gone]);
+  const shown = useRef(schedule);
+  useEffect(() => {
+    shown.current = schedule;
+  }, [schedule]);
+  // back into the schedule the mower has by now: what another phone changed since stays. a change made here meanwhile is
+  // on its way, so what's shown counts
+  const undo = async (removed: Removed) => {
+    setGone({removed, left: 0});
+    const now = await askSchedule().catch(failed);
+    if (now && !touched.current) adoptSchedule(now);
+    const to = touched.current ? shown.current : now;
+    const back = !!to && (await update(restorePlan(to, removed)));
+    if (!back) await load(true);
+    // (one deleted meanwhile has the offer)
+    setGone((g) => (g?.removed !== removed ? g : back ? null : {removed, left: UNDO_TIME}));
+  };
+
   // without params.set the scheduler can't set OpenMower's pause at an end time, it sends the mower home for 12 h instead
   const homeAfterEnd = om && methods !== undefined && !canSetParams && (s.plans.some((p) => p.end) || !!s.handStop);
   const sunOn = datum ? daySun(s.tz, datum) : null;
@@ -188,22 +265,28 @@ export default function SchedulePage() {
             {os ? tr("MowBite OS doesn't have the schedule yet.") : om ? tr('The schedule only works when MowBite runs as a container on the mower.') : null}
           </p>
         )}
-        {schedule === undefined && unreachable && <p className={styles.dim}>{tr("The mower can't be reached right now.")}</p>}
+        {schedule === undefined && (
+          <NoConnection>{unreachable && <p className={styles.dim}>{tr("The mower can't be reached right now.")}</p>}</NoConnection>
+        )}
 
         {schedule && (
           <>
             <section className={styles.card}>
-              <label className={styles.switch}>
-                <input type="checkbox" checked={s.enabled} onChange={(e) => update({...s, enabled: e.target.checked})} />
-                <strong>{tr('Mow by schedule')}</strong>
-              </label>
-              <p className={styles.dim}>
-                {next
-                  ? tr('Next start: {when}', {when: `${dayLabel(next)}, ${clock(next.getTime() / 1000)}`})
-                  : s.enabled
-                    ? tr('No start planned yet.')
-                    : tr("When it's off, the mower only mows when you start it.")}
-              </p>
+              <div className={styles.power}>
+                <div>
+                  <label htmlFor="by-schedule">{tr('Mow by schedule')}</label>
+                  <p className={styles.dim}>
+                    {next
+                      ? tr('Next start: {when}', {when: nearClock(next.getTime() / 1000)})
+                      : s.enabled
+                        ? tr('No start planned yet.')
+                        : tr("When it's off, the mower only mows when you start it.")}
+                  </p>
+                </div>
+                <label className={styles.switch}>
+                  <Switch id="by-schedule" checked={s.enabled} onChange={(on) => update({...s, enabled: on})} />
+                </label>
+              </div>
               {s.enabled && ready && <p className={ready.ok ? styles.dim : styles.error}>{readyText(ready)}</p>}
               {s.os && !s.os.available && !heldByRollback && (
                 <p className={styles.error}>{tr("MowBite OS doesn't let the schedule start the mower on this platform yet.")}</p>
@@ -243,40 +326,58 @@ export default function SchedulePage() {
             )}
 
             <section className={styles.card}>
-              <h2>{tr('Start times')}</h2>
-              {s.plans.length === 0 && <p className={styles.dim}>{tr('No start times yet.')}</p>}
-              {s.plans.map((p, i) => (
-                <PlanRow
-                  key={i}
-                  plan={p}
-                  sun={sun}
-                  mowAreas={mowAreas}
-                  canReset={knowsAction(ACTION.resetJob)}
-                  canTurn={canTurn}
-                  os={os}
-                  onChange={(q) => update({...s, plans: s.plans.map((x, j) => (j === i ? q : x))})}
-                  onRemove={() => update({...s, plans: s.plans.filter((_, j) => j !== i)})}
+              <div className={styles.title}>
+                <h2>{tr('Start times')}</h2>
+                <Tip
+                  texts={[
+                    tr('no end time, it mows until done or the battery is low'),
+                    mowAreas.length > 1 && tr('With only some areas picked, it starts as usual and skips the others when their turn comes.'),
+                    homeAfterEnd &&
+                      tr(
+                        'With your OpenMower version, for 12 hours after an end time the mower is sent home again within half a minute whenever it starts mowing, also when started with the button on the mower. A start from the app, Home Assistant or OpenMower ends that.',
+                      ),
+                  ]}
                 />
-              ))}
-              <button className={styles.add} onClick={() => update({...s, plans: [...s.plans, {days: [1, 3, 5], time: '10:00', areas: []}]})}>
+              </div>
+              {s.plans.length === 0 ? (
+                <p className={styles.dim}>{tr('No start times yet.')}</p>
+              ) : (
+                <div>
+                  {s.plans.map((p, i) => (
+                    <PlanRow
+                      key={keyOf(p)}
+                      plan={p}
+                      sun={sun}
+                      mowAreas={mowAreas}
+                      startOpen={p === added}
+                      canReset={knowsAction(ACTION.resetJob)}
+                      canTurn={canTurn}
+                      os={os}
+                      onChange={(q) => change(p, q)}
+                      onRemove={() => void remove(i)}
+                    />
+                  ))}
+                </div>
+              )}
+              <button className={styles.add} onClick={add}>
                 + {tr('Add start time')}
               </button>
-              {mowAreas.length > 1 && s.plans.length > 0 && (
-                <p className={styles.dim}>{tr('With only some areas picked, it starts as usual and skips the others when their turn comes.')}</p>
-              )}
-              {homeAfterEnd && (
-                <p className={styles.dim}>
-                  {tr(
-                    'With your OpenMower version, for 12 hours after an end time the mower is sent home again within half a minute whenever it starts mowing, also when started with the button on the mower. A start from the app, Home Assistant or OpenMower ends that.',
-                  )}
-                </p>
-              )}
             </section>
 
             {/* on MowBite OS its own schedule has the say */}
             {hasHandStop && om && (
               <section className={styles.card}>
-                <h2>{tr('Starts by hand')}</h2>
+                <div className={styles.title}>
+                  <h2>{tr('Starts by hand')}</h2>
+                  <Tip
+                    texts={[
+                      s.handStop
+                        ? tr('Started by hand, it goes home at that time, even without the schedule. Started after that time, it mows until done.')
+                        : tr("Started by hand, it mows until done. Started during a run of the schedule, that run's end time no longer applies."),
+                      tr('By hand means: from the app, Home Assistant or OpenMower, not with the button on the mower.'),
+                    ]}
+                  />
+                </div>
                 <label className={styles.check}>
                   <input
                     type="checkbox"
@@ -292,12 +393,6 @@ export default function SchedulePage() {
                     onCommit={(v) => update({...s, handStop: v})}
                   />
                 </label>
-                <p className={styles.dim}>
-                  {s.handStop
-                    ? tr('Started by hand, it goes home at that time, even without the schedule. Started after that time, it mows until done.')
-                    : tr("Started by hand, it mows until done. Started during a run of the schedule, that run's end time no longer applies.")}
-                </p>
-                <p className={styles.dimLine}>{tr('By hand means: from the app, Home Assistant or OpenMower, not with the button on the mower.')}</p>
               </section>
             )}
 
@@ -305,7 +400,21 @@ export default function SchedulePage() {
             {s.plans.length > 0 && (s.enabled || !!s.pause) && <PauseCard schedule={s} mowAreas={mowAreas} update={update} />}
 
             <section className={styles.card}>
-              <h2>{tr('Conditions')}</h2>
+              <div className={styles.title}>
+                <h2>{tr('Conditions')}</h2>
+                <Tip
+                  texts={[
+                    tr("If the battery isn't that full at the start time, it waits up to two hours, then skips this start.") +
+                      (hasLevel ? ` ${tr('If the battery was fully charged in the dock, it counts as full, even if it has dropped a little since.')}` : ''),
+                    (hasCold
+                      ? `${tr("Cold grass doesn't take mowing well, and below about 5 °C it hardly grows anyway.")} ${tr('The forecast and the temperature come from Open-Meteo, the mower asks for them with the position rounded to about a kilometer.')}`
+                      : tr('The forecast comes from Open-Meteo, the mower asks for it with the position rounded to about a kilometer.')) +
+                      (os ? '' : ` ${tr("If there's no answer from there, the mower starts anyway and notes it in the log.")}`),
+                    !os &&
+                      tr("A start only goes out when the mower is in the dock and its clock is set by time sync, also when it's tried again after a failed undocking."),
+                  ]}
+                />
+              </div>
               <label className={styles.slider}>
                 <span>{s.minBattery > 0 ? tr('Battery at least {n} %', {n: s.minBattery}) : tr("Don't wait for the battery")}</span>
                 <input
@@ -317,10 +426,6 @@ export default function SchedulePage() {
                   onChange={(e) => update({...s, minBattery: Number(e.target.value)})}
                 />
               </label>
-              <p className={styles.dim}>
-                {tr("If the battery isn't that full at the start time, it waits up to two hours, then skips this start.")}
-                {hasLevel && ` ${tr('If the battery was fully charged in the dock, it counts as full, even if it has dropped a little since.')}`}
-              </p>
               <label className={styles.check}>
                 <input type="checkbox" checked={s.skipRain} onChange={(e) => update({...s, skipRain: e.target.checked})} />
                 {tr("Not when the mower's rain sensor is wet")}
@@ -332,7 +437,7 @@ export default function SchedulePage() {
                   disabled={!placed}
                   onChange={(e) => update({...s, skipForecast: e.target.checked})}
                 />
-                {tr('Not when it rains or rain is forecast for')}
+                <span>{tr('Not when it rains or rain is forecast for')}</span>
                 <select
                   className={styles.hours}
                   value={s.forecastHours}
@@ -350,7 +455,7 @@ export default function SchedulePage() {
               {hasCold && (
               <label className={styles.check}>
                 <input type="checkbox" checked={s.skipCold} disabled={!placed} onChange={(e) => update({...s, skipCold: e.target.checked})} />
-                {tr('Not when it is colder than')}
+                <span>{tr('Not when it is colder than')}</span>
                 <select
                   className={styles.hours}
                   value={s.minTemp}
@@ -366,47 +471,42 @@ export default function SchedulePage() {
                 </select>
               </label>
               )}
-              <p className={styles.dim}>
-                {hasCold ? (
-                  <>
-                    {tr("Cold grass doesn't take mowing well, and below about 5 °C it hardly grows anyway.")}{' '}
-                    {tr('The forecast and the temperature come from Open-Meteo, the mower asks for them with the position rounded to about a kilometer.')}
-                  </>
-                ) : (
-                  tr('The forecast comes from Open-Meteo, the mower asks for it with the position rounded to about a kilometer.')
-                )}
-                {!os && ` ${tr("If there's no answer from there, the mower starts anyway and notes it in the log.")}`}
-              </p>
-              {!os && (
-                <p className={styles.dim}>
-                  {tr("A start only goes out when the mower is in the dock and its clock is set by time sync, also when it's tried again after a failed undocking.")}
-                </p>
-              )}
               {canSetParams && (
                 <p className={styles.dim}>
                   {tr("If it rains while mowing, the mower's setting applies: {mode}.", {
-                    mode: tr(paramField('rain_mode')!.choices![Number(params['/mower_logic/rain_mode'] ?? 0)] ?? ''),
+                    mode: tr(rainText(params, os, api) ?? ''),
                   })}{' '}
                   <Link href="/settings#auto">{tr('Change')}</Link>
                 </p>
               )}
             </section>
 
-            <section className={styles.card}>
-              <h2>{tr('Log')}</h2>
+            <FoldCard
+              id="schedule-log"
+              className={`${styles.card} ${styles.fold}`}
+              title={<h2>{tr('Log')}</h2>}
+              summary={log.length ? `${nearClock(log[0].t)} ${scheduleLogLine(log[0])}` : tr('Nothing yet.')}
+              warn={log.length > 0 && logTone(log[0]) === 'bad'}
+            >
               {log.length === 0 && <p className={styles.dim}>{tr('Nothing yet.')}</p>}
               <ul className={styles.log}>
                 {log.slice(0, 20).map((l, i) => (
                   <li key={i} className={logTone(l) === 'good' ? styles.good : logTone(l) === 'bad' ? styles.bad : undefined}>
-                    <span className={styles.dim}>
-                      {dayLabel(new Date(l.t * 1000))}, {clock(l.t)}
-                    </span>
+                    <span className={styles.dim}>{nearClock(l.t)}</span>
                     {scheduleLogLine(l)}
                   </li>
                 ))}
               </ul>
-            </section>
+            </FoldCard>
           </>
+        )}
+        {gone && (
+          <div className={styles.undo} data-no-swipe>
+            <span role="status">{tr('Start time deleted')}</span>
+            <button disabled={!gone.left} onClick={() => void undo(gone.removed)}>
+              {gone.left ? tr('Undo ({n} s)', {n: gone.left}) : tr('Undo')}
+            </button>
+          </div>
         )}
       </main>
     </div>

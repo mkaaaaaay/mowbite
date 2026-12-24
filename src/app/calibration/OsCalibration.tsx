@@ -1,8 +1,8 @@
 'use client';
 
 import {CalibrationStop} from '@/components/CalibrationStop';
-import {TitleMark} from '@/components/Logo';
 import MapView from '@/components/MapView';
+import NoConnection from '@/components/NoConnection';
 import {geometryError} from '@/components/MowerBodySettings';
 import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
@@ -124,7 +124,7 @@ function Confirm({space, canStart, onGo, onClose}: {space: CalibSpace | null; ca
         </p>
         <div className={styles.buttons}>
           <button onClick={onClose}>{tr('Cancel')}</button>
-          <button className={styles.primary} disabled={!clear || !stay || !canStart} onClick={onGo}>
+          <button className={styles.start} disabled={!clear || !stay || !canStart} onClick={onGo}>
             <PlayIcon size={18} />
             {tr('Let the mower drive')}
           </button>
@@ -212,7 +212,7 @@ function Values({
               cm: fmt(moved * 100, 0),
             })}
           </p>
-          <Link href="/record?station=1" className={[styles.primary, styles.pill].join(' ')}>
+          <Link href="/record?station=1" className={styles.pill} data-primary>
             <HomeIcon size={18} />
             {tr('Record it now')}
           </Link>
@@ -241,7 +241,7 @@ function Values({
           <div className={styles.buttons}>
             <button onClick={() => setAsking(null)}>{tr('Cancel')}</button>
             <button
-              className={styles.primary}
+              data-primary
               disabled={busy || !canChange}
               onClick={() => {
                 const settings = asking === 'take' ? takeSettings(offered, chosen) : back;
@@ -263,7 +263,7 @@ function Values({
             </button>
           )}
           {takeable && (
-            <button className={styles.primary} disabled={!taking.length || busy || !canChange} onClick={() => setAsking('take')}>
+            <button data-primary disabled={!taking.length || busy || !canChange} onClick={() => setAsking('take')}>
               {taking.length === 1 ? tr('Apply 1 value') : tr('Apply {n} values', {n: taking.length})}
             </button>
           )}
@@ -513,17 +513,11 @@ export function OsCalibration() {
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow>
-          <h1>
-            <TitleMark />
-            {tr('Calibration')}
-          </h1>
+        <TitleRow back>
+          <h1>{tr('Calibration')}</h1>
         </TitleRow>
-        <Link href="/settings#mower" className={styles.link}>
-          ← {tr('Settings')}
-        </Link>
-        {methods === undefined ? (
-          <p className={styles.dim}>{tr('connecting…')}</p>
+        {methods === undefined || !state ? (
+          <NoConnection />
         ) : running ? (
           <section className={styles.card}>
             <h2 className={styles.live}>{tr('Calibration drive running')}</h2>
@@ -562,7 +556,7 @@ export function OsCalibration() {
             {!drive ? (
               <p>{reasonSentence('CALIBRATION_MISSING', 'CALIBRATION_REFUSED')}</p>
             ) : !live ? (
-              <p className={styles.dim}>{link.resuming || !state ? tr('connecting…') : staleText(link, true)}</p>
+              <p className={styles.dim}>{link.resuming ? tr('connecting…') : staleText(link, true)}</p>
             ) : !idle ? (
               <p className={styles.dim}>{tr('Only possible while the mower is idle.')}</p>
             ) : !check ? (
@@ -615,7 +609,7 @@ export function OsCalibration() {
             )}
             {note && <p className={note.warn ? styles.warn : styles.dim}>{note.text}</p>}
             {drive && (
-              <button className={styles.primary} disabled={!ready} onClick={() => setAsking(true)}>
+              <button data-primary disabled={!ready} onClick={() => setAsking(true)}>
                 <PlayIcon size={18} />
                 {tr('Start the calibration drive')}
               </button>

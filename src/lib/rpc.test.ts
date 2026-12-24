@@ -489,6 +489,19 @@ describe('calls while offline', () => {
     expect(client.published).toHaveLength(1);
   });
 
+  it("doesn't send a param set as a command again after a drop, the mower may do something else by then", async () => {
+    const {callCommand} = await load();
+    client.online();
+    const pause = callCommand('params.set', {params: {'/mower_logic/manual_pause_mowing': true}}, 5000);
+    const failed = expect(pause).rejects.toMatchObject({code: 'timeout'});
+    client.offline();
+    client.emit('close');
+    client.online();
+    await vi.advanceTimersByTimeAsync(5000);
+    await failed;
+    expect(client.published.map((m) => m.method)).toEqual(['params.set']);
+  });
+
   it('sends a command only while connected, never again by itself, and still takes an answer that came late', async () => {
     const {callCommand, LATE_MS} = await load();
     await expect(callCommand('mowing.start', {client: 'app'}, 10000)).rejects.toMatchObject({code: 'timeout', message: 'offline'});

@@ -41,6 +41,11 @@
   background: color-mix(in srgb, var(--card) 60%, transparent);
 }
 
+/* folded, its hidden content takes no gap below the title */
+details.part:not([open]) {
+  gap: 0;
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -51,6 +56,153 @@
 .name {
   font-size: 15px;
   font-weight: 600;
+}
+
+/* a fold's arrow at the end of its line, as on the groups */
+.fold {
+  display: flex;
+  align-items: baseline;
+  column-gap: 6px;
+}
+
+.fold::after {
+  margin-left: auto;
+}
+
+/* the heading: how many updates there are, when it last looked and the look for more */
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top .heading {
+  font-size: 20px;
+  line-height: 1.25;
+}
+
+/* a button in a line of text, with room for a finger around it */
+.look {
+  margin: -10px 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.look:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* lines in one box, each opens up */
+.lines {
+  composes: part;
+  gap: 0;
+  padding: 0 12px;
+}
+
+.lines:empty {
+  display: none;
+}
+
+.lines > * + * {
+  border-top: 1px solid var(--card-border);
+}
+
+.lineHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.lineHead::after {
+  margin-left: 0;
+}
+
+.lineTitle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.lineTitle small {
+  font-size: 13px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* a narrow phone: the name across, what's on it and its mark beside each other below */
+@media (max-width: 380px) {
+  .lineHead {
+    display: grid;
+    grid-template: 'name fold' 'sub fold' / 1fr auto;
+    gap: 1px 8px;
+  }
+
+  .lineHead:has(.badge) {
+    grid-template: 'name name fold' 'sub mark fold' / 1fr auto auto;
+  }
+
+  .lineHead::after {
+    grid-area: fold;
+  }
+
+  .lineHead .badge {
+    grid-area: mark;
+  }
+
+  .lineTitle {
+    display: contents;
+  }
+
+  .lineTitle .name {
+    grid-area: name;
+  }
+
+  .lineTitle small {
+    grid-area: sub;
+  }
+}
+
+.lineBody,
+.room {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lineBody {
+  padding-bottom: 12px;
+}
+
+.lineBody:empty {
+  display: none;
+}
+
+/* the update going on, in its part's place */
+.going {
+  padding: 12px 0;
+}
+
+.count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0 12px;
+}
+
+/* something on or off in the size of the updates' words. with its element: over the line's own in whatever order the build
+   joins the files */
+label.toggle {
+  min-height: 32px;
+  font-size: 13px;
 }
 
 .badge {
@@ -96,6 +248,11 @@
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--error) 80%, transparent);
   background: var(--error-fill);
+}
+
+/* a box on the dashboard: its text as large as the banners there */
+.banner {
+  font-size: 14px;
 }
 
 /* two equal columns: every button and pick box the same size */
@@ -148,14 +305,6 @@ select.control {
   cursor: default;
 }
 
-/* the one to tap, in the accent like the updater's page and MowBite's switches (a picked day too) */
-.primary {
-  font-weight: 600;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
 .danger {
   font-weight: 600;
   border-color: color-mix(in srgb, var(--error) 70%, transparent);
@@ -182,7 +331,7 @@ select.control {
   font-size: 13px;
 }
 
-/* the model MowBite OS starts as, a line on the card of the switch like a row of the choice */
+/* the model MowBite OS starts as, in the line of the switch, like a row of the choice */
 .model {
   composes: platform from './setup/StepPlatform.module.css';
 }
@@ -206,6 +355,13 @@ div.model {
 
 .days .control {
   padding: 0;
+}
+
+.days .control[aria-pressed='true'] {
+  font-weight: 600;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
 }
 
 /* the only part to select and copy, nothing sticks out of the card */
@@ -252,6 +408,5 @@ div.model {
 
 /* a list under its headline, the dots within the text's edge */
 .list {
-  margin: 8px 0 0;
   padding-left: 1.2em;
 }

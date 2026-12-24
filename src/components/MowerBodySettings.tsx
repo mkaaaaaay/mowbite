@@ -2,6 +2,7 @@
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -29,7 +30,6 @@ import {
   type BodySetting,
   type Geometry,
   type MowerSizes,
-  type Outline,
   type PlannerSetting,
 } from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';

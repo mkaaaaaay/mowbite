@@ -72,6 +72,10 @@ const STEPS: GuideStep[] = [
     text: "In the Garden style, you find Decorate in the map settings (layers on the map). It places pictures that stand freely on the map, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't avoid them.",
   },
   {
+    title: 'Where areas came from',
+    text: "After the MowBite OS update with the more accurate map, the app asks how some areas and the dock were created. Anything recorded with MowBite OS moves to the correct place. Everything else stays where it is. The dashed line shows where it will end up. The mower won't drive on its own until everything is answered.",
+  },
+  {
     title: 'Save and backups',
     text: "Save map sends the map to the mower. With MowBite running as a container on the mower, the old map is backed up first: under the map at Backups (no area picked) Preview shows it and Restore brings it back. Backups and downloaded maps keep the mower's reference point (datum). If a map has a different reference point or none, the app warns you before restoring: its areas would be off.",
   },

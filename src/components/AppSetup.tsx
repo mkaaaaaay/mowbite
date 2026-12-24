@@ -72,7 +72,7 @@ export default function AppSetup() {
             </button>
           </p>
         )}
-        <button className={styles.connect} onClick={() => void connect()} disabled={!clean || busy}>
+        <button className={styles.connect} data-primary onClick={() => void connect()} disabled={!clean || busy}>
           {busy ? tr('connecting…') : tr('Connect')}
         </button>
         <button className={styles.link} onClick={() => selectMower(DEMO_ID)}>

@@ -7,11 +7,19 @@ test.describe('planner settings during a mow', () => {
   test.skip(SIM, 'the demo mower only');
   test.beforeEach(({page}) => demoWith(page, 'Planner'));
 
+  test('mowing the leftovers is a switch in the settings, it applies right away', async ({page}) => {
+    await page.goto('/settings/#leftovers');
+    const auto = page.locator('#leftovers').getByRole('switch', {name: /^Mow the leftovers/});
+    const was = await auto.isChecked();
+    await auto.click();
+    await expect(auto).toBeChecked({checked: !was});
+  });
+
   test('a change asks first, cancel keeps it as it was', async ({page}) => {
     await openMap(page);
     await expect(page.locator('#fold-plannerAll')).toBeAttached();
     await unfoldAll(page);
-    const check = page.getByRole('checkbox', {name: 'Collision check'});
+    const check = page.getByRole('switch', {name: 'Collision check'});
     const fit = page.getByRole('alertdialog', {name: 'Turn the collision check off?'});
     const job = page.getByRole('alertdialog', {name: 'Save during a mow?'});
     await expect(check).toBeChecked();
@@ -27,6 +35,50 @@ test.describe('planner settings during a mow', () => {
     await fit.getByRole('button', {name: 'Turn off'}).click();
     await job.getByRole('button', {name: 'Save anyway'}).click();
     await expect(check).not.toBeChecked();
+  });
+
+  test('the blade over paths: asked before it goes on with its cm, not before it goes off, no warning under the switch', async ({page}) => {
+    await openMap(page);
+    await unfoldAll(page);
+    const check = page.getByRole('switch', {name: 'Blade over paths'});
+    const sheet = page.getByRole('alertdialog', {name: 'Let the blade reach over paths?'});
+    const job = page.getByRole('alertdialog', {name: 'Save during a mow?'});
+    const note = page.getByText('the spinning blade can reach up to 29 cm over the path.');
+    await expect(check).not.toBeChecked();
+    await expect(note).toHaveCount(0);
+
+    await check.click();
+    // (the planner's reach 0.287 m, rounded up)
+    await expect(sheet).toContainText('up to 29 cm over the path');
+    await sheet.getByRole('button', {name: 'Cancel'}).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(job).toHaveCount(0);
+    await expect(check).not.toBeChecked();
+
+    await check.click();
+    await sheet.getByRole('button', {name: 'Turn on'}).click();
+    await job.getByRole('button', {name: 'Save anyway'}).click();
+    await expect(check).toBeChecked();
+    await expect(note).toHaveCount(0);
+
+    await check.click();
+    await job.getByRole('button', {name: 'Save anyway'}).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(check).not.toBeChecked();
+    await expect(note).toHaveCount(0);
+  });
+
+  test('the blade over paths: an older planner warns without a number, MowBite OS has no switch', async ({page}) => {
+    await demoFlag(page, 'mowbiteDemoNoReach', true);
+    await openMap(page);
+    await unfoldAll(page);
+    await page.getByRole('switch', {name: 'Blade over paths'}).click();
+    await expect(page.getByRole('alertdialog', {name: 'Let the blade reach over paths?'})).toContainText('Update the planner to see the exact distance here.');
+    await demoWith(page, 'Os');
+    await openMap(page);
+    await unfoldAll(page);
+    await expect(page.getByRole('switch', {name: 'Collision check'})).toBeVisible();
+    await expect(page.getByRole('switch', {name: 'Blade over paths'})).toHaveCount(0);
   });
 
   test("switching to OpenMower's slic3r planner asks first, back to MowBite doesn't", async ({page}) => {
@@ -84,7 +136,7 @@ test.describe('planner settings during a mow', () => {
   test('backing out of dead ends: on by default, for all areas', async ({page}) => {
     await openMap(page);
     await unfoldAll(page);
-    const back = page.getByRole('checkbox', {name: 'Back out of dead ends'});
+    const back = page.getByRole('switch', {name: 'Back out of dead ends'});
     await expect(back).toBeChecked();
     await back.click();
     await page.getByRole('alertdialog', {name: 'Save during a mow?'}).getByRole('button', {name: 'Save anyway'}).click();
@@ -96,7 +148,7 @@ test.describe('planner settings during a mow', () => {
     await demoFlag(page, 'mowbiteDemoBackOutIgnored', "OpenMower's FTC drives forwards only (no back_up_with_plan)");
     await openMap(page);
     await unfoldAll(page);
-    const back = page.getByRole('checkbox', {name: 'Back out of dead ends'});
+    const back = page.getByRole('switch', {name: 'Back out of dead ends'});
     await expect(back).toBeChecked();
     await expect(back).toBeDisabled();
     await expect(page.getByText('Backing out not possible: OpenMower on this mower drives a plan forward only.')).toBeVisible();
@@ -156,7 +208,7 @@ test.describe('what a drawn line stands for', () => {
     const edge = page.locator('[data-drawn-edge]');
     await expect(edge).toHaveAttribute('data-drawn-edge', 'hard');
     await expect(edge.locator('[data-edge-note]')).toHaveText('No part of the mower goes past the line.');
-    await edge.getByRole('button', {name: "Mower's middle"}).click();
+    await edge.getByRole('button', {name: 'Mower center'}).click();
     await expect(edge).toHaveAttribute('data-drawn-edge', 'centre');
     await expect(edge.locator('[data-edge-note]')).toHaveText('Like a recorded area: the mower drives with its middle on the line.');
     // as an obstacle its line is always hard: the choice goes, and its value with it
@@ -182,16 +234,26 @@ test.describe('what a drawn line stands for', () => {
     const edge = page.locator('[data-drawn-edge]');
     await expect(edge).toHaveAttribute('data-drawn-edge', 'centre');
     await page.getByRole('combobox', {name: 'Area type'}).selectOption('obstacle');
+    // asked once, its row comes with the answer
+    const ask = page.locator('[data-edge-ask]');
+    await expect(ask).toContainText('How close can the mower get?');
+    await expect(edge).toHaveCount(0);
+    await page.screenshot({path: test.info().outputPath('drawn-ask.png'), fullPage: true});
+    await ask.getByRole('button', {name: 'Mower center'}).click();
+    await expect(ask).toHaveCount(0);
     await expect(edge).toHaveAttribute('data-drawn-edge', 'centre');
     await expect(edge.locator('[data-edge-note]')).toHaveText('Like a recorded obstacle: the mower keeps its middle outside the line.');
     await page.screenshot({path: test.info().outputPath('drawn-obstacle.png'), fullPage: true});
     await edge.getByRole('button', {name: 'Hard edge'}).click();
     await expect(edge).toHaveAttribute('data-drawn-edge', 'hard');
     await expect(edge.locator('[data-edge-note]')).toHaveText('No part of the mower goes past the line.');
-    // its value stays with it as a navigation area again
+    // its value stays with it as a navigation area again, and as an obstacle once more it isn't asked
     await page.getByRole('combobox', {name: 'Area type'}).selectOption('nav');
     await page.getByRole('button', {name: 'Change type'}).click();
     await expect(edge).toHaveAttribute('data-drawn-edge', 'hard');
+    await page.getByRole('combobox', {name: 'Area type'}).selectOption('obstacle');
+    await expect(edge).toHaveAttribute('data-drawn-edge', 'hard');
+    await expect(ask).toHaveCount(0);
   });
 
   test('an OS before api 75 keeps a drawn obstacle hard without a choice', async ({page}) => {
@@ -204,6 +266,7 @@ test.describe('what a drawn line stands for', () => {
     await expect(edge).toHaveAttribute('data-drawn-edge', 'hard');
     await page.getByRole('combobox', {name: 'Area type'}).selectOption('obstacle');
     await expect(edge).toHaveCount(0);
+    await expect(page.locator('[data-edge-ask]')).toHaveCount(0);
   });
 
   test('a drawn area without a value is shown as what the planner takes it for', async ({page}) => {

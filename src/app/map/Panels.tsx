@@ -1,6 +1,7 @@
 import type {Point} from '@/hooks/useMowerMap';
 import {polygonArea} from '@/lib/geometry';
 import type {Merged} from '@/lib/mergeAreas';
+import {JOB_KEPT} from '@/lib/openmower';
 import type {Laid} from '@/lib/snapAreas';
 import type {Subtracted} from '@/lib/subtractAreas';
 import {fmt, tr} from '@/lib/i18n';
@@ -302,6 +303,7 @@ export function RestorePanel({
   idle,
   live,
   ends,
+  keeps,
   unsaved,
   restoring,
   confirm,
@@ -319,6 +321,8 @@ export function RestorePanel({
   live: boolean;
   // restoring ends a job the mower interrupted, and drops the changes not saved yet
   ends: boolean;
+  // a job that may be paused goes by the old map whatever's restored (lib/openmower keepsPausedJob)
+  keeps?: boolean;
   unsaved: boolean;
   restoring: boolean;
   confirm: boolean;
@@ -347,6 +351,7 @@ export function RestorePanel({
       {confirm && ends && (
         <p className={styles.error}>{tr('The interrupted mow was planned on the old map, restoring ends it. The next start plans on the new one.')}</p>
       )}
+      {confirm && !ends && keeps && <p className={styles.error}>{tr(JOB_KEPT)}</p>}
       <div className={styles.inlineRow}>
         <button
           className={[styles.pillButton, styles.danger].join(' ')}

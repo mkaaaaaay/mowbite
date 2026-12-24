@@ -3,7 +3,7 @@
 import type {MowerMap, Point} from '@/hooks/useMowerMap';
 import {cmText, dec, tr} from '@/lib/i18n';
 import {outlineOf, resetPlannerAngle, savePlannerSettings, slic3rPlans, usePlannerSettings, type PlannerSetting} from '@/lib/mowerBody';
-import {ANGLE_FOR_ALL, backOutNote, FIELDS, fromInput, helpOf, hidden, noOwnStrategy, roundsOf, STYLE_LABELS, STYLE_NOTES, STYLES, styleOf} from '@/lib/plannerFields';
+import {ANGLE_FOR_ALL, backOutNote, bladeReachText, FIELDS, fromInput, helpOf, hidden, noOwnStrategy, roundsOf, STYLE_LABELS, STYLE_NOTES, STYLES, styleOf} from '@/lib/plannerFields';
 import {areasWith, areasWithDirection, ownMargins, ownSettings, shown, type AreaValue, type OpenMowerOwn} from '@/lib/plannerOwn';
 import {usePlatform} from '@/lib/mowerOs';
 import {RECORDED_LOOP as LOOP, recordedLoopMeans, recordedLoopNote, recordedLoopWarning} from '@/lib/recordedLoop';
@@ -11,11 +11,12 @@ import {ownCount} from '@/lib/mowPlan';
 import {answerError} from '@/lib/rpcText';
 import {leftoversOn, setLeftoversAuto} from '@/lib/leftovers';
 import {settingsStore} from '@/lib/settings';
-import {useEffect, useState, useSyncExternalStore} from 'react';
+import {Children, useEffect, useState, useSyncExternalStore} from 'react';
 import InfoTip from './InfoTip';
 import {NoSizesWarning} from './MowerBodySettings';
 import {setOpenMowerParam} from './MowerParamSettings';
 import {AskSheet, useJobAsk} from './AskSheet';
+import Switch from './Switch';
 import local from './PlannerSimple.module.css';
 
 // The planner's settings that matter for a garden, in the same sections for all areas and for one area: the style (a
@@ -44,6 +45,8 @@ type Area = {
 };
 
 const DEG = Math.PI / 180;
+// the spinning blade may reach over paths next to the lawn (the warning only in the question before it's turned on)
+const BLADE_OVER = 'blade_over_navigation';
 // degrees to a tenth, for a step
 const degrees = (rad: number) => Math.round((rad / DEG) * 10) / 10;
 const meters = (m: unknown) => (typeof m === 'number' ? dec(Math.round(m * 100) / 100) : '');
@@ -120,7 +123,9 @@ function Row({
   );
 }
 
+// left out while the planner has none of its fields
 function Section({title, note, children}: {title: string; note?: string | null; children: React.ReactNode}) {
+  if (!Children.toArray(children).length) return null;
   return (
     <section className={local.section}>
       <h4 className={local.heading}>{title}</h4>
@@ -183,6 +188,8 @@ export function PlannerSimple({
   const has = (k: string) => !!all[k]?.settable && !hidden(k, all[k]);
   // backing out, for all areas: shown also while the planner goes without it, with why
   const backOut = !area && !!all.back_out?.settable;
+  // the blade over paths, for all areas only
+  const bladeOver = !area && has(BLADE_OVER);
   const global = (k: string) => (state.want && k in state.want ? (state.want[k] ?? all[k]?.default) : all[k]?.value);
   // what's set: the area's own (undefined: like all areas), or the one for all areas
   const value = (k: string) => (area ? area.own[k] : global(k));
@@ -206,10 +213,12 @@ export function PlannerSimple({
     if (area) return area.set(k, v);
     await store({[k]: v === undefined ? null : v});
   };
-  // asks first when the outline pass ends up on or the collision check off, also through "like all", or slic3r plans
+  // asks first when the outline pass or the blade over paths ends up on or the collision check off, also through "like
+  // all", or slic3r plans
   const put = (key: string, v: unknown) => {
     const then = v === undefined ? (area ? global(key) : all[key]?.default) : v;
-    if ((key === LOOP && then === true) || (key === 'body_fit' && then === false) || (key === 'planner' && v === 'slic3r')) setAsking({key, v});
+    const risky = (key === LOOP || key === BLADE_OVER) && then === true;
+    if (risky || (key === 'body_fit' && then === false) || (key === 'planner' && v === 'slic3r')) setAsking({key, v});
     else void save(key, v);
   };
   const saveMany = async (values: Record<string, unknown>) => {
@@ -287,13 +296,7 @@ export function PlannerSimple({
       either(key, tr('off'), tr('on'))
     ) : (
       <label className={local.switch}>
-        <input
-          type="checkbox"
-          aria-label={tr(FIELDS[key]?.label ?? key)}
-          checked={on}
-          disabled={state.busy || !!all[key]?.ignored}
-          onChange={(e) => turn(e.target.checked)}
-        />
+        <Switch aria-label={tr(FIELDS[key]?.label ?? key)} checked={on} disabled={state.busy || !!all[key]?.ignored} onChange={turn} />
         <span>{on ? tr('on') : tr('off')}</span>
       </label>
     );
@@ -862,7 +865,7 @@ export function PlannerSimple({
           )}
         </Section>
 
-        {(has('turn_radius') || has('body_fit') || backOut || has('edge_margin') || has('obstacle_margin')) && (
+        {(has('turn_radius') || has('body_fit') || backOut || bladeOver || has('edge_margin') || has('obstacle_margin')) && (
           <Section title={tr('Turns and distance')}>
             {has('turn_radius') && (
               <Row
@@ -907,6 +910,11 @@ export function PlannerSimple({
                 }
               >
                 {toggle('back_out')}
+              </Row>
+            )}
+            {bladeOver && (
+              <Row label={tr(FIELDS[BLADE_OVER].label)} help={tr(FIELDS[BLADE_OVER].help)}>
+                {toggle(BLADE_OVER)}
               </Row>
             )}
             {(has('edge_margin') || has('obstacle_margin')) && (
@@ -1238,6 +1246,15 @@ export function PlannerSimple({
 
       {state.error && <span className={local.error}>{state.error}</span>}
       {asking?.key === LOOP && <AskSheet {...recordedLoopWarning()} yes={tr('Turn on')} onYes={() => void save(LOOP, asking.v)} onClose={() => setAsking(null)} />}
+      {asking?.key === BLADE_OVER && (
+        <AskSheet
+          title={tr('Let the blade reach over paths?')}
+          lines={[bladeReachText(all[BLADE_OVER])]}
+          yes={tr('Turn on')}
+          onYes={() => void save(BLADE_OVER, asking.v)}
+          onClose={() => setAsking(null)}
+        />
+      )}
       {asking?.key === 'body_fit' && (
         <AskSheet
           title={tr('Turn the collision check off?')}

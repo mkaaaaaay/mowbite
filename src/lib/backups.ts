@@ -1,11 +1,12 @@
 import {useState} from 'react';
-import type {DockingStation, MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
+import type {DockingStation, MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {knownDatum} from '@/hooks/useMowerParams';
 import {AREA_PROPERTY_TYPES, normRad, validProperty} from './geojson';
 import {forget, fresh} from './fresh';
 import {fmt, tr} from './i18n';
 import type {Datum} from './imagery';
 import {isObj} from './mergeChanges';
+import {isPoint} from './geometry';
 import {isPin} from './mowerBody';
 import {apiBase, keptOs, mowerFetch} from './mowers';
 import {closedRings, openRings} from './rings';
@@ -213,7 +214,6 @@ export class MapFileError extends Error {
 // and named in left (checkedMap), with the datum the file was written with
 export function parseMapFile(text: string): DatedMap & {left: string[]} {
   const {datum, ...m} = JSON.parse(text) ?? {};
-  const isPoint = (p?: Point | null) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
   const hasId = (a: MapArea | null) => !!a && typeof a.id === 'string' && !!a.id;
   const isDock = (d: DockingStation | null) => !!d && isPoint(d.position) && Number.isFinite(d.heading);
   if (!m || !Array.isArray(m.areas)) throw new MapFileError("That file doesn't look like a map.");

@@ -74,7 +74,7 @@ export function pickLines(text: string, spec: Record<string, boolean>, r: Redact
 const plannerSettings = {
   settings: {
     '*': {value: true, default: true, stored: true, type: true, unit: true, min: true, max: true, choices: [true], settable: true, confirmed: true, from: true,
-    nullable: true, auto_value: true, ignored: true} satisfies All<PlannerSetting>,
+    nullable: true, auto_value: true, ignored: true, reach: true} satisfies All<PlannerSetting>,
   },
   own_angle: true,
   file: false,
@@ -138,6 +138,9 @@ export const FIELDS = {
     pause_reason: true,
     task_count: true,
     task_index: true,
+    waiting: {for: true, since: true, from: true, until: true},
+    announced: {by: true, command: true, seconds_left: true},
+    emergency_home_only: true,
   } satisfies All<MowerState>,
   // events.history
   events: [
@@ -200,6 +203,14 @@ export const FIELDS = {
       at: true,
       angle: true,
       seconds: true,
+      // going on or home by itself (api 119)
+      after: true,
+      minutes: true,
+      paused_reason: true,
+      // the way from away (api 120), and the ids of the parts of the map not settled yet (api 121)
+      command: true,
+      days: true,
+      open: [true],
       bits: [true],
       source: true,
       client: true,
@@ -221,6 +232,8 @@ export const FIELDS = {
       safety: true,
       clock_reason: true,
       what: true,
+      setting: true,
+      before: true,
       backup_of: true,
       confirm: true,
       since: true,
@@ -298,6 +311,8 @@ export const FIELDS = {
       value: true,
       value_id: true,
       sub_state: true,
+      // the kernel that didn't stay
+      release: true,
       times: true,
       crashed_at: true,
       job_id_before: true,
@@ -408,6 +423,17 @@ export function pickParams(params: Record<string, unknown>, r: Redactor, p: Pick
 // a value of a setup step or of a run of the firmware measurement, without its texts
 const setupValue = {id: true, value: true, unit: true, min: true, max: true, ok: true, texts: false};
 const version = {date: true, revision: true, version: true};
+// a part of update.status, the kernel's row has them too
+const updatePart = {
+  auto: true,
+  available: {api: true, api_break: true, blocked: {reason: true, result: true, t: true}, from: true, min_app: true, news: true, ...version},
+  crashes_since_install: true,
+  id: true,
+  installed_at: true,
+  name: true,
+  previous: version,
+  running: version,
+};
 // a key of robot.geometry.get: a number, or points in metres from the drive axle
 const geometryKey = (value: Spec) => ({
   value,
@@ -443,11 +469,14 @@ export const OS = {
     blade_height: {default_mm: true, max_mm: true, min_mm: true},
     board: {type: true, variant: true},
     data_rollback: {backup: true, backup_of: true, confirm: true, from: true, t: true, to: true},
+    map_frame: true,
+    map_frame_open: true,
     mqtt: true,
     name: true,
     names: true,
     platform: true,
     schema: true,
+    setting_notices: [{before: true, reason: true, setting: true, t: true, value: true}],
     setup_wifi_gesture: {button: true, open_s: true, presses: true, within_s: true},
     stop_release: {free_s: true, hold_s: true, max_hold_s: true},
     update_path: true,
@@ -460,25 +489,24 @@ export const OS = {
     auto: {enabled: true, from: true, to: true},
     bytes: true,
     component: true,
-    components: [
-      {
-        auto: true,
-        available: {api: true, api_break: true, blocked: {reason: true, result: true, t: true}, from: true, min_app: true, ...version},
-        crashes_since_install: true,
-        id: true,
-        installed_at: true,
-        name: true,
-        own_skipped: {reason: true, revision: true},
-        previous: version,
-        running: version,
-        source: true,
-      },
-    ],
-    last: {component: true, message: true, reason: true, result: true, revision: true, t: true},
+    components: [{...updatePart, own_skipped: {reason: true, revision: true}, source: true}],
+    battery_percentage: true,
+    kernel: {
+      ...updatePart,
+      fallback: {reason: true, release: true, t: true},
+      restart: {at: true, slot: true},
+      slot: true,
+      times: {battery_after_s: true, check_s: true, expected_s: true, guide_after_s: true},
+      vendor_exit: true,
+    },
+    kernel_trial_hold: true,
+    last: {battery_percentage: true, component: true, limit: true, message: true, name: true, reason: true, result: true, revision: true, t: true},
+    limit: true,
     origin: {
       channel: true,
       checked_at: true,
       downloading: true,
+      download: {component: true, version: true, revision: true, bytes: true, percent: true, resumed: true, size: true},
       index_date: true,
       index_serial: true,
       message: true,

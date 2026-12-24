@@ -1,5 +1,6 @@
 'use client';
 
+import PressButton from '@/components/PressButton';
 import {useBladeTurning} from '@/hooks/useBladeStop';
 import {isLive, useMowerStateValue} from '@/hooks/useMowerState';
 import {tr, useLang} from '@/lib/i18n';
@@ -34,7 +35,7 @@ const say = (s: Said) => {
   listeners.forEach((l) => l());
 };
 
-async function press() {
+async function stop() {
   clearTimeout(hide);
   say('sending');
   const r = await sendStop();
@@ -80,16 +81,16 @@ export default function RemoteStop({sideways = false, page = false}: {sideways?:
   if ((api < REMOTE_STOP_API && !login) || (resting && !turning && !answer) || givesWay) return null;
 
   return (
-    <div className={[styles.stop, sideways ? styles.sideways : ''].join(' ')} data-remote-stop="" onClick={(e) => e.stopPropagation()}>
+    <div className={[styles.stop, sideways ? styles.sideways : ''].join(' ')} data-remote-stop="" data-no-swipe onClick={(e) => e.stopPropagation()}>
       {answer && (
         <div className={`${styles.said} ${answer === 'unreached' ? styles.bad : ''}`} role="status" onClick={() => say(null)}>
           <strong>{tr(SAID[answer])}</strong>
           {answer !== 'sending' && <span>{tr("This button doesn't replace STOP on the mower.")}</span>}
         </div>
       )}
-      <button type="button" className={styles.button} onClick={() => void press()}>
+      <PressButton type="button" className={styles.button} onPress={() => void stop()} now={sideways}>
         STOP
-      </button>
+      </PressButton>
     </div>
   );
 }

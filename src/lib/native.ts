@@ -4,6 +4,12 @@ export function isApp(): boolean {
   return typeof window !== 'undefined' && !!(window as {Capacitor?: {isNativePlatform?: () => boolean}}).Capacitor?.isNativePlatform?.();
 }
 
+// the system this device runs, as far as its browser says it. an iPad asking for desktop pages passes for a Mac
+export function deviceOs(): 'Android' | 'iOS' | 'macOS' | 'Windows' | 'Linux' | '' {
+  const ua = navigator.userAgent;
+  return /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+}
+
 // a capacitor plugin is a proxy that answers every property, then too: a promise resolved with it takes it for another
 // promise and calls then() on the native side. so it's always handed out wrapped, and never returned from an async
 const plugins = new Map<string, Promise<{native: unknown}>>();

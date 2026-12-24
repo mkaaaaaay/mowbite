@@ -1,5 +1,5 @@
 import {privateParam} from './support/redact';
-import {describe, explain, noteworthy, OUTCOMES, withState, type MowerEvent, type Run} from './events';
+import {corrected, describe, explain, noteworthy, OUTCOMES, withState, type MowerEvent, type Run} from './events';
 import {gpsBefore, gpsOffOnPurpose, type GpsSample} from './gpslog';
 import {leftoverAreas} from './leftovers';
 import {containsPoint, polygonArea} from './geometry';
@@ -428,7 +428,8 @@ const terms = (os: boolean) =>
       };
 
 export function buildDiagnosis(d: DiagnosisInput): string {
-  const {run, events, os = false} = d;
+  const {run, os = false} = d;
+  const events = corrected(d.events);
   const term = terms(os);
   const {ros, rosLog} = term;
   // for a run a minute before, what led to the start (a planner sending it out, the end of the run before)

@@ -24,8 +24,9 @@ export class RpcError extends Error {
 
 // a call the mower doesn't know, e.g. another OpenMower version
 export const isMissingMethod = (e: unknown) => e instanceof RpcError && e.code === -32601;
-// MowBite OS turned a map down, another one was stored after the one the app last read
-export const mapChanged = (e: unknown) => e instanceof RpcError && e.code === -32001 && e.method === RPC.replaceMap;
+// MowBite OS turned a map or the answer for a part of it down, another map was stored after the one the app last read
+export const mapChanged = (e: unknown) =>
+  e instanceof RpcError && e.code === -32001 && (e.method === RPC.replaceMap || e.method === RPC.mapFrameConfirm);
 
 // each copy of the app counts its calls after a random name of its own: two phones, two tabs, a page and the app all
 // hear the same answers, and another one's answer must not count for a call of this one (a map saved by nobody)
@@ -184,7 +185,7 @@ let reasked = 0;
 export async function callRpc<T = unknown>(method: string, params: unknown[] | object = [], timeoutMs = 10000): Promise<T> {
   if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
   if (unavailable(await rpcMethods(), method)) throw new RpcError(method, -32601, 'Method not found');
-  return send<T>(method, params, timeoutMs).catch((e) => {
+  return send<T>(method, params, timeoutMs, {again: AGAIN.has(method)}).catch((e) => {
     if (e instanceof RpcError && e.listed && Date.now() - reasked >= REASK_MS) {
       reasked = Date.now();
       askMethodsAgain();
@@ -200,7 +201,7 @@ export const MAX_RPC_BYTES = 1_900_000;
 // calls that set a whole state (the map, parameters), sent twice they leave the same: the connection dropping before
 // their answer sends them again once it's back, the call or its answer may have gone with it (a map save at the station
 // over a weak wifi, the app reconnecting the same second). the others aren't sent twice, the planner's settings neither:
-// waited for up to ten minutes, a second phone's change meanwhile would be overwritten
+// waited for up to ten minutes, a second phone's change meanwhile would be overwritten. one sent as a command never is
 const AGAIN = new Set<string>([RPC.replaceMap, RPC.setParams, RPC.plannerAngleReset]);
 
 // A command to the mower as a call (MowBite OS, masterplan App ↔ OS): never sent again by itself and never waiting for
@@ -212,7 +213,7 @@ export const LATE_MS = 60000;
 export function callCommand<T = unknown>(method: string, params: object, timeoutMs: number, late?: (answer: T | RpcError) => void): Promise<T> {
   if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
   if (!getMqttClient().connected) return Promise.reject(new RpcError(method, 'timeout', 'offline'));
-  return send<T>(method, params, timeoutMs, late);
+  return send<T>(method, params, timeoutMs, {late});
 }
 
 // A stop (blade off, the end of a drive) like a command, but offline it waits for the connection within its time: a stop
@@ -229,15 +230,14 @@ export async function callApp<T = unknown>(method: string, params: object, timeo
   if (!via) throw new RpcError(method, -32601, 'Method not found');
   if (!getMqttClient().connected) throw new RpcError(method, 'timeout', 'offline');
   listenOn(via.response);
-  return send<T>(method, params, timeoutMs, undefined, via);
+  return send<T>(method, params, timeoutMs, {via});
 }
 
 function send<T>(
   method: string,
   params: unknown[] | object,
   timeoutMs: number,
-  late?: (answer: T | RpcError) => void,
-  via?: {request: string; response: string},
+  {late, via, again}: {late?: (answer: T | RpcError) => void; via?: {request: string; response: string}; again?: boolean} = {},
 ): Promise<T> {
   ensureListening();
   const id = `${instance}-${nextId++}`;
@@ -293,7 +293,7 @@ function send<T>(
       },
     });
 
-    if (AGAIN.has(method)) c.on('close', onClose);
+    if (again) c.on('close', onClose);
     if (c.connected) publish();
     else c.once('connect', onConnect);
   });

@@ -1,3 +1,4 @@
+import {CheckIcon, CopyIcon} from '@/components/icons';
 import {useState} from 'react';
 import {tr} from './i18n';
 
@@ -12,19 +13,21 @@ export function copyText(text: string) {
   t.remove();
 }
 
-// a button that copies the text, "copied" on it for a moment
-export function CopyButton({text, className}: {text: string; className?: string}) {
+// a button that copies the text, "copied" on it for a moment. icon: two sheets instead of the word
+export function CopyButton({text, className, icon}: {text: string; className?: string; icon?: boolean}) {
   const [copied, setCopied] = useState(false);
+  const label = copied ? tr('copied') : tr('Copy');
   return (
     <button
       className={className}
+      aria-label={icon ? label : undefined}
       onClick={() => {
         copyText(text);
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}
     >
-      {copied ? tr('copied') : tr('Copy')}
+      {!icon ? label : copied ? <CheckIcon size={18} /> : <CopyIcon size={18} />}
     </button>
   );
 }

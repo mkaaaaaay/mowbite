@@ -97,13 +97,10 @@ export function SetupPorts() {
 
   return (
     <section className={styles.card} data-ports>
-      <button type="button" className={styles.head} aria-expanded={open} onClick={toggle}>
+      <button type="button" className={styles.head} data-fold aria-expanded={open} onClick={toggle}>
         <span>
           <b>{tr('Serial ports')}</b>
           <span>{tr('What is plugged in and what it sends')}</span>
-        </span>
-        <span className={styles.fold} aria-hidden>
-          ▾
         </span>
       </button>
       {open && (

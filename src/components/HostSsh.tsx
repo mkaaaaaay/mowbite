@@ -1,5 +1,6 @@
 'use client';
 
+import {SwitchLine} from '@/components/Switch';
 import {CopyCommand} from '@/components/Updates';
 import {loginOn} from '@/lib/auth/login';
 import {useAuth} from '@/lib/auth/ui';
@@ -59,10 +60,9 @@ export function HostSsh({styles}: {styles: Record<string, string>}) {
 
   return (
     <section className={styles.card} data-ssh={ssh.enabled ? 'on' : 'off'}>
-      <label className={styles.check}>
-        <input type="checkbox" role="switch" checked={ssh.enabled} disabled={busy} onChange={(e) => toggle(e.target.checked)} />
+      <SwitchLine checked={ssh.enabled} disabled={busy} onChange={toggle}>
         {tr('Sign in as root over SSH')}
-      </label>
+      </SwitchLine>
       {ssh.enabled && (
         <>
           <p className={styles.dim}>{tr('From a computer in your home network:')}</p>

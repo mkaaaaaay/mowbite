@@ -273,6 +273,18 @@ describe('the page that switched the blade on, back after a while', () => {
     expect(w.due(T + 9000)).toBe(true);
   });
 
+  it('may turn from the start on, before the mower says so, until it says off again', () => {
+    const w = new BladeWatch();
+    w.list('off', true);
+    w.state(driving, T);
+    expect(w.mayTurn).toBe(false);
+    w.started(T);
+    expect([w.on, w.mayTurn]).toEqual([false, true]);
+    w.list('on', true);
+    expect([w.on, w.mayTurn]).toEqual([true, true]);
+    w.list('off', true);
+    expect([w.on, w.mayTurn]).toEqual([false, false]);
+  });
   it('a start the mower never took is forgotten after 20 s', () => {
     const w = new BladeWatch();
     w.list('off', true);

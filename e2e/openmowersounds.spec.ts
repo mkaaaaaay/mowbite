@@ -1,8 +1,7 @@
 import type {Page} from '@playwright/test';
-import {demoFlag, demoHas, expect, SIM, tab, test} from './app';
+import {demoFlag, demoParams, expect, SIM, tab, test} from './app';
 
 const FILE = '/ll/services/sound/config_file';
-const params = (page: Page) => demoHas<Record<string, unknown>>(page, 'params/json');
 
 // OpenMower's own sounds (1.5.0 on) in the settings: the demo mower runs with them and has a made-up updater that
 // writes them, 4 seconds after it's asked
@@ -40,14 +39,14 @@ test.describe("OpenMower's sounds", () => {
     await expect(group.locator('summary')).toContainText('on · 35 % · German');
     await expect(card.locator('[data-om-sounds-waits]')).toHaveCount(0);
     await expect(save).toBeDisabled();
-    expect(await params(page)).toMatchObject({'/ll/services/sound/volume': 35, [FILE]: expect.stringMatching(/\/sounds_de\.yaml$/)});
+    expect(await demoParams(page)).toMatchObject({'/ll/services/sound/volume': 35, [FILE]: expect.stringMatching(/\/sounds_de\.yaml$/)});
 
     // the volume left to the mower: no slider, -1 written
     await card.getByRole('checkbox', {name: 'Volume as set on the mower'}).check();
     await expect(card.locator('input[type=range]')).toHaveCount(0);
     await save.click();
     await expect(group.locator('summary')).toHaveText(/on · German/, {timeout: 15_000});
-    expect(await params(page)).toMatchObject({'/ll/services/sound/volume': -1});
+    expect(await demoParams(page)).toMatchObject({'/ll/services/sound/volume': -1});
   });
 
   test('a request waiting for the dock shows as not in effect yet', async ({page}) => {
@@ -67,7 +66,7 @@ test.describe("OpenMower's sounds", () => {
     await expect(card.getByRole('checkbox', {name: 'Play sounds'})).toBeChecked();
     await expect(card.locator('[data-om-sounds-waits]')).toContainText('Not in effect yet: Sounds: off. The updater writes the change');
     await expect(card.getByRole('button', {name: 'Save'})).toBeDisabled();
-    expect(await params(page)).toMatchObject({'/ll/services/sound/enabled': true});
+    expect(await demoParams(page)).toMatchObject({'/ll/services/sound/enabled': true});
   });
 
   test('a request turned down says why, with the lines to enter by hand where the file is the reason', async ({page}) => {
@@ -97,17 +96,17 @@ test.describe("OpenMower's sounds", () => {
     await card.locator('input[type=range]').fill('80');
     await card.getByRole('button', {name: 'Save'}).click();
     await expect(group.locator('summary')).toHaveText(/on · 80 %$/, {timeout: 15_000});
-    expect(await params(page)).toMatchObject({[FILE]: '/data/sounds/mine.yaml'});
+    expect(await demoParams(page)).toMatchObject({[FILE]: '/data/sounds/mine.yaml'});
 
     await language.selectOption('nl');
     await card.getByRole('button', {name: 'Save'}).click();
     const sure = card.getByRole('button', {name: 'Really replace your own sound file?'});
     await expect(sure).toBeVisible();
-    expect(await params(page)).toMatchObject({[FILE]: '/data/sounds/mine.yaml'});
+    expect(await demoParams(page)).toMatchObject({[FILE]: '/data/sounds/mine.yaml'});
     await page.waitForTimeout(700);
     await sure.click();
     await expect(group.locator('summary')).toContainText('on · 80 % · Dutch', {timeout: 15_000});
-    expect(await params(page)).toMatchObject({[FILE]: expect.stringMatching(/\/sounds_nl\.yaml$/)});
+    expect(await demoParams(page)).toMatchObject({[FILE]: expect.stringMatching(/\/sounds_nl\.yaml$/)});
   });
 
   test('without the updater only what runs, and the lines to enter by hand', async ({page}) => {
@@ -125,7 +124,9 @@ test.describe("OpenMower's sounds", () => {
 
   test('the app guide has a step for them', async ({page}) => {
     await page.goto('/guide/app/');
-    await expect(page.getByText('1/5')).toBeVisible();
+    await expect(page.getByText('1/7')).toBeVisible();
+    await page.getByRole('button', {name: 'Next'}).last().click();
+    await page.getByRole('button', {name: 'Next'}).last().click();
     await page.getByRole('button', {name: 'Next'}).last().click();
     await expect(page.getByRole('heading', {level: 1, name: 'Sounds'})).toBeVisible();
     await expect(page.getByText('Settings › Mower › Sounds')).toBeVisible();

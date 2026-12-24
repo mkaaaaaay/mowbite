@@ -50,6 +50,18 @@ describe('readLeftovers', () => {
     expect(r.m2).toBe(0);
   });
 
+  it('takes how much of an area was mowed, none from an older planner', () => {
+    const r = readLeftovers({
+      areas: {
+        a: {paths: [{}], left_m2: 0.6, mowed_pct: 98.4},
+        b: {paths: [], left_m2: 48.2, mowed_pct: 0, reason: 'most_left'},
+        c: {paths: [], left_m2: 0.01},
+        d: {paths: [], mowed_pct: '98'},
+      },
+    });
+    expect(r.areas.map((a) => a.mowedPct)).toEqual([98.4, 0, undefined, undefined]);
+  });
+
   it('takes an answer with nothing in it', () => {
     expect(readLeftovers({})).toEqual({areas: [], m2: 0, passes: 0, armed: 0});
   });

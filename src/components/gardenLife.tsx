@@ -1,6 +1,6 @@
 'use client';
 
-import {memo, useEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
+import {isValidElement, memo, useEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
 import type {MapArea, Point} from '@/hooks/useMowerMap';
 import {containsPoint, polygonArea} from '@/lib/geometry';
 import {joinedOutlines, realEdges, standing, type MowerBody} from '@/lib/mowerBody';
@@ -351,7 +351,7 @@ export function realEdgeLine(areas: MapArea[], body: MowerBody, fit: Fit, obstac
 // the real edges as MapView draws them: the lawns' line and the obstacles', and the lawn between the lines and the real
 // edges, outside the mowing areas (under the areas) and in the obstacles (over them). obstacles false: without theirs.
 // the same object again for the same areas, body and fit
-type EdgePaths = {line: string; lawnLine: string; obstacleLine: string; grassOutside: string; grassObstacles: string};
+export type EdgePaths = {line: string; lawnLine: string; obstacleLine: string; grassOutside: string; grassObstacles: string};
 export function edgePaths(areas: MapArea[], body: MowerBody, fit: Fit, obstacles = true): EdgePaths {
   return cached(edgePathsCache, areas, `${fitKey(fit)}|${obstacles}|${JSON.stringify(body)}`, () => {
     const at = svgAt(fit);
@@ -638,6 +638,8 @@ export interface LifeInput {
   lookClosed?: Record<string, boolean>;
   lookGrounds?: Record<string, string>;
   body?: MowerBody | null;
+  // how wide the blade cuts, m
+  blade?: number;
   fit: Fit;
   uid: string;
   now?: number;
@@ -780,7 +782,7 @@ export function lifeScene(s: LifeInput): LifeScene | null {
       <g className={styles.gardenLife} clipPath={`url(#${uid}lawnClip)`}>
         {/* where the mower cut lately, fading as it grows back, and where it cuts now */}
         {(past.length > 0 || live.length > 0) && (
-          <g className={styles.cuts} strokeWidth={(s.body?.blade || 0.18) * m}>
+          <g className={styles.cuts} strokeWidth={(s.blade ?? 0.18) * m}>
             {past.map((c) => (
               <g key={c.id} opacity={c.opacity}>
                 <path className={styles.cutThere} d={c.there} />
@@ -845,6 +847,9 @@ export function lifeScene(s: LifeInput): LifeScene | null {
     ),
   };
 }
+
+// the pictures of a list without the one under this key (the garden's life lists them keyed by their area)
+export const withoutKey = (nodes: ReactNode, key: string) => (Array.isArray(nodes) ? nodes.filter((n) => !(isValidElement(n) && n.key === key)) : nodes);
 
 // ---- the garden without its life as MapView draws it, for the home assistant card (mowbite-art.js gardenAreas)
 

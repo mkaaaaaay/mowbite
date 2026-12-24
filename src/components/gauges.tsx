@@ -63,15 +63,23 @@ function Blade({cx, cy, r, rpm}: {cx: number; cy: number; r: number; rpm: number
   );
 }
 
+// a temperature on the scale they all share: where a value sits on it in % and its colour by the limits
+function tempScale(value: number, {warn, crit}: {warn?: number; crit?: number}) {
+  const max = Math.max(90, (crit ?? 0) + 10);
+  return {
+    max,
+    at: (v: number) => (Math.min(Math.max(v, 0), max) / max) * 100,
+    color: crit !== undefined && value >= crit ? RED : warn !== undefined && value >= warn ? YELLOW : GREEN,
+  };
+}
+
 // Temperatures all share one fixed scale so they can be compared at a glance. Only the upper limits
 // matter (a cold motor is fine): yellow above the sensor's normal max, red from its critical value.
 // Sensors without limits just get a neutral bar.
 // the limits from the sensor's info, or given directly (warn: yellow mark, crit: red one)
 export function TempGauge({value, info, limits}: {value: number; info?: SensorInfo; limits?: {warn?: number; crit?: number}}) {
   const {warn, crit} = info ? tempLimits(info) : (limits ?? {});
-  const max = Math.max(90, (crit ?? 0) + 10);
-  const color = crit !== undefined && value >= crit ? RED : warn !== undefined && value >= warn ? YELLOW : GREEN;
-  const x = (v: number) => (Math.min(Math.max(v, 0), max) / max) * 100;
+  const {max, at: x, color} = tempScale(value, {warn, crit});
   const ticks = [0, 30, 60, 90].filter((t) => t <= max);
 
   return (
@@ -98,5 +106,24 @@ export function TempGauge({value, info, limits}: {value: number; info?: SensorIn
         ))}
       </div>
     </div>
+  );
+}
+
+// the same as a thin bar with its marks, without the numbers under it
+export function TempBar({value, info}: {value: number; info: SensorInfo}) {
+  const {warn, crit} = tempLimits(info);
+  const {at, color} = tempScale(value, {warn, crit});
+  const mark = (v: number, tone: string) => (
+    <i style={{position: 'absolute', top: -3, bottom: -3, left: `${at(v)}%`, width: 3, marginLeft: -1.5, borderRadius: 1, background: tone}} />
+  );
+  return (
+    <span
+      style={{display: 'block', position: 'relative', height: 6, borderRadius: 3, background: 'color-mix(in srgb, var(--text-secondary) 22%, transparent)'}}
+      aria-hidden="true"
+    >
+      <i style={{position: 'absolute', inset: 0, right: 'auto', width: `${Math.max(2, at(value))}%`, borderRadius: 3, background: color}} />
+      {warn !== undefined && mark(warn, YELLOW)}
+      {crit !== undefined && mark(crit, RED)}
+    </span>
   );
 }

@@ -39,6 +39,7 @@ describe('redactor patterns', () => {
       'ros::Time and std::deque, passes: 12',
       'http://localhost:8082 openmower.local /home/openmower/ros',
       'slic3r_coverage_planner/max_gps_accuracy_increment_2',
+      '"/move_base_flex/FTCPlanner/ki_lat": 0.06153, "kp_lon": 1.2345, kd_lat=0.0123 lat_error: 0.0512',
     ];
     for (const s of keep) expect(t(s)).toBe(s);
   });

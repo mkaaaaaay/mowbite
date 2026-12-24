@@ -1,10 +1,13 @@
 'use client';
 
 import {startSensorHistory} from '@/hooks/useSensorHistory';
+import {isLive, useMowerStateValue} from '@/hooks/useMowerState';
+import {useHardwareOff} from '@/lib/hostOs';
 import {loadPlannerSettings} from '@/lib/mowerBody';
 import {systemInfo} from '@/lib/mowerOs';
 import {holdMessages, passMessages} from '@/lib/mqttClient';
 import {syncSettings} from '@/lib/settings';
+import {barePath, parentTab} from '@/lib/tabs';
 import LogoMark from './Logo';
 import {WitchHat} from './Costumes';
 import {useHalloween} from '@/lib/eggs';
@@ -56,9 +59,14 @@ const LINKS = [
 
 export default function Nav() {
   // the static export uses trailing slashes, /map/ has to match /map
-  const pathname = usePathname().replace(/(.)\/$/, '$1');
+  const pathname = barePath(usePathname());
   useLang();
   const unsavedMap = useUnsavedMap();
+  // the emergency stop as the mower said it last, not the one it reports with its hardware off (the overview says that)
+  const emergency = useMowerStateValue((l) => !!l.state?.emergency);
+  const hardwareOff = useHardwareOff();
+  const alarm = emergency && !hardwareOff;
+  const live = useMowerStateValue(isLive);
   // halloween: the eater in the nav wears a witch's hat too
   const halloween = useHalloween();
   // nav is always mounted, so sensor history records no matter which page is open. the planner's settings are there
@@ -75,6 +83,9 @@ export default function Nav() {
   const leave = (href: string) => () => {
     if (href !== pathname) holdMessages();
   };
+  // the tab of the page shown: its own page, or one that belongs to it
+  const shown = parentTab(pathname) ?? pathname;
+  const current = (href: string) => (href === pathname ? 'page' : href === shown ? 'true' : undefined);
   return (
     <nav className={styles.nav}>
       <Link href="/" className={styles.logo} aria-label="MowBite" onNavigate={leave('/')}>
@@ -84,16 +95,32 @@ export default function Nav() {
         </span>
       </Link>
       <MowerSwitch className={styles.mowerSwitch} />
-      {LINKS.map((link) => (
-        <Link key={link.href} href={link.href} className={pathname === link.href ? styles.active : undefined} onNavigate={leave(link.href)}>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            {link.icon}
-          </svg>
-          <span>{tr(link.label)}</span>
-          {link.href === '/map' && unsavedMap && <i className={styles.unsaved} title={tr('Unsaved changes')} />}
-        </Link>
-      ))}
-      <Link href="/settings" className={[styles.settings, pathname === '/settings' ? styles.active : ''].join(' ')} onNavigate={leave('/settings')}>
+      {LINKS.map((link) => {
+        const red = alarm && link.href === '/';
+        return (
+          <Link
+            key={link.href}
+            href={link.href}
+            className={[shown === link.href ? styles.active : '', red ? styles.alarm : '', red && !live ? styles.stale : ''].filter(Boolean).join(' ') || undefined}
+            aria-current={current(link.href)}
+            aria-label={red ? `${tr(link.label)}, ${tr('Emergency stop')}` : undefined}
+            onNavigate={leave(link.href)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {link.icon}
+              {red && <circle className={styles.alarmDot} cx="23.5" cy="2.5" r="5" />}
+            </svg>
+            <span>{tr(link.label)}</span>
+            {link.href === '/map' && unsavedMap && <i className={styles.unsaved} title={tr('Unsaved changes')} />}
+          </Link>
+        );
+      })}
+      <Link
+        href="/settings"
+        className={[styles.settings, shown === '/settings' ? styles.active : ''].join(' ')}
+        aria-current={current('/settings')}
+        onNavigate={leave('/settings')}
+      >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {ICONS.settings}
         </svg>

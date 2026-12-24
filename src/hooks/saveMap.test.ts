@@ -21,29 +21,17 @@ vi.mock('@/lib/mqttClient', () => ({
     };
   },
 }));
-vi.mock('@/lib/rpc', () => {
-  class RpcError extends Error {
-    constructor(
-      public method: string,
-      public code: number | 'timeout',
-      message: string,
-    ) {
-      super(message);
-    }
-  }
-  return {
-    RpcError,
-    callRpc: (method: string, params: unknown[]) => new Promise((resolve, reject) => fake.calls.push({method, params, resolve, reject})),
-    mapChanged: (e: unknown) => e instanceof RpcError && e.code === -32001 && e.method === 'map.replace',
-  };
-});
+vi.mock('@/lib/rpc', async (original) => ({
+  ...(await original<typeof import('@/lib/rpc')>()),
+  callRpc: (method: string, params: unknown[]) => new Promise((resolve, reject) => fake.calls.push({method, params, resolve, reject})),
+}));
 vi.mock('@/lib/mowerOs', () => ({
   knownSystemInfo: () => fake.info,
   isMowbiteOs: (i: {name?: string} | null) => i?.name === 'MowBite OS',
 }));
 
 import {RpcError} from '@/lib/rpc';
-import {saveMap, type MowerMap} from './useMowerMap';
+import {confirmFrame, saveMap, type MowerMap} from './useMowerMap';
 
 const sq = [{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: 1}];
 const mapOf = (name: string): MowerMap => ({areas: [{id: 'a', properties: {name}, outline: sq}], docking_stations: []});
@@ -95,5 +83,66 @@ describe('saveMap', () => {
     const failed = expect(saving).rejects.toMatchObject({code: -32001});
     await vi.advanceTimersByTimeAsync(5000);
     await failed;
+  });
+});
+
+describe("a map in another frame than the mower's", () => {
+  const utm = {...mapOf('a'), frame: 'utm'};
+  const refused = {data: {event: 'MAP_REFUSED', reason: 'MAP_FRAME'}};
+
+  it('never gets to MowBite OS, also to one before api 121 that would take it shifted', async () => {
+    fake.info = {name: 'MowBite OS', api: 120};
+    hear(mapOf('a'));
+    await expect(saveMap(utm)).rejects.toMatchObject(refused);
+    fake.info = {name: 'MowBite OS', api: 121};
+    hear(utm);
+    await expect(saveMap(mapOf('a'))).rejects.toMatchObject(refused);
+    // (nor while what runs there isn't known yet)
+    fake.info = null;
+    await expect(saveMap(mapOf('a'))).rejects.toMatchObject(refused);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('is refused for edits on every mower, their map is not the one there', async () => {
+    fake.info = null;
+    hear(mapOf('a'));
+    await expect(saveMap(utm, {edits: true})).rejects.toMatchObject(refused);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('goes to OpenMower, whose frame it is, and an empty one to every mower', async () => {
+    fake.info = null;
+    hear(mapOf('a'));
+    void saveMap(utm);
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+    fake.info = {name: 'MowBite OS', api: 121};
+    hear(utm);
+    void saveMap({areas: [], docking_stations: []});
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(2));
+  });
+});
+
+describe('confirmFrame', () => {
+  const refused = () => new RpcError('map.frame.confirm', -32001, 'map changed meanwhile');
+  const shaOf = (m: MowerMap) => sha256Js(new TextEncoder().encode(text(m)));
+
+  it('goes again once by the new map when another one came meanwhile', async () => {
+    const done = confirmFrame('a', 'driven');
+    const first = await sent();
+    expect(first).toMatchObject({method: 'map.frame.confirm', params: {id: 'a', as: 'driven', expected_sha256: shaOf(mapOf('read'))}});
+    hear(mapOf('other'));
+    first.reject(refused());
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(2));
+    expect(fake.calls[1].params).toEqual({id: 'a', as: 'driven', expected_sha256: shaOf(mapOf('other'))});
+    fake.calls[1].reject(refused());
+    await expect(done).rejects.toMatchObject({code: -32001});
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it("isn't sent again by the same map", async () => {
+    const done = confirmFrame('a', 'drawn');
+    (await sent()).reject(refused());
+    await expect(done).rejects.toMatchObject({code: -32001});
+    expect(fake.calls).toHaveLength(1);
   });
 });

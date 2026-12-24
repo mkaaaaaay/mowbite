@@ -273,13 +273,16 @@ describe('a support package from the demo mower', () => {
     expect(all.find((f) => f.name === 'events.json')!.text).toContain('<area-1>');
   });
 
-  it('gives no package when something slips past the filters', async () => {
+  it('marks the package when something slips past the filters', async () => {
     plant = true;
     const b = await make({}, PLANTED_PARAMS, plantedMap());
     b.parts.find((x) => x.name === 'log.txt')!.text += `\nconnected to ${C.ssid.toLowerCase()} via ${C.caster}`;
     const p = await pack(b);
     expect(p.ok).toBe(false);
     expect(!p.ok && 'hits' in p && p.hits).toEqual(expect.arrayContaining([{part: 'log.txt', kind: 'host'}]));
+    // the zip is there all the same, for the owner to look at and save anyway
+    expect('zip' in p && p.zip.length).toBeGreaterThan(0);
+    expect('files' in p && p.files.map((f) => f.name)).toContain('log.txt');
   });
 
   it('looks again at a part whose text changed since it was packed', async () => {

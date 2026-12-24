@@ -21,6 +21,8 @@ export default function MapBackups({
   onDelete,
   onDownload,
   onDownloadGeo,
+  unsettled,
+  hasFrame,
   onFile,
   geo,
 }: {
@@ -31,6 +33,10 @@ export default function MapBackups({
   onDelete: (b: BackupInfo) => Promise<void>;
   onDownload: (b: BackupInfo | null) => Promise<void>;
   onDownloadGeo: () => Promise<void>;
+  // parts of the map wait for the answer how they came about (app/map/FrameAsk): their places aren't sure yet
+  unsettled?: boolean;
+  // the mower's map is in the frame of MowBite OS from api 121, a file from before can have areas in the old one
+  hasFrame?: boolean;
   // datum: the one the file was written with, none in an older one
   onFile: (map: MowerMap, name: string, datum?: Datum) => void;
   // the datum for geojson's longitude and latitude, the map a geojson file's areas go into (the one being edited), and
@@ -137,7 +143,7 @@ export default function MapBackups({
           {tr('Download current map')}
         </button>
         {geo && (
-          <button className={styles.button} onClick={() => tryIt(onDownloadGeo(), tr("The download didn't work."))}>
+          <button className={styles.button} disabled={unsettled} onClick={() => tryIt(onDownloadGeo(), tr("The download didn't work."))}>
             {tr('As GeoJSON')}
           </button>
         )}
@@ -170,7 +176,8 @@ export default function MapBackups({
                 const without = r.left
                   ? ` ${tr("{n} areas came from the file without margin or planner settings. Set those in the app. An area already on the map keeps its own.", {n: r.left})}`
                   : '';
-                setLoaded({map: r.map, note: note + without});
+                const old = hasFrame ? ` ${tr('If the file is older than the update, areas recorded with the mower may be shifted. Compare them with the aerial view.')}` : '';
+                setLoaded({map: r.map, note: note + without + old});
               } else {
                 const r = parseMapFile(text);
                 onFile(r.map, f.name, r.datum);
@@ -189,6 +196,7 @@ export default function MapBackups({
           }}
         />
       </div>
+      {geo && unsettled && <p className={styles.dim}>{tr("You can't save as GeoJSON until you've answered the question for all areas and the dock.")}</p>}
       {geo && (
         <p className={styles.dim}>
           {tr('GeoJSON opens in QGIS, geojson.io and other map apps. When you load it back, an area from the file replaces the one with the same id. Other areas are added as new, as drafts unless the file gives their type.')}{' '}

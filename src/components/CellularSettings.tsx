@@ -18,6 +18,7 @@ import {
   setCellular,
   signalQuality,
   useCellular,
+  useCellularUnread,
   type CellJob,
   type CellMode,
   type CellOp,
@@ -151,7 +152,9 @@ export function CellularHint() {
 export function CellularSettings({styles}: {styles: Record<string, string>}) {
   useLang();
   const c = useCellular();
-  if (!c) return null;
+  const unread = useCellularUnread();
+  // nothing known yet: that it is asked for, or why the mower didn't say
+  if (!c) return unread ? <ErrorLine error={hostError(unread)} /> : <p className={styles.dim}>{tr('Asking the mower…')}</p>;
   return (
     <>
       <Connection c={c} styles={styles} />
@@ -318,6 +321,7 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
                 <button
                   type="button"
                   className={local.profile}
+                  data-fold
                   aria-expanded={opened}
                   onClick={() => {
                     setOpen(opened ? null : p.iccid);
@@ -335,9 +339,6 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
                     )}
                   </span>
                   {p.enabled ? <span className={local.markOn}>{tr('In use')}</span> : !p.deletable && <span className={local.mark}>{tr("Can't be deleted")}</span>}
-                  <span className={local.mark} aria-hidden="true">
-                    {opened ? '▲' : '▼'}
-                  </span>
                 </button>
                 {opened && (
                   <div className={local.opened} data-esim-open={tail(p.iccid)}>

@@ -40,7 +40,66 @@
   gap: 8px;
 }
 
-.row > :first-child {
+.title {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   min-width: 0;
+}
+
+/* never cut short, the state next to it is */
+.title h1 {
+  flex: none;
+  max-width: 100%;
+}
+
+/* a page under a tab: the arrow, then the title and the state as wide as they are, the weather gets what's left */
+.sub {
+  gap: 12px;
+}
+
+.sub .title {
+  flex: 0 1 auto;
+}
+
+/* a framed arrow (the guide's too) */
+.back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  backdrop-filter: var(--card-blur, none);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+/* the weather whole or not at all: too wide for the room it wraps under what has no width before it, out of sight */
+.rest {
+  position: relative;
+  flex: 1 1 0;
+  align-self: stretch;
+}
+
+.rest > div {
+  position: absolute;
+  inset: -6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.rest > div::before {
+  content: '';
+  height: 100%;
 }
