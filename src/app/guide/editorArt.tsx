@@ -904,7 +904,7 @@ function AngleSettings({deg}: {deg: number}) {
   return (
     <details className={mapPage.fold} open>
       <summary>{tr('Mowing settings')}</summary>
-      <div className={mapPage.foldBody}>
+      <div>
         <div className={mapPage.mowSettings}>
           <p className={mapPage.dim}>{tr('Only for this area, saved with the map ("Save map").')}</p>
           <div className={mapPage.areaDirection}>
@@ -1104,7 +1104,7 @@ function Simulate() {
               <small>{tr('Mowing direction, plan and more for this area')}</small>
             </span>
           </summary>
-          <div className={mapPage.foldBody}>
+          <div>
             <SimulationView
               model="realistic"
               locked={driving}

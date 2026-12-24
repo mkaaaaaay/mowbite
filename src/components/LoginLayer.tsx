@@ -93,7 +93,7 @@ function LoginNote({status}: {status: AuthStatus}) {
       </p>
       <p className={styles.small}>{tr('STOP always works, with or without a login.')}</p>
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => close(true)}>
+        <button type="button" className={styles.btn} data-primary onClick={() => close(true)}>
           {tr('Turn on')}
         </button>
         <button type="button" className={styles.btn} onClick={() => close(false)}>
@@ -167,7 +167,7 @@ function SignIn({status, refused}: {status: AuthStatus; refused: boolean}) {
             {error}
           </p>
         )}
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !chosen} onClick={() => signIn(pick!)}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !chosen} onClick={() => signIn(pick!)}>
           {chosen ? tr('Replace “{name}” and sign in', {name: chosen.name}) : tr('Replace a device')}
         </button>
         <button type="button" className={styles.btn} onClick={() => setFull(null)}>
@@ -219,7 +219,7 @@ function SignIn({status, refused}: {status: AuthStatus; refused: boolean}) {
           {error}
         </p>
       )}
-      <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || wait > 0 || !pw || !deviceName(name)} onClick={() => signIn()}>
+      <button type="button" className={styles.btn} data-primary disabled={busy || wait > 0 || !pw || !deviceName(name)} onClick={() => signIn()}>
         {wait > 0 ? tr('Sign in (in {time})', {time: mmss(wait)}) : tr('Sign in')}
       </button>
       {busy && <Waiting title={tr('Waiting for the mower…')} />}
@@ -272,7 +272,7 @@ function ConfirmSheet({ask}: {ask: Ask}) {
         }
       />
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !pw} onClick={ok}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !pw} onClick={ok}>
           {tr('Confirm')}
         </button>
         <button type="button" className={styles.btn} disabled={busy} onClick={() => ask.done(false)}>

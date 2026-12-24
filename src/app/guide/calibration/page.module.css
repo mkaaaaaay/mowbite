@@ -117,13 +117,9 @@
   align-self: stretch;
   padding: 13px 16px;
   border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
-  color: var(--foreground);
+  border: 1px solid;
   font-size: 15px;
-  font-weight: 600;
   text-align: center;
-  text-decoration: none;
 }
 
 /* the drawings */

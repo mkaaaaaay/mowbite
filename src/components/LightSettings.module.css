@@ -208,13 +208,9 @@
   padding: 0 18px;
   border-radius: 999px;
   border: none;
-  background: var(--accent);
-  color: var(--accent-foreground);
   font-size: 14px;
-  font-weight: 600;
   cursor: pointer;
 }
-
 
 .pill {
   display: inline-flex;
@@ -232,7 +228,6 @@
   cursor: pointer;
 }
 
-.save:disabled,
 .pill:disabled {
   opacity: 0.5;
 }
@@ -296,20 +291,10 @@ button.itemSum {
   white-space: nowrap;
 }
 
-.chev,
 .lock {
   flex: none;
   display: flex;
   color: var(--text-secondary);
-}
-
-.chev {
-  transform: rotate(90deg);
-  transition: transform 0.2s ease;
-}
-
-[aria-expanded='true'] > .chev {
-  transform: rotate(-90deg);
 }
 
 .editor {

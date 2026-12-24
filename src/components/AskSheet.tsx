@@ -19,7 +19,8 @@ export function AskSheet({title, lines, yes, onYes, onClose}: {title: string; li
         ))}
         <div className={shared.row}>
           <button
-            className={[shared.control, shared.primary].join(' ')}
+            className={shared.control}
+            data-primary
             onClick={() => {
               onYes();
               onClose();

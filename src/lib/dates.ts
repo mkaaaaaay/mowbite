@@ -1,4 +1,5 @@
 import {locale, monthStyle} from './i18n';
+import {upperFirst} from './text';
 
 // a day as YYYY-MM-DD in local time; the scheduler compares it with its own date in the browser's time zone
 export function localDay(d = new Date()): string {
@@ -64,9 +65,8 @@ export function dayLabel(d: Date) {
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const f = dayFormat();
-  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-  if (dayKey(d) === dayKey(today)) return cap(f.rel.format(0, 'day'));
-  if (dayKey(d) === dayKey(yesterday)) return cap(f.rel.format(-1, 'day'));
+  if (dayKey(d) === dayKey(today)) return upperFirst(f.rel.format(0, 'day'));
+  if (dayKey(d) === dayKey(yesterday)) return upperFirst(f.rel.format(-1, 'day'));
   return f.date.format(d);
 }
 

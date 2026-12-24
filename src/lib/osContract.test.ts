@@ -8,7 +8,7 @@ import {MANUAL} from './manualMowing';
 import {onOs, PARAM_FIELDS, paramField} from './mowerParams';
 import {defaultNotify, NOTIFY_EVENTS, toOs} from './notify';
 import {COMMAND, DOCK_TEST_RUNS, RPC, TOPIC} from './openmower';
-import {DOCK_CAUSES, DOCK_DETAILS, DOCK_TEST_CAUSES, EMERGENCY_BITS, GUIDED, EMERGENCY_HIDE, EMERGENCY_TEXT, EVENTS, NOT_DRIVEN, REASONS, pick} from './reasonTexts';
+import {DOCK_CAUSES, DOCK_DETAILS, DOCK_TEST_CAUSES, EMERGENCY_BITS, GUIDED, EMERGENCY_HIDE, EMERGENCY_TEXT, EVENTS, LEFT_OUT, NOT_DRIVEN, REASONS, SETTING_CHANGES, UNATTENDED, pick} from './reasonTexts';
 import {READY_TEXT, scheduleLogText} from './schedule';
 import {ORIGIN_TEXT} from './osUpdate';
 import {MAX_NOTE, PIECE_BYTES} from './incidentLimits';
@@ -18,14 +18,15 @@ import {SHAPE_KINDS, SHAPE_LIMITS} from './robotShape';
 import {IMAGE_BYTES, KEEP_LIMIT_MS, KEEP_MS, OPEN_SCREENS, ROLE_NAMES, SAFETY_WHY, SKIP_TEXT} from './setup';
 import {PARTS} from './stats';
 import {ACTIVITIES} from './stops';
+import {waitingText} from './waiting';
 
 // MowBite OS's interface (system.api) as its owner has it, copied from the commit below. a newer one: copy it from
 // there over os-api.schema.json and put its commit and checksum here, the tests then say which words are missing
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-os',
   path: 'src/mowbite_api/api.schema.json',
-  commit: '1891702ce34e68abf3beffc8f8799023c1b57008',
-  sha256: 'f3b14db5de0ec005e95adc9e51a9d2be0ebe9cfdeac74c149cb194a6dc971a90',
+  commit: 'd0d16f1856b23cd86d742813e220e2b5f5279561',
+  sha256: 'f9396d944aec9e7a33d1940f2f051f74b5a19eef57b77283eff0153cbf2d1dea',
 };
 const raw = readFileSync(join(__dirname, 'os-api.schema.json'));
 // a reason's rating, when: another one for these values of the event's fields
@@ -138,14 +139,44 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     }
   });
 
-  it("says the catalog's help and fix for the refusals of the modem and the eSIM, in german too", () => {
+  it("says the catalog's help and fix for the refusals of the modem and the eSIM and for the kernel, in german too", () => {
     type Texts = Record<'en' | 'de', {help: string; fix: string}>;
     const said = (t: {help: string; fix: string}) => `${t.help.charAt(0).toLowerCase()}${t.help.slice(1)} ${t.fix}`.replace(/\.$/, '');
-    for (const reason of ['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED']) {
-      const {texts} = groups.UPDATE_REFUSED[reason] as Rating & {texts: Texts};
-      const en = pick(REASONS[reason], {type: 'UPDATE_REFUSED', reason})!.en;
-      expect([en, de[en]], reason).toEqual([said(texts.en), said(texts.de)]);
+    const told = [
+      ...['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED', 'KERNEL_CONFIRM_NEEDED'].map((r) => ['UPDATE_REFUSED', r]),
+      ['UPDATE', 'KERNEL_WRITE_FAILED'],
+      ...['KERNEL_FALLBACK', 'KERNEL_FELL_BACK'].flatMap((type) => Object.keys(groups[type]).map((r) => [type, r])),
+    ];
+    for (const [type, reason] of told) {
+      const {texts} = groups[type][reason] as Rating & {texts: Texts};
+      const en = pick(REASONS[reason], {type, reason})!.en;
+      expect([en, de[en]], `${type} ${reason}`).toEqual([said(texts.en), said(texts.de)]);
     }
+  });
+
+  const sameWords = (type: string, reason: string, words: Record<string, string>) => {
+    const {texts} = groups[type][reason] as Rating & {texts: Record<'en' | 'de', Record<string, string>>};
+    for (const [f, en] of Object.entries(words)) expect([en, de[en]], `${type} ${reason} ${f}`).toEqual([texts.en[f], texts.de[f]]);
+  };
+  it("has the catalog's words for each setting an update changed and each piece left out, in german too", () => {
+    for (const [type, said] of Object.entries({SETTING_CHANGED: SETTING_CHANGES, PIECE_LEFT_OUT: LEFT_OUT})) {
+      // (left out by hand needs no more words)
+      expect(Object.keys(said).sort(), type).toEqual(Object.keys(groups[type]).filter((r) => r !== 'MANUAL').sort());
+      for (const [reason, words] of Object.entries(said)) sameWords(type, reason, words);
+    }
+  });
+
+  it("has the catalog's words for going home with nobody at it, in german too", () => {
+    sameWords('DOCKING', 'UNATTENDED', UNATTENDED);
+  });
+
+  it('says why a start or the way home by itself was called off, for each cause, and what it waits for', () => {
+    type Enums = {properties: Record<string, {enum: string[]}>};
+    for (const type of ['SCHEDULE_START_CANCELED', 'CONTINUE_CANCELED', 'HOME_CANCELED'])
+      for (const source of (api.$defs[`event.${type}`] as Enums).properties.source.enum)
+        expect(pick(EVENTS[type].variants, {source})?.when, `${type} ${source}`).toEqual({source});
+    const waits = (api.$defs.robot_state as {properties: {waiting: Enums}}).properties.waiting.properties.for.enum;
+    for (const what of waits) expect(waitingText({for: what, since: 0, from: 1, until: 2}, true, 0), what).toBeTruthy();
   });
 
   it('says what led the mower in, for each guide', () => {
@@ -172,8 +203,8 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     // answers come under the client's own id and the login's state goes to everyone
     const own: string[] = [TOPIC.rpcResponse, TOPIC.authStatus, TOPIC.authResponse, TOPIC.stopResponse];
     const written: string[] = [TOPIC.action, TOPIC.teleop, TOPIC.rpcRequest, TOPIC.stop, TOPIC.authRequest, TOPIC.authSession];
-    // the planner's recording for a calibration under OpenMower
-    const notOs: string[] = [TOPIC.plannerCalib];
+    // the planner's recording for a calibration and the watch over the blade of mowing by hand, under OpenMower
+    const notOs: string[] = [TOPIC.plannerCalib, TOPIC.bladeKeep, TOPIC.bladeOff];
     const readable = (t: string) => api['x-topics'].some((f) => f === t || (f.endsWith('/#') && t.startsWith(f.slice(0, -1))));
     expect(Object.values(TOPIC).filter((t) => ![...own, ...written, ...notOs].includes(t) && !readable(t))).toEqual([]);
   });
@@ -184,6 +215,8 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
         for (const w of rating.when ?? []) {
           // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the rest are the fields
           const {severity, resume, ...fields} = w;
+          // (only whether it goes on by itself: said by the explanation, events.ts)
+          if (!Object.keys(fields).length) continue;
           const props = (api.$defs[`event.${type}`] as {properties?: Record<string, unknown>} | undefined)?.properties ?? {};
           const e = {type, reason, ...fields};
           for (const k of Object.keys(fields)) expect(props[k], `${type} ${reason} ${k}`).toBeDefined();
@@ -214,7 +247,7 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     // the app's unit is what it shows, the mower's value times scale
     const osUnit = (unit = '', scale = 1) => (unit === 'cm' && scale === 100 ? 'm' : unit === '°C' ? 'deg.C' : unit);
     for (const [key, s] of Object.entries(api['x-settings'])) {
-      const f = onOs(paramField(key)!, true);
+      const f = onOs(paramField(key)!, true, api['x-api']);
       const range = f.type === 'choice' ? {min: 0, max: f.choices!.length - 1} : f.type === 'bool' ? {min: 0, max: 1} : {min: f.min, max: f.max};
       expect({...range, def: Number(f.def), unit: osUnit(f.unit, f.scale)}, key).toEqual({min: s.min, max: s.max, def: s.default, unit: s.unit});
     }

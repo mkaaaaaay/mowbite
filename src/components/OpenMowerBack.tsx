@@ -7,7 +7,7 @@ import {useUpdaterPageUrl} from '@/lib/dockge';
 import {refusalReason} from '@/lib/events';
 import {tr} from '@/lib/i18n';
 import {RPC} from '@/lib/openmower';
-import {BACK_FAILED, BACK_GOES_ON, BACK_LOOK_MS, BACK_MAP, BACK_RUNNING_MS, loadBack, startBackAndLook, type BackStatus} from '@/lib/openmowerBack';
+import {BACK_FAILED, BACK_GOES_ON, BACK_LOOK_MS, BACK_MAP, BACK_RUNNING_MS, BACK_STARTS, loadBack, startBackAndLook, type BackStatus} from '@/lib/openmowerBack';
 import {RpcError} from '@/lib/rpc';
 import {answerError} from '@/lib/rpcText';
 import {useThemeChoice} from '@/lib/theme';
@@ -75,11 +75,7 @@ export function OpenMowerBack() {
           <p>{tr(IN_DOCK)}</p>
           <p>{tr("MowBite OS shuts down and OpenMower starts with the current map. Anything it doesn't support is left out.")}</p>
           <p>{tr("If MowBite OS's map has areas that aren't mowed and OpenMower couldn't keep them so, OpenMower gets its map from before the switch.")}</p>
-          <p className={shared.warn}>
-            {tr(
-              "OpenMower doesn't know MowBite OS's locks, and your schedule under OpenMower is back to how it was before you switched to MowBite OS. If it has a start or Starting by itself is on, the mower sets off by itself.",
-            )}
-          </p>
+          <p className={shared.warn}>{tr(BACK_STARTS)}</p>
           <p>{tr("It takes a few minutes. Leave the mower in the dock until it's done. Then the app connects to OpenMower at the same address.")}</p>
           <p>{tr("MowBite OS's own data stays on the mower for a later switch.")}</p>
         </Ask>

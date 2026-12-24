@@ -13,14 +13,18 @@ import {
   EVENTS,
   FALLBACK,
   GUIDED,
+  LEFT_OUT,
   NOT_DRIVEN,
   REASONS,
+  SETTING_CHANGES,
+  UNATTENDED,
   WRAPPERS,
   fill,
   fits,
   pick,
   type Severity,
 } from './reasonTexts';
+import {upperFirst} from './text';
 
 // events from the mower's event history (events.history rpc), grouped into runs for the activity page
 
@@ -94,6 +98,10 @@ export interface MowerEvent {
   below_default?: string[];
   // HOLD: until when the MowBite Updater holds it (unix s)
   until?: number;
+  // DOCKING with UNATTENDED and HOME_START: how long it stood (min) and why; CONTINUE_START: what sent it home before
+  minutes?: number;
+  paused_reason?: string;
+  after?: string;
   // SCHEDULED_START: when the plan of the schedule starts (unix s)
   at?: number;
   // EMERGENCY_RESET_REFUSED: the tilt and the limit for letting go in degrees, how old the IMU's last data is, the
@@ -133,9 +141,11 @@ export interface MowerEvent {
   safety?: boolean;
   // MOWING_REFUSED with CLOCK_UNSAFE: why the clock isn't safe (never_synced, clock_jump, gnss_mismatch)
   clock_reason?: string;
-  // DATA_ROLLBACK (restored or confirmed) and MOWING_REFUSED with it: when the backup that came back was made, and
-  // whether the map waits to be confirmed
+  // DATA_ROLLBACK (restored or confirmed), SETTING_CHANGED (changed or confirmed) with the setting
   what?: string;
+  setting?: string;
+  // DATA_ROLLBACK and MOWING_REFUSED with it: when the backup that came back was made, and
+  // whether the map waits to be confirmed
   backup_of?: number;
   confirm?: boolean;
   // worked out here, not from OpenMower: a navigation error that only came because it was sent home (see markSentHome)
@@ -189,7 +199,7 @@ function homeText(r?: string): string {
 // worth showing in a run's summary and the day's list though it isn't a problem: why it went home (not a pause), how
 // each run of a docking test ended
 export function noteworthy(e: MowerEvent, state?: string, os = false): boolean {
-  if (describe(e, state, os).severity !== 'info' || e.type === 'DOCKING_TEST_RUN') return true;
+  if (describe(e, state, os).severity !== 'info' || e.type === 'DOCKING_TEST_RUN' || (e.type === 'DOCKING' && e.reason === 'UNATTENDED')) return true;
   const why = e.type === 'DOCKING' ? homeReason(e.reason) : null;
   return why !== null && why !== 'paused';
 }
@@ -288,7 +298,7 @@ export function reasonText(e: MowerEvent): string {
 // a reason of an answer (no event) in words, as a sentence
 export function reasonSentence(reason: string, type: string, fields: object = {}): string {
   const text = reasonText({...fields, id: '', t: 0, type, reason});
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
+  return `${upperFirst(text)}${/[.!?]$/.test(text) ? '' : '.'}`;
 }
 
 // the reason in words of the app's language, one it doesn't know as it came
@@ -676,14 +686,14 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       if (e.reason === 'OBSTACLES_COVER_REST') return tr('Take the obstacles away and mow the area again later.');
       return undefined;
     case 'PIECE_LEFT_OUT': {
-      const unstable = e.reason === 'POSITION_UNSTABLE';
-      return [
-        unstable && tr('The mower lost its position twice at this spot. It skips the piece and mows the rest of the area.'),
-        e.retry ? tr('As soon as the rest of the area is done, it comes back for it once.') : tr('It stays unmowed in this job.'),
-        unstable && tr('If it happens at the same spot often, check the reception there (e.g. by a house wall or under trees).'),
-      ]
+      const t = LEFT_OUT[e.reason ?? ''];
+      return [t && tr(t.help), e.retry ? tr('As soon as the rest of the area is done, it comes back for it once.') : tr('It stays unmowed in this job.'), t && tr(t.fix)]
         .filter(Boolean)
         .join(' ');
+    }
+    case 'SETTING_CHANGED': {
+      const change = e.what === 'confirmed' ? undefined : SETTING_CHANGES[e.reason ?? ''];
+      return change && `${tr(change.help)} ${tr(change.fix)}`;
     }
     case 'JOB_COMPLETE':
     case 'JOB_RESET': {
@@ -703,6 +713,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
         return tr('It docks by the dock camera alone from where it stood, without map or position, slowly and with the blade off. Stop docking or STOP on the mower ends it.');
       if (e.reason === 'PLANNER_TIMEOUT' || e.reason === 'PLANNER_MISSING')
         return tr("The planner didn't answer while mowing, so the mower is going to the dock. The mow is kept: start mowing again later. If it stays that way, restart MowBite OS.");
+      if (e.reason === 'UNATTENDED') return `${tr(UNATTENDED.help)} ${tr(UNATTENDED.fix)}`;
       if (e.reason === 'SCHEDULE') return tr("The plan's time is up or its areas are paused. The next plan continues the mow.");
       if (isReasonCode(e.reason))
         return e.reason === 'MANUAL'
@@ -873,23 +884,31 @@ export function markSentHome(sorted: MowerEvent[]): MowerEvent[] {
 // MowBite OS from api 4 on: charging in the dock only once DOCKED says the current came, it's newer than what leaves it
 // unconfirmed: a start of MowBite OS, a docking or undocking given up, the charge lost, the mower off the contacts
 // (setting off, or seen off them: left is the time of the newest event then, in the mower's clock, -Infinity for none).
-// null when the events have none of them
+// null when the events have none of them. slow: CHARGING_SLOW, only a small current so far (a battery charged gently, api 112)
+export type ChargeConfirmed = boolean | 'slow' | null;
 const UNCONFIRMS = new Set(['BOOTED', 'CHARGING_LOST', 'DOCKING_FAILED', 'UNDOCKING_FAILED', 'UNDOCKED']);
-export function chargeConfirmed(events: readonly MowerEvent[], left?: number): boolean | null {
+export function chargeConfirmed(events: readonly MowerEvent[], left?: number): ChargeConfirmed {
   const sorted = [...events].sort((a, b) => a.t - b.t);
   for (let i = sorted.length - 1; i >= 0; i--) {
     const e = sorted[i];
     if (left !== undefined && e.t <= left) return false;
     if (e.type === 'DOCKED') return true;
+    if (e.type === 'CHARGING_SLOW') return 'slow';
     if (UNCONFIRMS.has(e.type) || (e.type === 'STATE' && e.state !== 'IDLE' && e.state !== 'AREA_RECORDING')) return false;
   }
   return left !== undefined ? false : null;
 }
 
+// OpenMower paused while it undocks says that it heads home until it stops (checkSafety), left out: it goes nowhere then
+const withoutPauseEcho = (sorted: MowerEvent[]): MowerEvent[] =>
+  withState(sorted).flatMap(({event: e, state}) => (e.type === 'DOCKING' && e.reason === 'Manual pause' && state === 'UNDOCKING' ? [] : [e]));
+// the events by time, each as what it was
+export const corrected = (sorted: MowerEvent[]): MowerEvent[] => markSentHome(withoutPauseEcho(sorted));
+
 // os: the mower runs MowBite OS, it doesn't dock yet (until its stage 4): idle after mowing ends the run there, no DOCKED
 // comes. on OpenMower idle in the middle of a run (an emergency, put in the dock by hand) goes on until it's docked
 export function groupRuns(events: MowerEvent[], live: boolean, now = Date.now() / 1000, os = false): Entry[] {
-  const sorted = markSentHome([...events].sort((a, b) => a.t - b.t));
+  const sorted = corrected([...events].sort((a, b) => a.t - b.t));
   const out: Entry[] = [];
   let run: MowerEvent[] | null = null;
 

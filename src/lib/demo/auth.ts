@@ -105,7 +105,7 @@ const NOTIFY = {
   emergency_wait: 0,
   has_token: false,
   pushes: [] as string[],
-  // shown only with a modem (window.mowbiteDemoCellular)
+  // only with a modem (window.mowbiteDemoCellular)
   sms: [{number: '+4915123456789', name: 'Anna', events: ['emergency', 'alarm'], quiet: null, owner: true}] as SmsNumber[],
   snooze: 0,
   stored: true,
@@ -149,7 +149,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   const buckets = new Map<string, {fails: number; until: number}>();
   const starts = new Map<string, {proof: Proof; expires: number; user?: string}>();
   const confirmations = new Map<string, {user: string; keys: ReturnType<typeof boxKeys>; until: number; n: number}>();
-  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes]};
+  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes], sms: demoFlags().mowbiteDemoCellular ? NOTIFY.sms : []};
 
   const tone = demoFlags().mowbiteDemoLoginTone;
   const status = () => ({
@@ -420,7 +420,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
       return {state, busy: 'disarming'};
     },
     'notify.get': () => notify,
-    'notify.set': (p) => (notify = {...notify, ...notifyChange(p)}),
+    'notify.set': (p) => (notify = {...notify, ...notifyChange(p, notify)}),
     'notify.push_add': (p) => {
       if (typeof p.address !== 'string' || !p.address) throw invalid();
       if (!notify.pushes.includes(p.address)) notify = {...notify, pushes: [...notify.pushes, p.address].slice(-5)};
@@ -622,8 +622,8 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   };
 }
 
-// what notify.set takes: the settings as the app sends them, a token only when one came
-function notifyChange(p: Params) {
+// what notify.set takes: the settings as the app sends them, a token when one came, the one there is only for its server
+function notifyChange(p: Params, before: {server: string; has_token: boolean}) {
   const text = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
   return {
     enabled: !!p.enabled,
@@ -635,7 +635,7 @@ function notifyChange(p: Params) {
     events: Array.isArray(p.events) ? p.events.filter((e): e is string => typeof e === 'string') : [],
     remind: Math.max(0, Number(p.remind) || 0),
     emergency_wait: Math.max(0, Number(p.emergency_wait) || 0),
-    ...(typeof p.token === 'string' && {has_token: !!p.token}),
+    has_token: typeof p.token === 'string' ? !!p.token : before.has_token && (text(p.server) || DEFAULT_SERVER) === before.server,
     stored: true,
   };
 }

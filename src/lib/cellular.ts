@@ -90,15 +90,24 @@ export const addEsim = (code: string, confirmation: string) =>
 
 // one state for everything that shows it, asked while something listens
 let current: Cellular | null = null;
+// why the last reading failed, while nothing is known of the modem
+let unread: unknown = null;
 const heard = new Set<() => void>();
 let stop: (() => void) | null = null;
+const tell = () => heard.forEach((l) => l());
 function keep(c: Cellular): Cellular {
   current = c;
-  heard.forEach((l) => l());
+  unread = null;
+  tell();
   return c;
 }
+// a reading that fails leaves what is known as it is
 function look() {
-  loadCellular().then(keep, () => undefined);
+  loadCellular().then(keep, (e) => {
+    if (current) return;
+    unread = e;
+    tell();
+  });
 }
 function start() {
   let timer: ReturnType<typeof setTimeout>;
@@ -145,6 +154,8 @@ function subscribe(l: () => void) {
   };
 }
 export const useCellular = () => useSyncExternalStore(subscribe, () => current, () => null);
+// the error of the last reading while useCellular has nothing, null while the first one runs
+export const useCellularUnread = () => useSyncExternalStore(subscribe, () => unread, () => null);
 
 // signal quality from rsrp (LTE), else from rssi; null without a measurement
 const SIGNAL = {rsrp: [-90, -105], rssi: [-70, -85]} as const;

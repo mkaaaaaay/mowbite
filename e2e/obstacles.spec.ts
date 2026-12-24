@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoEmergency, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoEmergency, demoFlag, demoParams, demoState, demoWith, expect, SIM, tab, test} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
 // them on. four entries, the hedgehog and the ball with a photo, the person without, all of the job under way; the cat of
@@ -71,10 +71,12 @@ test.describe('obstacles', () => {
     await tab(page, '/settings').click();
     await page.locator('#obstacles summary').click();
     const group = page.locator('#obstacles');
-    const keep = group.getByRole('checkbox', {name: 'Photo at each emergency stop'});
+    const keep = group.getByRole('switch', {name: 'Photo at each emergency stop'});
     await expect(keep).toBeChecked();
-    await keep.uncheck();
+    await keep.click();
     await expect(group).toContainText('All emergency stop photos on the mower are deleted right away.');
+    // on until the answer
+    await expect(keep).toBeChecked();
     await group.getByRole('button', {name: 'Turn off'}).click();
     await expect(keep).not.toBeChecked();
 
@@ -92,7 +94,7 @@ test.describe('obstacles', () => {
     const group = page.locator('#obstacles');
     const mode = group.getByRole('combobox', {name: 'Obstacles the sensors see'});
     await expect(mode.locator('option')).toHaveText(['Off', 'Show on the map', 'Stop for them', 'Drive around them']);
-    await expect(group.getByRole('checkbox', {name: 'Keep a photo of each'})).toBeChecked();
+    await expect(group.getByRole('switch', {name: 'Keep a photo of each'})).toBeChecked();
     await expect(group).toContainText('at most 200 entries and 20 MB, each for 14 days');
     // the cat of yesterday's job is in the list, not on the map
     await expect(group).toContainText('4 entries on the mower · it would have stopped for 1');
@@ -194,9 +196,9 @@ test.describe('obstacles', () => {
     await tab(page, '/settings').click();
     await page.locator('#obstacles summary').click();
     const group = page.locator('#obstacles');
-    const photos = group.getByRole('checkbox', {name: 'Keep a photo of each'});
-    const people = group.getByRole('checkbox', {name: 'Keep photos of people'});
-    const kept = async () => (await demoHas<Record<string, unknown>>(page, 'params/json'))['/mower_logic/obstacle_photos_people'];
+    const photos = group.getByRole('switch', {name: 'Keep a photo of each'});
+    const people = group.getByRole('switch', {name: 'Keep photos of people'});
+    const kept = async () => (await demoParams(page))['/mower_logic/obstacle_photos_people'];
     await expect(people).not.toBeChecked();
     expect(await kept()).toBeFalsy();
     await people.check();

@@ -239,6 +239,14 @@
     },
     {
      "when": {
+      "reason": "BACKWARDS_REFUSED"
+     },
+     "en": "Area skipped",
+     "severity": "warning",
+     "de": "Fläche übersprungen"
+    },
+    {
+     "when": {
       "reason": "OBSTACLES_COVER_REST"
      },
      "en": "Rest of the area left out",
@@ -348,6 +356,14 @@
      "en": "Docking test by camera",
      "with_reason": false,
      "de": "Andocktest per Kamera"
+    },
+    {
+     "when": {
+      "reason": "UNATTENDED"
+     },
+     "en": "Going home on its own",
+     "with_reason": false,
+     "de": "Fährt allein zum Dock"
     },
     {
      "en": "Heading home",
@@ -662,6 +678,155 @@
     }
    ]
   },
+  "CONTINUE_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Continuing on its own in {seconds} s",
+     "de": "Mäht in {seconds} s von selbst weiter"
+    }
+   ]
+  },
+  "CONTINUE_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "source": "emergency"
+     },
+     "en": "Won't continue on its own: emergency stop",
+     "de": "Mäht nicht von selbst weiter: Notaus"
+    },
+    {
+     "when": {
+      "source": "hold"
+     },
+     "en": "Won't continue on its own: an update is starting",
+     "de": "Mäht nicht von selbst weiter: ein Update beginnt"
+    },
+    {
+     "when": {
+      "source": "undocked"
+     },
+     "en": "Won't continue on its own: the mower left the dock",
+     "de": "Mäht nicht von selbst weiter: der Mäher hat das Dock verlassen"
+    },
+    {
+     "when": {
+      "source": "end"
+     },
+     "en": "Won't continue on its own: not enough time left",
+     "de": "Mäht nicht von selbst weiter: die Zeit reicht nicht mehr"
+    },
+    {
+     "when": {
+      "source": "rain"
+     },
+     "en": "Won't continue on its own: it's raining",
+     "de": "Mäht nicht von selbst weiter: es regnet"
+    },
+    {
+     "when": {
+      "source": "setting"
+     },
+     "en": "Won't continue on its own: turned off",
+     "de": "Mäht nicht von selbst weiter: ausgeschaltet"
+    },
+    {
+     "when": {
+      "source": "rpc"
+     },
+     "en": "Won't continue on its own: canceled manually",
+     "de": "Mäht nicht von selbst weiter: von Hand abgebrochen"
+    },
+    {
+     "when": {
+      "source": "job"
+     },
+     "en": "Won't continue on its own: nothing left to mow",
+     "de": "Mäht nicht von selbst weiter: nichts mehr offen"
+    },
+    {
+     "when": {
+      "source": "schedule",
+      "resume": "auto"
+     },
+     "en": "Won't continue on its own: a schedule is starting instead",
+     "de": "Mäht nicht von selbst weiter: stattdessen beginnt ein Zeitplan"
+    },
+    {
+     "when": {
+      "source": "schedule"
+     },
+     "en": "Won't continue on its own: the schedule was stopped",
+     "de": "Mäht nicht von selbst weiter: der Zeitplan wurde angehalten"
+    },
+    {
+     "en": "Won't continue on its own",
+     "de": "Mäht nicht von selbst weiter"
+    }
+   ]
+  },
+  "HOME_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Driving to the dock on its own in {seconds} s",
+     "de": "Fährt in {seconds} s allein zum Dock"
+    }
+   ]
+  },
+  "HOME_CANCELED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "source": "emergency"
+     },
+     "en": "Won't drive to the dock on its own: emergency stop",
+     "de": "Fährt nicht allein zum Dock: Notaus"
+    },
+    {
+     "when": {
+      "source": "hold"
+     },
+     "en": "Won't drive to the dock on its own: an update is starting",
+     "de": "Fährt nicht allein zum Dock: ein Update beginnt"
+    },
+    {
+     "when": {
+      "source": "rpc"
+     },
+     "en": "Won't drive to the dock on its own: canceled manually",
+     "de": "Fährt nicht allein zum Dock: von Hand abgebrochen"
+    },
+    {
+     "when": {
+      "source": "obstacle"
+     },
+     "en": "Won't drive to the dock on its own: an obstacle is in the way",
+     "de": "Fährt nicht allein zum Dock: ein Hindernis ist im Weg"
+    },
+    {
+     "when": {
+      "source": "refused"
+     },
+     "en": "Won't drive to the dock on its own: poor position or no clear path",
+     "de": "Fährt nicht allein zum Dock: keine gute Position oder kein freier Weg"
+    },
+    {
+     "when": {
+      "source": "moved"
+     },
+     "en": "Won't drive to the dock on its own: the mower was moved",
+     "de": "Fährt nicht allein zum Dock: der Mäher wurde bewegt"
+    },
+    {
+     "en": "Won't drive to the dock on its own",
+     "de": "Fährt nicht allein zum Dock"
+    }
+   ]
+  },
   "DRIVE_REFUSED": {
    "severity": "warning",
    "variants": [
@@ -950,6 +1115,40 @@
     }
    ]
   },
+  "SETTING_CHANGED": {
+   "severity": "info",
+   "variants": [
+    {
+     "when": {
+      "what": "confirmed"
+     },
+     "en": "Notice about the changed setting confirmed",
+     "with_reason": false,
+     "de": "Hinweis zur geänderten Einstellung bestätigt"
+    },
+    {
+     "when": {
+      "reason": "OBSTACLE_MODE_AVOID"
+     },
+     "en": "Drives around obstacles now",
+     "with_reason": false,
+     "de": "Weicht Hindernissen jetzt aus"
+    },
+    {
+     "when": {
+      "reason": "AUTO_CONTINUE_ON"
+     },
+     "en": "Goes on mowing by itself now",
+     "with_reason": false,
+     "de": "Mäht jetzt von selbst weiter"
+    },
+    {
+     "en": "Setting changed by an update",
+     "with_reason": false,
+     "de": "Einstellung durch ein Update geändert"
+    }
+   ]
+  },
   "PIECE_LEFT_OUT": {
    "severity": "warning",
    "variants": [
@@ -1008,6 +1207,24 @@
     {
      "en": "Update on the mower",
      "de": "Update auf dem Mäher"
+    }
+   ]
+  },
+  "KERNEL_FELL_BACK": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Kernel went back",
+     "de": "Kernel zurückgesetzt"
+    }
+   ]
+  },
+  "KERNEL_FALLBACK": {
+   "severity": "warning",
+   "variants": [
+    {
+     "en": "Kernel went back",
+     "de": "Kernel zurückgesetzt"
     }
    ]
   },
@@ -1548,6 +1765,89 @@
     }
    ]
   },
+  "WAITING_FOR_SIGHT": {
+   "severity": "warning",
+   "variants": [
+    {
+     "when": {
+      "reason": "TOO_DARK"
+     },
+     "en": "Waiting for a clear view to drive backward (too dark)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (zu dunkel)"
+    },
+    {
+     "when": {
+      "reason": "TOO_BRIGHT"
+     },
+     "en": "Waiting for a clear view to drive backward (too bright)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (zu hell)"
+    },
+    {
+     "when": {
+      "reason": "COVERED"
+     },
+     "en": "Waiting for a clear view to drive backward (lens covered)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (Linse verdeckt)"
+    },
+    {
+     "when": {
+      "reason": "NO_SIGNAL"
+     },
+     "en": "Waiting for a clear view to drive backward (no picture)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (kein Bild)"
+    },
+    {
+     "when": {
+      "reason": "NO_POSE"
+     },
+     "en": "Waiting for a clear view to drive backward (heading not known yet)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (Richtung noch unbekannt)"
+    },
+    {
+     "when": {
+      "reason": "TOO_HOT"
+     },
+     "en": "Waiting for a clear view to drive backward (too hot)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (zu heiß)"
+    },
+    {
+     "when": {
+      "reason": "SELF_TEST"
+     },
+     "en": "Waiting for a clear view to drive backward (self-test)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (Selbsttest)"
+    },
+    {
+     "when": {
+      "reason": "LOCKED_AFTER_CRASH"
+     },
+     "en": "Waiting for a clear view to drive backward (camera locked)",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht (Kamera gesperrt)"
+    },
+    {
+     "en": "Waiting for a clear view to drive backward",
+     "with_reason": false,
+     "de": "Wartet mit dem Rückwärtsfahren auf freie Sicht"
+    }
+   ]
+  },
+  "BACKWARDS_START": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Driving backward in {seconds} s",
+     "de": "Fährt in {seconds} s rückwärts"
+    }
+   ]
+  },
   "STUCK": {
    "severity": "info",
    "variants": [
@@ -1557,7 +1857,7 @@
       "escape_result": "freed",
       "escape_way": "ahead"
      },
-     "en": "No room to set off, moved ahead to get free",
+     "en": "No room to set off, moved forward to get free",
      "with_reason": false,
      "de": "Kein Platz zum Losfahren, nach vorn freigefahren"
     },
@@ -1567,7 +1867,7 @@
       "escape_result": "freed",
       "escape_way": "left"
      },
-     "en": "No room to set off, moved ahead to the left to get free",
+     "en": "No room to set off, moved forward left to get free",
      "with_reason": false,
      "de": "Kein Platz zum Losfahren, nach vorn links freigefahren"
     },
@@ -1577,7 +1877,7 @@
       "escape_result": "freed",
       "escape_way": "right"
      },
-     "en": "No room to set off, moved ahead to the right to get free",
+     "en": "No room to set off, moved forward right to get free",
      "with_reason": false,
      "de": "Kein Platz zum Losfahren, nach vorn rechts freigefahren"
     },
@@ -1607,6 +1907,27 @@
      "en": "No room to set off",
      "with_reason": false,
      "de": "Kein Platz zum Losfahren"
+    },
+    {
+     "when": {
+      "escape_way": "left"
+     },
+     "en": "Stuck, moving forward left to get free ({try}/{tries})",
+     "de": "Festgefahren, fährt sich nach vorn links frei ({try}/{tries})"
+    },
+    {
+     "when": {
+      "escape_way": "right"
+     },
+     "en": "Stuck, moving forward right to get free ({try}/{tries})",
+     "de": "Festgefahren, fährt sich nach vorn rechts frei ({try}/{tries})"
+    },
+    {
+     "when": {
+      "escape_way": "ahead"
+     },
+     "en": "Stuck, moving forward to get free ({try}/{tries})",
+     "de": "Festgefahren, fährt sich nach vorn frei ({try}/{tries})"
     },
     {
      "en": "Stuck, backing out ({try}/{tries})",
@@ -1737,6 +2058,15 @@
     {
      "en": "Not charging",
      "de": "Lädt nicht"
+    }
+   ]
+  },
+  "CHARGING_SLOW": {
+   "severity": "info",
+   "variants": [
+    {
+     "en": "Charging slowly ({current:1} A)",
+     "de": "Lädt langsam ({current:1} A)"
     }
    ]
   },
@@ -2275,7 +2605,7 @@
   ],
   "approach_failed": [
    {
-    "en": "no room to set off, getting free didn't help",
+    "en": "no room to set off, couldn't get free",
     "when": {
      "cause": "OUTSIDE",
      "escape_result": "failed"
@@ -2838,6 +3168,12 @@
     "de": "kein Teil des Plans ist vom Mäher aus erreichbar"
    }
   ],
+  "BACKWARDS_REFUSED": [
+   {
+    "en": "its plan drives backward where the mower isn't allowed to",
+    "de": "ihr Plan fährt dort rückwärts, wo der Mäher es nicht darf"
+   }
+  ],
   "OBSTACLES_COVER_REST": [
    {
     "en": "remembered obstacles cover the rest of the area, {left_out:0} m of lanes left out",
@@ -2893,6 +3229,19 @@
      }
     },
     "de": "Akku bei {battery_percentage} %, die Kalibrierfahrt braucht {limit:0} %"
+   },
+   {
+    "en": "battery at {battery_percentage} %, the update needs {limit} %",
+    "when": {
+     "type": "UPDATE",
+     "battery_percentage": {
+      "present": true
+     },
+     "limit": {
+      "present": true
+     }
+    },
+    "de": "Akku bei {battery_percentage} %, das Update braucht {limit} %"
    },
    {
     "en": "battery low ({battery_voltage:1} V)",
@@ -3350,7 +3699,7 @@
   ],
   "OUTSIDE": [
    {
-    "en": "no room to set off, getting free didn't help",
+    "en": "no room to set off, couldn't get free",
     "when": {
      "escape_result": "failed"
     },
@@ -3382,6 +3731,28 @@
      "type": "CAMERA_UNLOCK_REFUSED"
     },
     "de": "die Kamera hat nicht rechtzeitig geantwortet, die Kameraliste zeigt, ob es geklappt hat"
+   },
+   {
+    "en": "not making progress, found no way out",
+    "when": {
+     "escape_result": "none"
+    },
+    "de": "kommt nicht weiter, kein Ausweg gefunden"
+   },
+   {
+    "en": "not making progress, backing out didn't help",
+    "when": {
+     "escape_result": "failed",
+     "escape_way": "back"
+    },
+    "de": "kommt nicht weiter, Zurücksetzen half nicht"
+   },
+   {
+    "en": "not making progress, couldn't get free",
+    "when": {
+     "escape_result": "failed"
+    },
+    "de": "kommt nicht weiter, Freifahren half nicht"
    },
    {
     "en": "not making progress, maybe stuck",
@@ -3537,6 +3908,28 @@
    }
   ],
   "WHEELS_SLIPPING": [
+   {
+    "en": "wheels slipping, found no way out",
+    "when": {
+     "escape_result": "none"
+    },
+    "de": "Räder drehen durch, kein Ausweg gefunden"
+   },
+   {
+    "en": "wheels slipping, backing out didn't help",
+    "when": {
+     "escape_result": "failed",
+     "escape_way": "back"
+    },
+    "de": "Räder drehen durch, Zurücksetzen half nicht"
+   },
+   {
+    "en": "wheels slipping, couldn't get free",
+    "when": {
+     "escape_result": "failed"
+    },
+    "de": "Räder drehen durch, Freifahren half nicht"
+   },
    {
     "en": "wheels slipping",
     "de": "Räder drehen durch"
@@ -3968,6 +4361,12 @@
     "de": "die Mähflächen haben sich beim Mähen geändert, mit Weiter wird neu geplant"
    }
   ],
+  "NO_WAY": [
+   {
+    "en": "no way to this spot",
+    "de": "kein Weg zu dieser Stelle"
+   }
+  ],
   "NO_WAY_AROUND": [
    {
     "en": "no way past the obstacle it bumped into",
@@ -4220,6 +4619,14 @@
   ],
   "OS_TOO_OLD": [
    {
+    "en": "this kernel update needs a newer MowBite OS",
+    "when": {
+     "type": "UPDATE",
+     "component": "kernel"
+    },
+    "de": "dieses Kernel-Update braucht ein neueres MowBite OS"
+   },
+   {
     "en": "this version of the app needs a newer MowBite OS",
     "de": "diese Version der App braucht ein neueres MowBite OS"
    }
@@ -4320,8 +4727,16 @@
     "de": "MowBite OS ist während des Schritts neu gestartet"
    },
    {
-    "en": "the switch was interrupted twice, the mower is back on the previous version",
-    "de": "das Umschalten wurde zweimal unterbrochen, der Mäher ist wieder bei der vorigen Version"
+    "en": "the switch was interrupted",
+    "when": {
+     "type": "UPDATE",
+     "component": "kernel"
+    },
+    "de": "der Wechsel wurde unterbrochen"
+   },
+   {
+    "en": "the switch was interrupted, the mower stays on the previous version",
+    "de": "das Umschalten wurde unterbrochen, der Mäher bleibt bei der vorigen Version"
    }
   ],
   "LIBRARY_MISSING": [
@@ -4356,8 +4771,102 @@
   ],
   "UNHEALTHY": [
    {
-    "en": "MowBite OS didn't run properly after the update, the mower went back to the previous version",
-    "de": "MowBite OS lief nach dem Update nicht richtig, der Mäher ist zur vorigen Version zurückgekehrt"
+    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Keep the log for a report",
+    "when": {
+     "type": "KERNEL_FALLBACK"
+    },
+    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Sichere das Protokoll für eine Meldung"
+   },
+   {
+    "en": "the mower didn't run properly with the new kernel, so it went back to the previous kernel. Keep the log for a report",
+    "when": {
+     "type": "KERNEL_FELL_BACK"
+    },
+    "de": "mit dem neuen Kernel lief der Mäher nicht richtig, deshalb ist er zum bisherigen Kernel zurückgekehrt. Sichere das Protokoll für eine Meldung"
+   },
+   {
+    "en": "the mower doesn't run properly with the new kernel",
+    "when": {
+     "type": "UPDATE",
+     "component": "kernel"
+    },
+    "de": "mit dem neuen Kernel läuft der Mäher nicht richtig"
+   },
+   {
+    "en": "the mower didn't run properly after the update",
+    "de": "der Mäher lief nach dem Update nicht richtig"
+   }
+  ],
+  "COUNT_EXHAUSTED": [
+   {
+    "en": "the new kernel didn't start properly, so the previous kernel runs again. Keep the log for a report",
+    "de": "der neue Kernel ist nicht richtig gestartet, deshalb läuft wieder der bisherige Kernel. Sichere das Protokoll für eine Meldung"
+   }
+  ],
+  "NOT_BOOT_KERNEL": [
+   {
+    "en": "the mower started differently than expected, so it didn't start the new kernel. Install the kernel update again",
+    "de": "der Mäher ist anders gestartet als erwartet und hat den neuen Kernel deshalb nicht gestartet. Installiere das Kernel-Update noch einmal"
+   }
+  ],
+  "NO_MODULES": [
+   {
+    "en": "parts of the new kernel were missing on the mower, so the previous kernel runs again. Install the kernel update again",
+    "de": "zum neuen Kernel fehlten Teile auf dem Mäher, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal"
+   }
+  ],
+  "SELECTION_DAMAGED": [
+   {
+    "en": "the mower couldn't read which kernel to start, so it started the previous one. Install the kernel update again",
+    "de": "der Mäher konnte nicht lesen, welcher Kernel starten soll, und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal"
+   }
+  ],
+  "SHA_MISMATCH": [
+   {
+    "en": "the stored kernel was damaged, so the mower started the previous kernel. Install the kernel update again",
+    "de": "der gespeicherte Kernel war beschädigt, deshalb hat der Mäher den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal"
+   }
+  ],
+  "STARTER_DEVICE": [
+   {
+    "en": "the mower didn't find the storage of the new kernel and started the previous kernel. Install the kernel update again. If it stays so, keep the log for a report",
+    "de": "der Mäher hat den Speicher des neuen Kernels nicht gefunden und den bisherigen Kernel gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+   }
+  ],
+  "STARTER_ERROR": [
+   {
+    "en": "something went wrong when the new kernel was started, so the previous kernel runs again. Install the kernel update again. If it stays so, keep the log for a report",
+    "de": "beim Start des neuen Kernels ist ein Fehler aufgetreten, deshalb läuft wieder der bisherige Kernel. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+   }
+  ],
+  "STARTER_IO": [
+   {
+    "en": "the mower couldn't read the new kernel and started the previous one. Install the kernel update again. If it stays so, keep the log for a report",
+    "de": "der Mäher konnte den neuen Kernel nicht lesen und hat den bisherigen gestartet. Installiere das Kernel-Update noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+   }
+  ],
+  "KERNEL_FELL_BACK": [
+   {
+    "en": "the new kernel didn't run properly, so the mower went back to the previous kernel",
+    "de": "der neue Kernel lief nicht richtig, deshalb ist der Mäher zum bisherigen Kernel zurückgekehrt"
+   }
+  ],
+  "KERNEL_WRITE_FAILED": [
+   {
+    "en": "the new kernel couldn't be stored. The mower keeps running unchanged. Try again later. If it stays so, keep the log for a report",
+    "de": "der neue Kernel konnte nicht gespeichert werden. Der Mäher läuft unverändert weiter. Versuche es später noch einmal. Bleibt es dabei, sichere das Protokoll für eine Meldung"
+   }
+  ],
+  "KERNEL_CONFIRM_NEEDED": [
+   {
+    "en": "a kernel update restarts the mower, so it needs a confirmation in the app. Start the kernel update in the MowBite app",
+    "de": "ein Kernel-Update startet den Mäher neu und braucht deshalb eine Bestätigung in der App. Starte das Kernel-Update in der MowBite-App"
+   }
+  ],
+  "NOT_CHARGING": [
+   {
+    "en": "the mower isn't charging",
+    "de": "der Mäher lädt nicht"
    }
   ],
   "UPDATE_NO_SPACE": [
@@ -4398,8 +4907,8 @@
   ],
   "RADAR_CHANNEL": [
    {
-    "en": "your home Wi-Fi is on a radar channel, where the mower may not open a Wi-Fi of its own. Set your router to a channel from 36 to 48.",
-    "de": "dein Heim-WLAN liegt auf einem Radarkanal, auf dem der Mäher kein eigenes WLAN öffnen darf. Stell deinen Router auf einen Kanal zwischen 36 und 48."
+    "en": "your home Wi-Fi is on a radar channel, where the mower may not send Wi-Fi, and the mower can't pick it up on 2.4 GHz. Set your router to a channel from 36 to 48, or switch on 2.4 GHz there.",
+    "de": "dein Heim-WLAN liegt auf einem Radarkanal, auf dem der Mäher kein WLAN senden darf, und ist am Mäher auf 2,4 GHz nicht zu empfangen. Stell deinen Router auf einen Kanal zwischen 36 und 48 oder schalte dort 2,4 GHz ein."
    }
   ],
   "AP_FAILED": [
@@ -4408,10 +4917,16 @@
     "de": "der Mäher konnte sein WLAN nicht öffnen. Er versucht es in ein paar Minuten noch einmal. Klappt es weiterhin nicht, starte den Mäher neu."
    }
   ],
-  "ADDRESS_CLASH": [
+  "HELPER_FAILED": [
    {
-    "en": "the network of the mower's Wi-Fi clashes with another network, so it stays off. If restarting the mower doesn't help, make a support package.",
-    "de": "das Netz des Mäher-WLANs überschneidet sich mit einem anderen Netz, deshalb bleibt es aus. Hilft ein Neustart des Mähers nicht, erstelle ein Support-Paket."
+    "en": "the mower couldn't connect the devices on its Wi-Fi to your home network. It tries again shortly; if it keeps failing, restart the mower.",
+    "de": "der Mäher konnte die Geräte an seinem WLAN nicht ins Heimnetz weiterleiten. Er versucht es gleich noch einmal. Klappt es weiterhin nicht, starte den Mäher neu."
+   }
+  ],
+  "KEY_UNSUPPORTED": [
+   {
+    "en": "your home Wi-Fi is open, uses WPA3 only or an enterprise sign-in. The extender only works with WPA2 or WPA2/WPA3. Set your router to WPA2 or WPA2/WPA3, or leave the extender off.",
+    "de": "dein Heim-WLAN ist offen, nutzt nur WPA3 oder eine Firmen-Anmeldung. Der Repeater geht nur mit WPA2 oder WPA2/WPA3. Stell am Router WPA2 oder WPA2/WPA3 ein oder lass den Repeater aus."
    }
   ],
   "LOGIN": [

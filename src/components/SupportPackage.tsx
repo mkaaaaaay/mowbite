@@ -117,7 +117,8 @@ function replacedText(r: Built['replaced']): string | null {
   return list.length ? tr('Replaced: {list}', {list: list.join(', ')}) : null;
 }
 
-// what the final check found, a sentence per part; the list of contents can't be left out, a hit there is the app's
+// what the final check found, a sentence per part; the list of contents can't be left out, a hit there is the app's.
+// the check can be wrong (a number that only looks like a place): the owner looks and decides
 function hitsText(hits: Hit[]): string {
   const byPart = new Map<string, Set<Kind>>();
   for (const h of hits) byPart.set(h.part, (byPart.get(h.part) ?? new Set()).add(h.kind));
@@ -128,7 +129,7 @@ function hitsText(hits: Hit[]): string {
         .join(', ');
       return part === 'manifest.json'
         ? tr('Something that must not leave is still in the list of contents ({what}). That is a bug in the app, let us know.', {what})
-        : tr('Something that must not leave is still in “{part}” ({what}). Leave that part out and try again.', {part: partName(part), what});
+        : tr('There may still be something private in “{part}” ({what}). Look at it above, then leave it out or save anyway.', {part: partName(part), what});
     })
     .join(' ');
 }
@@ -273,8 +274,10 @@ function Contents({
     };
   }, [built, off]);
 
+  // the parts with a hit that can be left out (not the list of contents)
+  const found = packed && 'hits' in packed ? [...new Set(packed.hits.map((h) => h.part))].filter((p) => p !== 'manifest.json') : [];
   const save = () => {
-    if (!packed?.ok) return;
+    if (!packed || !('zip' in packed)) return;
     setSaid(null);
     saveFile(`mowbite-support-${fileStamp(new Date((run?.start ?? Date.now() / 1000) * 1000))}.zip`, packed.zip, 'application/zip').catch((e) =>
       setSaid(tr('Could not save the file: {reason}', {reason: answerError(e)})),
@@ -310,6 +313,18 @@ function Contents({
               ? hitsText(packed.hits)
               : tr('The package is {size}, at most {max} are allowed. Leave out a part and try again.', {size: size(packed.size), max: size(MAX_ZIP)})}
           </p>
+        )}
+        {packed && 'hits' in packed && (
+          <div className={sheet.buttons} data-hits>
+            {found.length > 0 && (
+              <button type="button" className={sheet.button} onClick={() => setOff((o) => new Set([...o, ...found]))} data-leave-out>
+                {found.length === 1 ? tr('Without this part') : tr('Without these parts')}
+              </button>
+            )}
+            <button type="button" className={sheet.button} onClick={save} data-save-anyway>
+              {tr('Save anyway')}
+            </button>
+          </div>
         )}
         <label className={sheet.field}>
           {tr('What happened? (optional)')}
@@ -349,7 +364,7 @@ function Parts({
   shown: string | null;
   setShown: (name: string | null) => void;
 }) {
-  const files = packed?.ok ? packed.files : null;
+  const files = packed && 'files' in packed ? packed.files : null;
   const fileOf = (name: string) => files?.find((f) => f.name === name);
   // the preview reads the zip read back; without a package the parts as they would go in
   const preview = shown === null ? null : (fileOf(shown) ?? built.parts.find((x) => x.name === shown && !off.has(x.name)));
@@ -375,7 +390,7 @@ function Parts({
     ...built.tooLarge.map((n): [string, Reason] => [partName(n), 'too large']),
     ...[...off].map((n): [string, Reason] => [partName(n), 'not chosen']),
     // a part the zip had no room for
-    ...(packed?.ok ? packed.left : []).filter((l) => l.why === 'too large' && !built.tooLarge.includes(l.name)).map((l): [string, Reason] => [partName(l.name), 'too large']),
+    ...(packed && 'left' in packed ? packed.left : []).filter((l) => l.why === 'too large' && !built.tooLarge.includes(l.name)).map((l): [string, Reason] => [partName(l.name), 'too large']),
   ];
   const replaced = replacedText(built.replaced);
   return (
@@ -429,6 +444,8 @@ export function GardenDownload({className}: {className?: string}) {
   const ssid = useHost()?.wifi?.ssid;
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
+  // a file the final check found something in, saved only when the owner says so
+  const [held, setHeld] = useState<{name: string; text: string} | null>(null);
 
   const make = async () => {
     const methods = await rpcMethods();
@@ -444,8 +461,12 @@ export function GardenDownload({className}: {className?: string}) {
       sizes: settingsStore.snapshot().mower,
     });
     const file = gardenFile(garden, knownHere({}, params, map, ssid));
-    if (file.hits.length) return setSaid(tr('Something that must not leave is still in the garden file. Nothing was saved.'));
-    await saveFile(`mowbite-garden-${fileStamp(new Date(now * 1000))}.json`, file.text, 'application/json');
+    const name = `mowbite-garden-${fileStamp(new Date(now * 1000))}.json`;
+    if (file.hits.length) {
+      setHeld({name, text: file.text});
+      return setSaid(tr('There may still be something private in the garden file. Nothing was saved yet.'));
+    }
+    await saveFile(name, file.text, 'application/json');
   };
 
   return (
@@ -456,6 +477,7 @@ export function GardenDownload({className}: {className?: string}) {
         onClick={() => {
           setBusy(true);
           setSaid(null);
+          setHeld(null);
           make()
             .catch((e) => setSaid(tr('Could not save the file: {reason}', {reason: answerError(e)})))
             .finally(() => setBusy(false));
@@ -467,6 +489,21 @@ export function GardenDownload({className}: {className?: string}) {
         <p className={sheet.warn} role="alert">
           {said}
         </p>
+      )}
+      {held && (
+        <button
+          type="button"
+          className={className}
+          onClick={() => {
+            const f = held;
+            setHeld(null);
+            setSaid(null);
+            saveFile(f.name, f.text, 'application/json').catch((e) => setSaid(tr('Could not save the file: {reason}', {reason: answerError(e)})));
+          }}
+          data-save-anyway
+        >
+          {tr('Save anyway')}
+        </button>
       )}
     </>
   );

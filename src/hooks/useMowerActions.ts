@@ -1,27 +1,36 @@
 'use client';
 
+import {BLADE_OFF} from '@/lib/blade';
+import {bladeKeep} from '@/lib/bladeKeep';
 import {describe, reasonSentence, reasonText} from '@/lib/events';
 import {tr} from '@/lib/i18n';
 import {getMqttClient, topicStore, withPrefix} from '@/lib/mqttClient';
 import {useCallback, useEffect, useState, useSyncExternalStore} from 'react';
-import {ACTION, COMMAND, omActionId, ownActionId, OWN_NAMES_API, RPC, TOPIC} from '@/lib/openmower';
-import {knownSystemInfo, isMowbiteOs} from '@/lib/mowerOs';
+import {ACTION, COMMAND, omActionId, ownActionId, OWN_NAMES_API, PARAM, RPC, TOPIC} from '@/lib/openmower';
+import {knownSystemInfo, isMowbiteOs, askRunsMowbiteOs} from '@/lib/mowerOs';
 import {runningMisfit} from '@/lib/osUpdate';
 import {callCommand, knownMethods, RpcError} from '@/lib/rpc';
 import {refusalEvent, rpcErrorText} from '@/lib/rpcText';
-import {liveNow} from './useMowerState';
+import {knownParams} from './useMowerParams';
+import {liveNow, onState, onWayJustNow, stateNow, type MowerState} from './useMowerState';
 
 interface ActionInfo {
   action_id: string;
   action_name: string;
   // 1/0, not a bool
   enabled: boolean | 0 | 1;
+  // MowBite OS at a start it doesn't take right now: why
+  reason?: string;
 }
 
 // kept for the whole run, actions/json is retained and comes only once
-const store = topicStore<Record<string, boolean>>(TOPIC.actions, {}, (payload) => {
+const store = topicStore<{on: Record<string, boolean>; noStart: string | null}>(TOPIC.actions, {on: {}, noStart: null}, (payload) => {
   const list: ActionInfo[] = JSON.parse(payload.toString());
-  return Object.fromEntries(list.map((a) => [omActionId(a.action_id), !!a.enabled]));
+  const start = list.find((a) => omActionId(a.action_id) === ACTION.startMowing);
+  return {
+    on: Object.fromEntries(list.map((a) => [omActionId(a.action_id), !!a.enabled])),
+    noStart: start && !start.enabled && typeof start.reason === 'string' ? start.reason : null,
+  };
 });
 // for the blade's watch (hooks/useBlade), which listens for the actions on every page: kept first, a page with buttons
 // opened later has them then
@@ -123,19 +132,118 @@ export function heldBack(): CommandNote | null {
 // would read like the answer to the newer
 let sent = 0;
 
+// OpenMower idle after one of these sets off again by itself in its modes that start on their own: its own pause after
+// the stop keeps it there until the next start
+const ENDS_IDLE: string[] = [ACTION.abortUndocking, ACTION.abortDocking];
+const FOLLOW_MS = 90000;
+// the next state that comes, null for none within ms
+const nextState = (ms: number): Promise<MowerState | null> =>
+  new Promise((resolve) => {
+    const done = (s: MowerState | null) => {
+      off();
+      clearTimeout(timer);
+      resolve(s);
+    };
+    const off = onState(done);
+    const timer = setTimeout(() => done(null), ms);
+  });
+async function keepStill() {
+  const mine = sent;
+  const way = onWayJustNow();
+  const tapped = liveNow() ? stateNow()?.current_state : undefined;
+  if (await askRunsMowbiteOs()) return;
+  const say = (text: string, warn = true) => mine === sent && setNote({at: Date.now(), text, warn});
+  const noAnswer = () => say(tr("The mower didn't answer (yet)."));
+  const noEffect = () => say(tr('Too late to stop it. That had no effect.'));
+  const stays = () => say(tr('Stopped. The mower stays where it is until started again.'), false);
+  const byHand = knownParams()[PARAM.automaticMode] === 0;
+  // (the pause only by a current state: from mowing the mower drives home for it)
+  const state = liveNow() ? stateNow() : await nextState(COMMAND_MS);
+  if (mine !== sent) return;
+  if (!state) return void noAnswer();
+  const current = state.current_state;
+  // on its way at the tap and mowing by the time it's known what it is: the stop came too late or it set off again by itself
+  const setOff = current === 'MOWING' && (tapped === 'UNDOCKING' || tapped === 'DOCKING');
+  const at = setOff ? tapped : current;
+  if (at === 'IDLE') {
+    // in the dock since before the stop: a pause would keep it in there unnoticed
+    if (byHand || (state.is_charging && way !== 'UNDOCKING')) return;
+  } else if (at !== 'UNDOCKING' && at !== 'DOCKING') return void noEffect();
+
+  // OpenMower can miss the stop (its wait for the position after undocking doesn't look for one), only its state says
+  // what came of it. pause: set or not, undefined while that isn't answered
+  let now = current;
+  let late = setOff;
+  let pause = byHand ? false : undefined;
+  const end = () => {
+    off();
+    clearTimeout(timer);
+  };
+  // mowing after the stop it missed: stopped as what it does now, once
+  const hold = () => {
+    getMqttClient().publish(withPrefix(TOPIC.action), actionName(ACTION.pause));
+    const done = () => {
+      offHold();
+      clearTimeout(tooLong);
+    };
+    const offHold = onState(({current_state: next}) => {
+      if (mine !== sent) return done();
+      if (next !== 'PAUSED' && next !== 'IDLE') return;
+      done();
+      stays();
+    });
+    const tooLong = setTimeout(() => {
+      done();
+      noEffect();
+    }, COMMAND_MS);
+  };
+  const decide = () => {
+    if (!late && now !== 'IDLE') return;
+    end();
+    if (!pause && now === 'MOWING' && at === 'UNDOCKING') hold();
+    else if (late && pause) say(tr('Too late to stop it. The mower is heading home now and will stay there until started again.'));
+    // (mowing again after its docking was stopped, it set off before a state said idle)
+    else if (late && (byHand || at !== 'DOCKING')) noEffect();
+    else if (pause) stays();
+    else if (!byHand) say(tr('Stopped, but the mower may start again on its own. Press STOP on the mower if you want it to stay stopped.'));
+  };
+  const off = onState(({current_state: next}) => {
+    if (mine !== sent) return end();
+    late ||= next !== 'IDLE' && next !== 'UNDOCKING' && !(next === 'DOCKING' && now === 'DOCKING');
+    now = next;
+    if (pause !== undefined) decide();
+  });
+  const timer = setTimeout(end, FOLLOW_MS);
+  if (byHand) return decide();
+  // (as a command: sent again after a lost connection it could reach a mower that mows by then)
+  const took = knownMethods()?.has(RPC.setParams)
+    ? await callCommand<Record<string, unknown> | null>(RPC.setParams, {params: {[PARAM.manualPause]: true}}, COMMAND_MS).catch(() => null)
+    : null;
+  pause = took?.[PARAM.manualPause] === true;
+  if (mine !== sent) return end();
+  // (idle from before the pause was set can be over: the next state counts then)
+  if (pause) return;
+  if (liveNow()) decide();
+  else noAnswer();
+}
+
 // sends what the action does: as its call where the mower names it in rpc.methods, else the action as ever (OpenMower,
 // MowBite OS before the calls, a list that hasn't come yet). seen: the area and path the tap was meant for, a skip
 // doesn't hit the next one then. never sent again by itself
 export function sendCommand(id: string, seen?: {area?: number; path?: number}) {
+  // (whether it gets there or not, this page doesn't keep the blade on any more)
+  if (id === BLADE_OFF) bladeKeep.stop();
   const cmd = COMMAND[id];
   if (!cmd || !knownMethods()?.has(cmd.method)) {
     ++sent;
     const held = NEEDS_LIVE.includes(id) && heldBack();
     if (held) return setNote(held);
     setNote(null);
+    const online = getMqttClient().connected;
     // plain text, not json. offline it's dropped, not kept for later
-    if (!getMqttClient().connected) setNote({at: Date.now(), text: tr('Not sent, no connection to the mower.'), warn: true});
+    if (!online) setNote({at: Date.now(), text: tr('Not sent, no connection to the mower.'), warn: true});
     getMqttClient().publish(withPrefix(TOPIC.action), actionName(id));
+    if (online && ENDS_IDLE.includes(id)) void keepStill();
     return;
   }
   const params: Record<string, unknown> = {...cmd.params};
@@ -195,12 +303,14 @@ export function useMowerActions(): {
   hasAction: (id: string) => boolean;
   // the mower has it, enabled right now or not
   knowsAction: (id: string) => boolean;
+  // why it doesn't take a start right now, null where it does or doesn't say
+  noStart: string | null;
   publishAction: (id: string, seen?: {area?: number; path?: number}) => void;
 } {
-  const actions = useSyncExternalStore(store.subscribe, store.get, store.initial);
+  const {on: actions, noStart} = useSyncExternalStore(store.subscribe, store.get, store.initial);
 
   const hasAction = useCallback((id: string) => !!actions[id], [actions]);
   const knowsAction = useCallback((id: string) => id in actions, [actions]);
 
-  return {hasAction, knowsAction, publishAction: sendCommand};
+  return {hasAction, knowsAction, noStart, publishAction: sendCommand};
 }

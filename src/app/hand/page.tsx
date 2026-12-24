@@ -2,7 +2,8 @@
 
 import DriveView, {driveStyles as ds, useDrive} from '@/components/DriveView';
 import {BladeIcon, CloseIcon} from '@/components/icons';
-import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
+import PressButton from '@/components/PressButton';
 import {TitleRow} from '@/components/TopWeather';
 import {useBladeOff} from '@/hooks/useBladeOff';
 import {useJustReset} from '@/hooks/useEmergencyReset';
@@ -262,24 +263,21 @@ export default function HandPage() {
   );
   // filled in the stop button's red while the blade turns (or may), plain while it's off: never locked
   const offButton = (
-    <button key="off" className={blade ? ds.urgent : undefined} aria-busy={bladeOffNow.waits || undefined} onClick={switchOff}>
+    <PressButton key="off" className={blade ? ds.urgent : undefined} aria-busy={bladeOffNow.waits || undefined} onPress={switchOff} now>
       <BladeIcon size={18} />
       {tr('Blade off')}
-    </button>
+    </PressButton>
   );
 
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow className={inside ? styles.hideOnPhone : undefined}>
-          <h1>
-            <TitleMark />
-            {tr('Hand mowing')}
-          </h1>
+        <TitleRow back className={inside ? styles.hideOnPhone : undefined} still={inside}>
+          <h1>{tr('Hand mowing')}</h1>
         </TitleRow>
 
         {methods === undefined ? (
-          <p className={styles.dim}>{tr('waiting for the mower…')}</p>
+          <NoConnection />
         ) : !offered ? (
           <section className={styles.card}>
             <p>{tr("This mower doesn't offer mowing by hand as a mode of its own.")}</p>
@@ -322,7 +320,7 @@ export default function HandPage() {
           <section className={styles.card}>
             <p className={styles.dim}>{tr('Drive the mower with the joystick and turn the blade on and off yourself. Nothing is recorded.')}</p>
             <button
-              className={styles.primary}
+              data-primary
               disabled={!agreed || !live || !state || !plainIdle(state) || !!state.emergency || !!startTapped}
               onClick={start}
             >
@@ -353,7 +351,7 @@ export default function HandPage() {
                     {tr('Blade off')}
                   </button>
                 )}
-                <button className={blade ? undefined : styles.primary} onClick={understood}>
+                <button data-primary={!blade || undefined} onClick={understood}>
                   {tr('Understood')}
                 </button>
                 <button className={styles.plain} onClick={() => router.push('/')}>

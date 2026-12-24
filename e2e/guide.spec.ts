@@ -15,3 +15,11 @@ test('the editor guide goes through all its steps', async ({page}) => {
   expect(titles).toContain('Decorate');
   expect(new Set(titles).size).toBe(titles.length);
 });
+
+test('the app guide tells how to turn the push messages on, after the search', async ({page}) => {
+  await page.goto('/guide/app/');
+  for (let i = 0; i < 2; i++) await page.getByRole('button', {name: 'Next'}).last().click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Notifications'})).toBeVisible();
+  await expect(page.getByText('In Settings › App › Notifications, turn on "Send push messages".')).toBeVisible();
+  await expect(page.getByRole('img', {name: 'Notifications'})).toContainText('Subscribe to the topic');
+});

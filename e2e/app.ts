@@ -1,6 +1,6 @@
 import type {DemoPart} from '@/lib/demo/flags';
 import type {World} from '@/lib/demo/world';
-import {expect, test as base, type Page} from '@playwright/test';
+import {expect, test as base, type Locator, type Page} from '@playwright/test';
 
 // With E2E_URL the tests go to a MowBite with a mower or a simulator, else to the built app with the demo mower
 export const SIM = !!process.env.E2E_URL;
@@ -45,8 +45,9 @@ export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
   return page.evaluate((t) => JSON.parse((window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.retained(t)[0][1]), topic);
 };
 
-// the demo mower's state now
+// the demo mower's state now, and its parameters
 export const demoState = async (page: Page) => (await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state;
+export const demoParams = (page: Page) => demoHas<Record<string, unknown>>(page, 'params/json');
 // it's out mowing when the demo opens: sent home, and the way there driven at once
 // the blade by hand in recording mode: on takes two taps, the second counts after a moment
 export async function bladeOn(page: Page, say: (text: string) => string = (text) => text) {
@@ -100,6 +101,14 @@ export const visibleAreas = (page: Page) => page.locator('polygon[data-area]:vis
 // a tab of the tab bar by its page (the links end in a slash in the built app)
 // (the visible one: on a phone the logo, also a link to the overview, isn't shown)
 export const tab = (page: Page, path: string) => page.locator(`nav a[href="${path === '/' ? '/' : `${path}/`}"]:visible`).first();
+
+// to a group of the settings within the app: loading a page anew starts the demo mower over, what was changed is gone
+export async function settings(page: Page, group: string) {
+  await tab(page, '/settings').click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Settings'})).toBeVisible();
+  await page.evaluate((h) => (window.location.hash = h), group);
+  await expect(page.locator(`details#${group}`)).toHaveAttribute('open', '');
+}
 
 export async function openMap(page: Page) {
   await page.goto('/');
@@ -161,6 +170,33 @@ export const handles = (page: Page) =>
 // the outline of the area being edited, to see whether it moved
 export const pickedOutline = (page: Page) =>
   page.evaluate(() => [...document.querySelectorAll('polygon')].find((p) => /selected\b|selected_/.test(p.getAttribute('class') ?? '') && p.getBoundingClientRect().width > 0)?.getAttribute('points') ?? '');
+
+// several fingers by their numbers (playwright's touchscreen has one and only taps): down at a spot, moved, up again
+export async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const on = new Map<number, {x: number; y: number}>();
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', ids: number[]) =>
+    cdp.send('Input.dispatchTouchEvent', {type, touchPoints: ids.map((id) => ({...on.get(id)!, id, radiusX: 4, radiusY: 4}))});
+  return {
+    async down(id: number, at: {x: number; y: number}) {
+      on.set(id, at);
+      await send('touchStart', [...on.keys()]);
+    },
+    async move(id: number, to: {x: number; y: number}) {
+      on.set(id, to);
+      await send('touchMove', [...on.keys()]);
+    },
+    async up(id: number) {
+      // (the last one ends with none left, before that the one that goes is named)
+      await send('touchEnd', on.size > 1 ? [id] : []);
+      on.delete(id);
+    },
+  };
+}
+export async function middle(of: Locator) {
+  const b = (await of.boundingBox())!;
+  return {x: b.x + b.width / 2, y: b.y + b.height / 2};
+}
 
 // a finger: held at from for a moment, then moved to to and let go. playwright's touchscreen only taps
 export async function touchDrag(page: Page, from: {x: number; y: number}, to: {x: number; y: number}, {hold = 450, steps = 12, during}: {hold?: number; steps?: number; during?: () => Promise<void>} = {}) {

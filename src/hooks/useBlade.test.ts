@@ -12,6 +12,7 @@ const mower = vi.hoisted(() => ({
   asked: [] as string[],
   // answers while the off is still being sent, like the demo mower
   answer: null as (() => void) | null,
+  hidden: false,
 }));
 vi.mock('@/lib/mqttClient', () => ({
   onTopic: (topic: string, handler: unknown) => {
@@ -43,11 +44,14 @@ const OFF = 'mower_logic:area_recording/stop_manual_mowing';
 const say = (topic: string, text: string, retained = false) => (mower.topics[topic] as Handler)(Buffer.from(text), topic, retained);
 const list = (enabled: 0 | 1 | null, retained = false) =>
   say('actions/json', JSON.stringify(enabled === null ? [] : [{action_id: OFF, action_name: 'Stop', enabled}]), retained);
+// what went to the mower itself
+const actions = () => mower.sent.filter(([t]) => t === 'om/action');
 const state = (emergency: 0 | 1, mode = 'AREA_RECORDING', retained = false) =>
   say('robot_state/json', JSON.stringify({current_state: mode, emergency, pose: {}}), retained);
 
 let session: Record<string, string>;
 let blade: typeof import('./useBlade');
+let keepOf: typeof import('@/lib/bladeKeep').bladeKeep;
 async function open() {
   // (a page that's gone sends nothing any more)
   vi.clearAllTimers();
@@ -55,6 +59,7 @@ async function open() {
   mower.topics = {};
   mower.asked = [];
   blade = await import('./useBlade');
+  keepOf = (await import('@/lib/bladeKeep')).bladeKeep;
   blade.watchBlade();
 }
 
@@ -66,7 +71,12 @@ beforeEach(async () => {
     setItem: (k: string, v: string) => void (session[k] = v),
     removeItem: (k: string) => void delete session[k],
   });
-  Object.assign(mower, {live: true, connected: true, info: null, kept: null, sent: [], answer: null});
+  Object.assign(mower, {live: true, connected: true, info: null, kept: null, sent: [], answer: null, hidden: false});
+  vi.stubGlobal('document', {
+    get hidden() {
+      return mower.hidden;
+    },
+  });
   await open();
 });
 afterEach(() => {
@@ -190,7 +200,7 @@ describe('the page that switched the blade on', () => {
   const mowing = () => {
     list(0);
     state(0);
-    blade.bladeStarted();
+    blade.bladeStart(() => {});
     list(1);
     state(0);
   };
@@ -199,10 +209,10 @@ describe('the page that switched the blade on', () => {
     mowing();
     vi.advanceTimersByTime(6000);
     state(0);
-    expect(mower.sent).toEqual([]);
+    expect(actions()).toEqual([]);
     vi.advanceTimersByTime(6001);
     state(0);
-    expect(mower.sent).toEqual([['om/action', OFF]]);
+    expect(actions()).toEqual([['om/action', OFF]]);
   });
 
   it('stays that page when it is loaded again, another one is not', async () => {
@@ -211,7 +221,7 @@ describe('the page that switched the blade on', () => {
     vi.advanceTimersByTime(7000);
     list(1, true);
     state(0);
-    expect(mower.sent).toHaveLength(1);
+    expect(actions()).toHaveLength(1);
 
     mower.sent = [];
     session = {};
@@ -220,19 +230,19 @@ describe('the page that switched the blade on', () => {
     state(0);
     vi.advanceTimersByTime(7000);
     state(0);
-    expect(mower.sent).toEqual([]);
+    expect(actions()).toEqual([]);
   });
 
   it('is not told by a start that was held back', () => {
     list(0);
     state(0);
     mower.live = false;
-    blade.bladeStarted();
+    blade.bladeStart(() => {});
     mower.live = true;
     list(1);
     vi.advanceTimersByTime(7000);
     state(0);
-    expect(mower.sent).toEqual([]);
+    expect(actions()).toEqual([]);
   });
 
   it('works without storage', async () => {
@@ -241,6 +251,129 @@ describe('the page that switched the blade on', () => {
     mowing();
     vi.advanceTimersByTime(6001);
     state(0);
-    expect(mower.sent).toHaveLength(1);
+    expect(actions()).toHaveLength(1);
+  });
+});
+
+describe('the word of the page that switched the blade on (docker/bladewatch.awk)', () => {
+  const ON = 'mower_logic:area_recording/start_manual_mowing';
+  const start = () => blade.bladeStart(() => void mower.sent.push(['om/action', ON]));
+  const words = () => mower.sent.filter(([t]) => t === 'om/mowbite/blade/keep').map(([, id]) => id);
+  // seconds go by with a state each
+  const seconds = (n: number, emergency: 0 | 1 = 0, mode = 'AREA_RECORDING') => {
+    for (let i = 0; i < n; i++) {
+      vi.advanceTimersByTime(1000);
+      state(emergency, mode);
+    }
+  };
+  beforeEach(() => {
+    list(0);
+    state(0);
+  });
+
+  it('goes out right before the start, right after it and every second', () => {
+    start();
+    const [[t1, id], second, [t3, after]] = mower.sent;
+    expect([t1, second, t3, after]).toEqual(['om/mowbite/blade/keep', ['om/action', ON], 'om/mowbite/blade/keep', id]);
+    list(1);
+    seconds(10);
+    expect(words()).toEqual(Array(12).fill(id));
+    expect(mower.sent.filter(([t]) => t === 'om/action')).toHaveLength(1);
+  });
+
+  it('has a new id for each start', () => {
+    start();
+    list(1);
+    list(0);
+    start();
+    expect(new Set(words()).size).toBe(2);
+  });
+
+  it('never from a page that did not switch it on, nor on MowBite OS or without a fresh state', () => {
+    list(1);
+    seconds(5);
+    expect(words()).toEqual([]);
+    mower.live = false;
+    start();
+    expect(words()).toEqual([]);
+    mower.live = true;
+    mower.info = {name: 'MowBite OS'};
+    start();
+    seconds(5);
+    expect(words()).toEqual([]);
+    // (the start itself goes out either way, what holds it back is told there)
+    expect(mower.sent.filter(([, a]) => a === ON)).toHaveLength(2);
+  });
+
+  it.each([
+    ['the page hidden', () => void (mower.hidden = true)],
+    ['an emergency stop', () => state(1)],
+    ['the off the mower tells', () => list(0)],
+    ['its own off', () => keepOf.stop()],
+  ])('is over for good with %s', (_, end) => {
+    start();
+    list(1);
+    seconds(3);
+    end();
+    vi.advanceTimersByTime(1000);
+    const n = words().length;
+    mower.hidden = false;
+    list(1);
+    seconds(5);
+    expect(words()).toHaveLength(n);
+  });
+
+  it('is over with the mode', () => {
+    start();
+    list(1);
+    seconds(3);
+    seconds(1, 0, 'IDLE');
+    const n = words().length;
+    seconds(10, 0, 'IDLE');
+    seconds(3);
+    expect(words()).toHaveLength(n);
+  });
+
+  it('pauses without a fresh state and goes on within 6 s, not later', () => {
+    start();
+    list(1);
+    seconds(2);
+    const n = words().length;
+    mower.live = false;
+    vi.advanceTimersByTime(4000);
+    expect(words()).toHaveLength(n);
+    mower.live = true;
+    seconds(1);
+    expect(words()).toHaveLength(n + 1);
+    mower.live = false;
+    vi.advanceTimersByTime(7000);
+    mower.live = true;
+    seconds(5);
+    expect(words()).toHaveLength(n + 1);
+  });
+
+  it('knows the blade the container switched off by the id, only its own, until the next start', () => {
+    const taken = (id: string) => say('mowbite/blade/off', JSON.stringify({id}), true);
+    start();
+    list(1);
+    taken('someone-elses');
+    expect(blade.bladeTaken()).toBe(false);
+    taken(words()[0]);
+    expect(blade.bladeTaken()).toBe(true);
+    start();
+    expect(blade.bladeTaken()).toBe(false);
+  });
+
+  it('also after the page was loaded again, not after it was left', async () => {
+    start();
+    const id = words()[0];
+    await open();
+    blade.watchTaken();
+    say('mowbite/blade/off', JSON.stringify({id}), true);
+    expect(blade.bladeTaken()).toBe(true);
+    seconds(3);
+    expect(words()).toHaveLength(2);
+    blade.bladeLeft();
+    expect(blade.bladeTaken()).toBe(false);
   });
 });

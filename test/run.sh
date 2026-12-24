@@ -118,6 +118,7 @@ while [ $((10#$(date +%S))) -gt 40 ]; do sleep 1; done
 D=$(dow "$DAY") M=$(hm "$DAY")
 BATCH=8
 AREAS='{"areas":[{"id":"front","properties":{"type":"mow"},"outline":[]},{"id":"back","properties":{"type":"mow"},"outline":[]}]}'
+NAV_AREAS='{"areas":[{"id":"front","properties":{"type":"mow"},"outline":[]},{"id":"path","properties":{"type":"nav"},"outline":[]},{"id":"back","properties":{"type":"mow"},"outline":[]}]}'
 start start "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@"
 start disabled "$(state)" "$(base "$DAY" | sed 's/^enabled 1/enabled 0/')"$'\n'"plan @D@ @M@"
 start otherday "$(state)" "$(base "$DAY")"$'\n'"plan $((D % 7 + 1)) $M"
@@ -139,6 +140,12 @@ start angle "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/m
 start stays "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" MOWER=stays "NOTIFY=${NOTIFY/schedule_skipped/done}"
 start refused "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" MOWER=refuses
 start areas "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" "MAP=$AREAS" AREA=back
+# OpenMower before 1.3.0, without events: the area by its number in the state. a newer one goes by its events alone
+OLD='VERSION={"version":1}'
+start oldareas "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" "MAP=$NAV_AREAS" "$OLD" 'INDEXES=0 1'
+start oldpaused "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@"$'\n'"pause $(day "$DAY") back" "MAP=$NAV_AREAS" "$OLD" 'INDEXES=1'
+start oldnextjob "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" "MAP=$NAV_AREAS" "$OLD" 'INDEXES=0 1 0 1'
+start newareas "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" "MAP=$AREAS" AREA=back 'INDEXES=0 1'
 # no map to be read: the area the plan doesn't pick is skipped all the same
 start nomap "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ front" AREA=back
 # its own start that takes 12 s to reach the broker
@@ -208,6 +215,8 @@ start fullown "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" BROKEN=/tmp/start.o
 start noweather "$(state)" "$(base "$DAY" | sed 's/^skipforecast 0/skipforecast 1\nskipcold 1/')"$'\n'"plan @D@ @M@" WGET=fail
 # taken out of the dock while its mowing direction is set: no start
 start lifted "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/mower_logic/mow_angle_offset":5}' LIFT=1
+start liftedback "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/mower_logic/mow_angle_offset":5}' LIFT=1 LIFT_BACK=12
+start hushed "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30" 'PARAMS={"/mower_logic/mow_angle_offset":5}' HUSH=14
 # the plan's direction without the usual one to go back to, and the usual one not taken back
 start anglenone "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@ angle=30"
 start angleback2 "$(state)" "$(base "$DAY")"$'\n'"plan @D@ @M@" 'PARAMS={"/mower_logic/mow_angle_offset":30}' ANGLE_NORMAL=7 NOSET=1
@@ -276,6 +285,12 @@ gets angle '^rpc/request .*"params":\{"/mower_logic/mow_angle_offset":30\}' &&
   ok "scheduler: the plan's direction set before the start" || bad "scheduler: the plan's direction set before the start" "$(sent angle)"
 expect "scheduler: the usual direction kept for later" "$(docker exec mbt-angle cat /data/angle.normal 2> /dev/null)" 5
 logs "scheduler: the areas the plan doesn't pick are skipped" areas '^skipped_area back$'
+logs "scheduler: without events the area comes from the state" oldareas '^skipped_area back$'
+logs "scheduler: without events a paused area too" oldpaused '^paused_area back$'
+logs "scheduler: a new job after it" oldnextjob '^skipped_area back$'
+sleep 12
+skips() { sent "$1" | grep -c '^action mower_logic:mowing/skip_area$'; }
+expect "scheduler: told once each, a new job isn't touched" "$(skips oldareas) $(skips oldpaused) $(skips oldnextjob) $(skips newareas)" '1 1 1 1'
 gets areas '^action mower_logic:mowing/skip_area$' && ok "scheduler: the mower told to skip it" ||
   bad "scheduler: the mower told to skip it" "$(sent areas)"
 logs "scheduler: with no map the area is skipped for safety" nomap '^map_unread back$' 60
@@ -400,6 +415,8 @@ logs "scheduler: weather that didn't come is logged" noweather '^started'
 expect "scheduler: both, and started" "$(slog noweather | sed 's/ at=.*//' | tr '\n' '|')" 'weather_unknown forecast|weather_unknown cold|started 90|'
 logs "scheduler: taken out of the dock just before the start" lifted '^skip_not_docked( at=[0-9:]+)?$'
 expect "scheduler: and not started" "$(sent lifted | grep -c start_mowing)" 0
+expect "scheduler: said once, and not started either once it's back in the dock" "$(slog liftedback | sed 's/ at=.*//' | tr '\n' '|') $(sent liftedback | grep -c start_mowing)" 'skip_not_docked| 0'
+expect "scheduler: not heard from for a moment just before the start, it waits and says nothing" "$(slog hushed | sed 's/ at=.*//' | tr '\n' '|') $(sent hushed | grep -c start_mowing)" 'started 90| 1'
 logs "scheduler: no own direction without the usual one" anglenone '^angle_failed 30( at=[0-9:]+)?$'
 sent anglenone | grep -q mow_angle_offset && bad "scheduler: and not turned" "$(sent anglenone)" || ok "scheduler: and not turned"
 logs "scheduler: the usual direction not taken back" angleback2 '^angle_failed 7( at=[0-9:]+)?$'
@@ -492,6 +509,64 @@ for i in "${!STOPS[@]}"; do
   expect "stop time: ${STOPS[$i]%%|*}" "$(sed -n "$((i + 1))p" <<< "$got")" "${STOPS[$i]##*|}"
 done
 
+# --- the watch over the blade of mowing by hand ---
+
+# a broker of its own, one case starts it again
+docker run -d --name mbt-mq2 --label "$LABEL" --network "$NET" "$BROKER" mosquitto -c /mosquitto-no-auth.conf > /dev/null || exit 1
+ID=aaaaaaaa-0001
+# blade <case> <steps> [VAR=value ...]: see blade.sh
+blade() {
+  local name=$1 steps=$2 e envs=()
+  shift 2
+  for e in "$@"; do envs+=(-e "$e"); done
+  docker run -d --name "mbt-blade$name" --label "$LABEL" --network "$NET" -v "$PWD/test:/t:ro" -e MOWER_MQTT_HOST=mbt-mq \
+    -e "MOWER_MQTT_PREFIX=blade$name/" -e "STEPS=$steps" "${envs[@]}" --entrypoint sh "$IMAGE" /t/blade.sh > /dev/null
+}
+offs() { docker exec "mbt-blade$1" sh -c 'wc -l < /tmp/offs'; }
+on() { docker exec "mbt-blade$1" cat /tmp/blade; }
+# what's retained about the blade switched off
+told() { timeout 5 docker exec "mbt-blade$1" mosquitto_sub -h "${2:-mbt-mq}" -t "blade$1/mowbite/blade/off" -C 1 -W 2 2> /dev/null; }
+finished() {
+  local i
+  for ((i = 0; i < 90; i++)); do
+    docker exec "mbt-blade$1" test -f /tmp/done 2> /dev/null && return
+    sleep 1
+  done
+  bad "blade: case $1 didn't end"
+}
+blade gone "pub mowbite/blade/keep -m $ID; blade 1; app 4 $ID; sleep 5; now; sleep 14" DEAF=2
+blade there "pub mowbite/blade/keep -m $ID; blade 1; app 20 $ID; now"
+blade never "blade 1; sleep 12"
+blade kept "pub mowbite/blade/keep -r -m $ID; watch_off; blade 1; watch_on; sleep 12"
+blade bad 'blade 1; for i in short "aaaaaaaa\";touch /tmp/hit;\"" "aaaaaaaa\$(touch /tmp/hit)" "aaaaaaaa\`touch /tmp/hit\`" "aaaaaaaa
+0 bladebad/robot_state/json x"; do app 1 "$i"; done; sleep 10'
+blade restart "pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; watch_off; watch_on; sleep 3; now; sleep 7"
+blade restartthere "pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; watch_off; watch_on; app 12 $ID; now"
+blade restartother "pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; watch_off; watch_on; sleep 10; now; blade 1; sleep 10"
+blade os "pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; sleep 10" OS_KNOWN=params
+blade unwritable "chmod 500 /data; pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; sleep 10; ls /data > /tmp/now"
+blade broker "pub mowbite/blade/keep -m $ID; blade 1; app 3 $ID; : > /tmp/ready; sleep 20" MOWER_MQTT_HOST=mbt-mq2
+for ((i = 0; i < 30; i++)); do docker exec mbt-bladebroker test -f /tmp/ready 2> /dev/null && break; sleep 0.5; done
+docker restart -t 1 mbt-mq2 > /dev/null
+for c in gone there never kept bad restart restartthere restartother os broker; do finished $c; done
+# as it was when the case said so
+then_() { docker exec "mbt-blade$1" cat /tmp/now; }
+expect "blade: off 6 s after the app was heard last, not before" "$(then_ gone), $(on gone)" '1 0, 0'
+expect "blade: again until the mower confirms it, then no more" "$(offs gone)" 3
+expect "blade: only the off of mowing by hand, nothing else" "$(docker exec mbt-bladegone sort -u /tmp/offs)" mower_logic:area_recording/stop_manual_mowing
+expect "blade: whose it was stays on the broker" "$(told gone)" "{\"id\":\"$ID\"}"
+expect "blade: a line in the container's log for it" "$(docker exec mbt-bladegone grep -c 'blade off' /tmp/watch.log)" 1
+expect "blade: left alone while the app is heard" "$(then_ there)" '1 0'
+expect "blade: left alone without a word of an app" "$(on never) $(offs never)" '1 0'
+expect "blade: a word the broker kept is none" "$(on kept) $(offs kept)" '1 0'
+expect "blade: what is no id is passed over, nothing of it runs" "$(on bad) $(offs bad) $(docker exec mbt-bladebad ls /tmp/hit 2> /dev/null)" '1 0 '
+expect "blade: off too when the container started again meanwhile" "$(then_ restart), $(on restart)" '1 0, 0'
+expect "blade: left alone when the app is still there after that" "$(then_ restartthere)" '1 0'
+expect "blade: someone else's can go off once after a restart, not again" "$(then_ restartother), $(on restartother) $(offs restartother)" '0 1, 1 1'
+expect "blade: not on MowBite OS" "$(on os) $(offs os)" '1 0'
+expect "blade: off with a /data that can't be written too" "$(on unwritable) $(then_ unwritable | grep -c armed)" '0 0'
+expect "blade: off after the broker started again" "$(on broker) $(told broker mbt-mq2)" "0 {\"id\":\"$ID\"}"
+
 # --- the parameters kept by the app ---
 
 # (and one the app doesn't offer: never set)
@@ -509,6 +584,31 @@ gets keepplan '"params":\{"/mower_logic/mow_angle_offset":7\}' 30 && ok "params:
   bad "params: the kept direction with a plan of its own" "$(sent keepplan)"
 sent keepturned | grep -q 'mow_angle_offset' && bad "params: a direction a start turned left alone" "$(sent keepturned)" ||
   ok "params: a direction a start turned left alone"
+# OpenMower started again, back at its file's value: set at once, not with the next minute, and again until it takes it
+MODE=/mower_logic/automatic_mode
+mode() { docker exec "mbt-$1" sh -c 'mosquitto_pub -h "$MOWER_MQTT_HOST" -t "${MOWER_MQTT_PREFIX}params/json" -r -m "{\"$1\":$2}"' _ "$MODE" "$2"; }
+connects() { docker exec "mbt-$1" sh -c 'mosquitto_pub -h "$MOWER_MQTT_HOST" -t "${MOWER_MQTT_PREFIX}version/json" -r -m "{\"version\":\"v1.6.0\"}"'; }
+for c in keepback keepdeaf keepnew; do
+  start "$c" "$(state)" "" RUN=/params.sh "PARAMS={\"$MODE\":0}" "KEEP=enabled 1
+$MODE 0" "$([ "$c" = keepdeaf ] && echo SETFAILS=2 || echo SETFAILS=0)"
+done
+sleep 12
+for c in keepback keepdeaf; do connects "$c"; done
+sleep 1
+for c in keepback keepdeaf; do mode "$c" 2; done
+# (set in the app: it's kept a moment after the mower has it)
+mode keepnew 1
+sleep 1
+docker exec mbt-keepnew sh -c 'printf "enabled 1\n%s 1\n" "$1" > /data/params.txt' _ "$MODE"
+gets keepback "\"params\":\{\"$MODE\":0\}" 10 && ok "params: set again at once when OpenMower started again" ||
+  bad "params: set again at once when OpenMower started again" "$(sent keepback)"
+# (and then changed by somebody else, another MowBite that keeps its own: once a minute at most)
+mode keepback 2
+sleep 15
+expect "params: a change without a start of OpenMower isn't set back at once" "$(sent keepback | grep -c params.set)" 1
+n=$(sent keepdeaf | grep -c params.set)
+[ "$n" -ge 3 ] && ok "params: again soon while it doesn't take it" || bad "params: again soon while it doesn't take it" "$n: $(sent keepdeaf)"
+expect "params: one just set in the app isn't set back" "$(sent keepnew | grep -c params.set)" 0
 start keepknown "$(state)" "" RUN=/params.sh 'PARAMS={"/mower_logic/mow_angle_offset":5}' "KEEP=$KEEP" "METHODS=$OS_METHODS" \
   UNANSWERED=system.info OS_KNOWN=params
 gets keepos '"method":"system.info"' 30 && sleep 3
@@ -907,6 +1007,90 @@ docker start mbt-web > /dev/null
 sizes() { docker exec mbt-web sh -c 'wc -l < /data/stats/hours; wc -l < /data/battery.log; wc -l < /data/battery-health.log' | tr '\n' ' '; }
 for _ in $(seq 30); do [ "$(sizes)" = '10000 2000 4000 ' ] && break; sleep 1; done
 expect "the logs in /data kept to their size" "$(sizes)" '10000 2000 4000 '
+
+# --- the count, to a counter of the test's own (it notes what it got) and an updater that answers ---
+
+docker run -d --name mbt-counter --label "$LABEL" --network "$NET" -v "$PWD/test/counter:/c:ro" \
+  --entrypoint httpd "$IMAGE" -f -p 8080 -h /c > /dev/null
+COUNTER=MOWBITE_COUNT_URL=http://mbt-counter:8080/cgi-bin/count
+BATCH=
+start count "$(state)" '' RUN=/count.sh "$COUNTER"
+start countupd "$(state)" '' RUN=/count.sh "$COUNTER" UPDATER_URL=http://mbt-counter:8080
+start countsim "$(state)" '' RUN=/count.sh "$COUNTER" 'METHODS={"jsonrpc":"2.0","result":["sim.reset"],"id":"@ID@"}'
+start countos "$(state)" '' RUN=/count.sh "$COUNTER" 'METHODS={"jsonrpc":"2.0","result":["system.info"],"id":"@ID@"}' \
+  'INFO={"jsonrpc":"2.0","result":{"name":"mowbite-os"},"id":"@ID@"}'
+start countoff "$(state)" '' RUN=/count.sh "$COUNTER"
+docker exec mbt-countoff sh -c 'echo "enabled 0" > /data/count.conf'
+docker exec mbt-count sh -c 'echo "{\"version\":\"1.5.0-beta.6\",\"level\":6}" > /www/version.json'
+sleep 3
+got() { docker exec mbt-counter cat /tmp/got 2> /dev/null; }
+for c in countupd countsim countos countoff count; do docker exec "mbt-$c" /count.sh once; done
+id=$(docker exec mbt-count cat /data/count.id)
+expect "count: a random ID of 32 hex" "$(grep -Ecx '[0-9a-f]{32}' <<< "$id")" 1
+expect "count: only the mower nothing else counts reports, with its five fields" "$(got)" \
+  "{\"id\":\"$id\",\"system\":\"app\",\"platform\":\"openmower\",\"version\":\"1.5.0-beta.6\",\"channel\":\"beta\"}"
+expect "count: under 512 bytes" "$(($(got | wc -c) < 512))" 1
+expect "count: switched off, no ID is made" "$(docker exec mbt-countoff ls /data/count.id 2> /dev/null)" ''
+docker exec mbt-count /count.sh once
+expect "count: once a day" "$(got | wc -l)" 1
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: the next day again, with the same ID" "$(got | sed -n 2p | grep -c "\"id\":\"$id\"")" 1
+docker exec -u root mbt-count mv /usr/bin/openssl /usr/bin/openssl.away
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: nothing without openssl (no certificate check)" "$(got | wc -l)" 2
+docker exec -u root mbt-count mv /usr/bin/openssl.away /usr/bin/openssl
+# OpenMower's mode, passed on to the updater as it's sent, nothing else as a mode
+to_updater() {
+  docker exec mbt-countupd sh -c 'printf "%s" "$2" | REQUEST_METHOD=POST QUERY_STRING=$1 CONTENT_LENGTH=${#2} /www/cgi-bin/update | tail -n 1' - "$1" "$2"
+}
+expect "updater: a mode is passed on" "$(to_updater mode 'automatic_mode 2')" ok
+expect "updater: an empty one and one too long aren't" "$(to_updater mode '') $(to_updater mode "$(printf '%0201d' 0)")" 'bad bad'
+expect "updater: it got the one line" "$(docker exec mbt-counter cat /tmp/sent)" 'mode: automatic_mode 2'
+# off holds for both: an updater's off stays once it's gone, a new updater is switched off once
+upd() { docker exec mbt-counter sh -c "$1"; }
+look() { docker exec mbt-countupd /count.sh once; docker exec mbt-countupd cat /data/count.conf 2> /dev/null || echo unset; }
+was=$(got | wc -l)
+expect "count: an updater that counts leaves the switch as it is" "$(look)" unset
+upd 'echo 0 > /tmp/count'
+expect "count: an updater's off is taken over" "$(look)" 'enabled 0'
+upd ': > /tmp/gone'
+expect "count: and stays without the updater, nothing sent" "$(look) $(got | wc -l)" "enabled 0 $was"
+upd 'rm /tmp/gone; echo 1 > /tmp/count; : > /tmp/sent'
+expect "count: a new updater is switched off" "$(look) $(upd 'cat /tmp/count /tmp/sent')" $'enabled 0 0\nconf: count 0'
+upd 'echo 1 > /tmp/count'
+expect "count: once, on again there was the owner" "$(look) $(upd 'cat /tmp/count')" 'enabled 0 1'
+docker exec mbt-countupd sh -c 'printf "enabled 1" | REQUEST_METHOD=POST CONTENT_LENGTH=9 /www/cgi-bin/count' > /dev/null
+expect "count: switched on again nothing is left of it" "$(docker exec mbt-countupd ls /data | grep -c 'count\.\(told\|id\)')" 0
+docker stop mbt-counter > /dev/null
+docker exec mbt-count sh -c 'echo 2000-01-01 > /data/count.day'
+docker exec mbt-count /count.sh once
+expect "count: a report that fails waits for tomorrow" "$(docker exec mbt-count cat /data/count.day)" "$(date -u +%F)"
+
+# --- https from the container: wget checks the certificate (through openssl), against a server of the test's own ---
+docker exec mbt-count sh -c 'cd /tmp &&
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout ca.key -out ca.pem -days 2 -subj /CN=mbt-ca &&
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout s.key -out s.csr -subj /CN=localhost &&
+  echo subjectAltName=DNS:localhost > ext &&
+  openssl x509 -req -in s.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out s.pem -days 2 -extfile ext' > /dev/null 2>&1
+docker exec -d mbt-count openssl s_server -quiet -accept 8443 -cert /tmp/s.pem -key /tmp/s.key -www
+sleep 1
+tls() { docker exec mbt-count sh -c "$1 wget -q -T 5 -O /dev/null $2" > /dev/null 2>&1 && echo taken || echo refused; }
+expect "tls: a certificate of an unknown CA is refused" "$(tls '' https://localhost:8443/)" refused
+expect "tls: the same with its CA known is taken" "$(tls SSL_CERT_FILE=/tmp/ca.pem https://localhost:8443/)" taken
+expect "tls: a name other than the certificate's is refused" "$(tls SSL_CERT_FILE=/tmp/ca.pem https://127.0.0.1:8443/)" refused
+expect "tls: the CA certificates are in the image" "$(docker exec mbt-count sh -c 'test -s /etc/ssl/certs/ca-certificates.crt && echo yes')" yes
+
+# (a new port since its restart above)
+K=http://127.0.0.1:$(docker port mbt-web 8080 | head -n1 | sed 's/.*://')/cgi-bin/count
+expect "count: on from the start" "$(curl -s "$K")" 'enabled 1'
+docker exec mbt-web sh -c 'echo 0123456789abcdef0123456789abcdef > /data/count.id'
+expect "count: something else is turned down, it stays on" "$(code --data-binary 'enabled 2' "$K") $(curl -s "$K")" '400 enabled 1'
+expect "count: switched off" "$(curl -s --data-binary 'enabled 0' "$K")" 'enabled 0'
+expect "count: off deletes the ID" "$(docker exec mbt-web ls /data/count.id 2> /dev/null)" ''
+expect "count: on again" "$(curl -s --data-binary 'enabled 1' "$K")" 'enabled 1'
+expect "count: not from a second copy (MOWBITE_SCHEDULER=off)" "$(docker exec mbt-web ps -o args | grep -c '[c]ount.sh')" 0
 
 echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

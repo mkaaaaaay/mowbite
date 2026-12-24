@@ -40,6 +40,9 @@ export const BACK_FAILED: Record<BackFailed, string> = {
 };
 // these go on from where they stopped
 export const BACK_GOES_ON: BackFailed[] = ['stop', 'back', 'keep'];
+// what OpenMower does once it runs again, before every way back
+export const BACK_STARTS =
+  "After that, OpenMower uses its schedule from before the switch again. If a start is scheduled or OpenMower is in automatic mode, the mower will start moving on its own. The locks from MowBite OS don't apply in OpenMower.";
 // what OpenMower got of the map at the last way back
 export const BACK_MAP: Record<BackMap, string> = {
   os: 'OpenMower got the map of MowBite OS.',

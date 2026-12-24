@@ -38,15 +38,8 @@
   margin: 0;
 }
 
-.fold {
-  flex: none;
+.head::after {
   margin-left: auto;
-  color: var(--text-secondary);
-  transition: transform var(--dur-fast, 0.15s) ease;
-}
-
-.head[aria-expanded='true'] > .fold {
-  transform: rotate(180deg);
 }
 
 .ports {

@@ -155,7 +155,7 @@
   max-width: 330px;
   border-radius: 10px;
   border: 1px solid var(--card-border);
-  background: var(--well);
+  background: var(--map-ground);
 }
 
 .lawn * {

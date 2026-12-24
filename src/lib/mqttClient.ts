@@ -135,23 +135,6 @@ export function noteMqtt(said: 'openmower' | {mqtt?: number}) {
 // what the broker says to a login it doesn't take: 3.1.1 5, MQTT 5 0x86 or 0x87
 const REFUSED = [5, 0x86, 0x87];
 
-// a connection without an access turned down: only the broker's listener for the mower's own Wi-Fi does that, a device
-// signs in elsewhere first
-let away = false;
-const awayListeners = new Set<() => void>();
-function setAway(now: boolean) {
-  if (away === now) return;
-  away = now;
-  awayListeners.forEach((l) => l());
-}
-export const turnedAway = {
-  subscribe(l: () => void) {
-    awayListeners.add(l);
-    return () => awayListeners.delete(l);
-  },
-  get: () => away,
-};
-
 // the access kept for the mower this broker showed last (logged in on MowBite OS), read anew for every try: another tab
 // may have logged in or out meanwhile
 function takeAccess(o: Pick<IClientOptions, 'username' | 'password'>) {
@@ -220,7 +203,6 @@ function connect(): MqttClient {
     connectedVersion = c.options.protocolVersion ?? 4;
     acked = true;
     shut = 0;
-    setAway(false);
     accessConnected(c.options.password ? String(c.options.password) : null);
   });
   c.on('error', (e) => {
@@ -231,7 +213,6 @@ function connect(): MqttClient {
       c.options.username = c.options.password = undefined;
       return;
     }
-    if (refused) setAway(true);
     if (c.options.protocolVersion !== 5 || nextVersion !== 5 || acked || !('code' in e) || typeof e.code !== 'number' || e.code <= 0) return;
     // (mqtt.js tries again a second later, with 3.1.1 then)
     back();

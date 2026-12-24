@@ -154,7 +154,7 @@ export function readPaths(s: string | undefined): Record<string, CalibPath> {
 
 // why only a calibration is turned down, in words
 export const calibRefused = (why: string) =>
-  why === 'changed_since' ? tr('Not reset: sound settings were written since then, the earlier copy would undo them.') : null;
+  why === 'changed_since' ? tr('Not reset: sound settings or the mode were changed since then. The earlier backup would overwrite them.') : null;
 
 // what it wrote last (calib_last "<unix> <path> <old> <new> ..."), for "last calibration"
 export interface CalibLast {

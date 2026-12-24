@@ -15,10 +15,11 @@ import {soundLanguageText} from '@/lib/openMowerSounds';
 import {MANUAL} from '@/lib/manualMowing';
 import {DOCK_TEST_REACH, DOCK_TEST_RUNS, LEFT_OUT_API, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
+import {BellIcon, SearchIcon, SpeakerIcon} from '@/components/icons';
 import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
-// the dashboard's values, the stop button, the login, the cameras, mowing by hand, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
+// the dashboard's values, the push messages, the stop button, the login, the cameras, mowing by hand, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
 
 const DUR = SCREEN_LOOP;
 const {card, field, well, text, dim, accent, onAccent} = PAINT;
@@ -120,6 +121,93 @@ function AddArt() {
       <text x={98} y={155} fontSize={12} textAnchor="middle" style={onAccent}>
         {tr('Add mower')}
       </text>
+    </Scene>
+  );
+}
+
+// the search at the top of the settings: a word typed, the hit under it tapped
+function SearchArt() {
+  const hit = `${tr('Sounds')} › ${tr('Talk volume')}`;
+  return (
+    <Scene label={tr('Find a setting')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={24} y={42} fontSize={18} fontWeight={600} style={text}>
+        {tr('Settings')}
+      </text>
+      <rect x={24} y={56} width={272} height={32} rx={16} style={field} />
+      <rect x={24} y={56} width={272} height={32} rx={16} fill="none" stroke="var(--accent)" opacity={0}>
+        {appear(0.12)}
+      </rect>
+      <g transform="translate(36 64)" style={{color: 'var(--text-secondary)'}}>
+        <SearchIcon size={16} />
+      </g>
+      <text x={60} y={76.5} fontSize={12} style={dim}>
+        {anim('opacity', DUR, [0, 0.25, 0.28, 1], [1, 1, 0, 0])}
+        {tr('Search settings')}
+      </text>
+      <text x={60} y={76.5} fontSize={12} style={text} opacity={0}>
+        {appear(0.28)}
+        {tr('volume')}
+      </text>
+      <g opacity={0}>
+        {appear(0.4)}
+        <rect x={24} y={98} width={272} height={34} rx={8} style={field}>
+          {tap(0.75)}
+        </rect>
+        <g transform="translate(36 107)" style={{color: 'var(--text-secondary)'}}>
+          <SpeakerIcon size={16} />
+        </g>
+        <text x={62} y={119.5} fontSize={12} style={text}>
+          {hit}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+// the push messages: switched on, the first two steps, then a test sent and the bell for it
+function NotifyArt() {
+  const step = (n: number, y: number, label: string, at: number) => (
+    <g opacity={0}>
+      {appear(at)}
+      <circle cx={38} cy={y} r={11} style={{...accent, fillOpacity: 0.25, stroke: 'var(--accent)'}} />
+      <text x={38} y={y + 4} fontSize={11} fontWeight={700} textAnchor="middle" style={text}>
+        {n}
+      </text>
+      <text x={60} y={y + 4} fontSize={12} style={text}>
+        {label}
+      </text>
+    </g>
+  );
+  return (
+    <Scene label={tr('Notifications')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={26} y={45} fontSize={13} fontWeight={600} style={text}>
+        {tr('Send push messages')}
+      </text>
+      <rect x={256} y={30} width={38} height={22} rx={11} style={well} />
+      <rect x={256} y={30} width={38} height={22} rx={11} style={accent} opacity={0}>
+        {appear(0.15)}
+      </rect>
+      <circle cx={283} cy={41} r={8} style={{fill: '#fff'}}>
+        {anim('cx', DUR, [0, 0.15, 0.2, 1], [267, 267, 283, 283])}
+      </circle>
+      {step(1, 82, tr('Install the ntfy app'), 0.3)}
+      {step(2, 112, tr('Subscribe to the topic'), 0.45)}
+      <g opacity={0}>
+        {appear(0.6)}
+        <g>
+          {tap(0.72)}
+          <rect x={26} y={138} width={130} height={32} rx={16} style={accent} />
+          <text x={91} y={158} fontSize={12} textAnchor="middle" style={onAccent}>
+            {tr('Send a test')}
+          </text>
+        </g>
+      </g>
+      <g opacity={0} transform="translate(262 138)" style={{color: 'var(--accent)'}}>
+        {appear(0.82)}
+        <BellIcon size={32} />
+      </g>
     </Scene>
   );
 }
@@ -507,7 +595,7 @@ function BackArt() {
 
 const BACK_STEP: GuideStep = {
   title: 'Back to OpenMower',
-  text: "While MowBite OS runs in place of OpenMower, Settings › Software and data › Updates offers Back to OpenMower. It works only while the mower is idle in the dock with the blade off and no emergency stop on. Leave it in the dock until it's done, that takes a few minutes. OpenMower gets MowBite OS's map without what it can't take. If that would let OpenMower mow areas that aren't meant to be mowed, it gets its map from before the switch instead. Then the app finds the mower at the same address again, otherwise the updater's own page shows how far it got. To go back to MowBite OS, tap Switch to MowBite OS on the MowBite OS card in the updates.",
+  text: "While MowBite OS runs in place of OpenMower, Settings › Software and data › Updates offers Back to OpenMower. It works only while the mower is idle in the dock with the blade off and no emergency stop on. Leave it in the dock until it's done, that takes a few minutes. OpenMower gets MowBite OS's map without what it can't take. If that would let OpenMower mow areas that aren't meant to be mowed, it gets its map from before the switch instead. Then the app finds the mower at the same address again, otherwise the updater's own page shows how far it got. To go back to MowBite OS, open \"MowBite OS\" in Updates and tap \"Switch to MowBite OS\".",
   Art: BackArt,
 };
 
@@ -569,8 +657,18 @@ const LOGIN_STEP: GuideStep = {
 const STEPS: GuideStep[] = [
   {
     title: 'Your dashboard',
-    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. You pick which values it shows in Settings › App › Appearance › Dashboard: check or uncheck each one. One that's off still shows while it warns.",
+    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. You pick which values it shows in Settings › App › Appearance › Dashboard: check or uncheck each one. One that's off still shows while it warns. Next to each page title, you can see what the mower is doing. Tap there to go to the dashboard. During an emergency stop, the Dashboard tab turns red.",
     Art: ValuesArt,
+  },
+  {
+    title: 'Find a setting',
+    text: 'At the top of Settings, use Search settings to find an option by name, such as “volume”. Tap a result to jump straight to it.',
+    Art: SearchArt,
+  },
+  {
+    title: 'Notifications',
+    text: 'In Settings › App › Notifications, turn on "Send push messages". Install the ntfy app, subscribe to the topic, and send a test message.',
+    Art: NotifyArt,
   },
   {
     title: 'More than one mower',
@@ -610,7 +708,7 @@ export default function AppGuidePage() {
     },
   };
   const steps = [
-    ...STEPS.slice(0, 1),
+    ...STEPS.slice(0, 3),
     ...(stop ? [STOP_STEP] : []),
     ...(login ? [LOGIN_STEP] : []),
     ...(alarm ? [ALARM_STEP] : []),
@@ -623,7 +721,7 @@ export default function AppGuidePage() {
     ...(api >= LEFT_OUT_API ? [LEFT_OUT_STEP] : []),
     ...(back ? [BACK_STEP] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
-    ...STEPS.slice(1),
+    ...STEPS.slice(3),
     SUPPORT_STEP,
   ];
   return <Guide steps={steps} done={{label: 'To the dashboard', href: '/'}} />;

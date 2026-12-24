@@ -2,30 +2,27 @@
 
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
-import {RadialGauge, TempGauge} from '@/components/gauges';
+import {RadialGauge} from '@/components/gauges';
 import {BatteryIcon, TurnIcon} from '@/components/icons';
 import InfoTip from '@/components/InfoTip';
+import NoConnection from '@/components/NoConnection';
 import {isTemperature, tempItems} from '@/lib/dashboard';
 import Sparkline from '@/components/Sparkline';
 import {useBatteryLevel} from '@/hooks/useBatteryLevel';
-import {useEmergencyReasons} from '@/hooks/useEmergencyReasons';
-import {emergencySince} from '@/lib/roslog';
 import {useMowerSensors, type SensorInfo} from '@/hooks/useMowerSensors';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
 import {keptOnMower, useSensorHistory, type Sample} from '@/hooks/useSensorHistory';
-import {useState, useSyncExternalStore} from 'react';
+import {useMemo, useState, useSyncExternalStore} from 'react';
 import {bladeState, outOfRange, passedLimit} from '@/lib/sensorLimits';
 import {sharedSettings} from '@/lib/settings';
-import {batteryColor, chargeOf, chargeStateText, dockText, GPS_QUALITY_LABEL, gpsQuality, isDocked, onCharger, staleText, stateColor, statusText} from '@/lib/status';
-import {useChargeConfirmed} from '@/hooks/useChargeConfirmed';
-import {useRecentRuns} from '@/hooks/useRecentRuns';
-import {useMowbiteOs, useOsApi} from '@/lib/mowerOs';
+import {batteryColor, chargeStateText, GPS_QUALITY_LABEL, gpsQuality, isDocked, onCharger, staleText} from '@/lib/status';
+import {useMowbiteOs} from '@/lib/mowerOs';
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {PARAM} from '@/lib/openmower';
 import styles from './page.module.css';
 import System from './System';
 import BatteryHistory from './BatteryHistory';
-import {emergencyText} from '@/lib/events';
+import Temperatures from './Temperatures';
 import {gpsOffNow} from '@/lib/gpslog';
 import {fmt, tr, useLang} from '@/lib/i18n';
 import {sightValue} from '@/lib/obstacles';
@@ -105,13 +102,7 @@ export default function SensorsPage() {
 
   const currentState = state?.current_state;
   const docked = isDocked(state, values['om_v_charge']);
-  // MowBite OS tells whether it really charges (from api 4 on, the runs are only asked for then), as on the dashboard
-  const api = useOsApi();
-  const recent = useRecentRuns(currentState, api >= 4);
-  const why = useEmergencyReasons(!!state?.emergency, emergencySince(recent?.today));
-  const confirmed = useChargeConfirmed(api, state ? onCharger(state, values['om_v_charge']) : undefined, recent?.today, recent?.latest);
   const battery = level ?? (state ? Math.round(state.battery_percentage * 100) : undefined);
-  const charge = chargeOf(values['om_charge_state'], num('om_charge_current'), battery);
   const charging = onCharger(state, values['om_v_charge']);
   const out = (i: SensorInfo | undefined, raw: string | undefined) => outOfRange(i, raw, currentState, charging);
   const criticalCount = infos.filter((i) => out(i, values[i.sensor_id])).length;
@@ -142,9 +133,15 @@ export default function SensorsPage() {
 
   const gps = num(GPS_ID);
   const noFix = gps !== undefined && gps >= NO_FIX;
-  const gpsHistory: Sample[] | undefined = history[GPS_ID]
-    ?.filter((s) => s.v < NO_FIX)
-    .map((s) => ({t: s.t, v: s.v * 100, lo: s.lo === undefined ? undefined : s.lo * 100, hi: s.hi === undefined ? undefined : s.hi * 100}));
+  const gpsSamples = history[GPS_ID];
+  // the same list while no new one comes, its line isn't worked out again for every other sensor
+  const gpsHistory = useMemo<Sample[] | undefined>(
+    () =>
+      gpsSamples
+        ?.filter((s) => s.v < NO_FIX)
+        .map((s) => ({t: s.t, v: s.v * 100, lo: s.lo === undefined ? undefined : s.lo * 100, hi: s.hi === undefined ? undefined : s.hi * 100})),
+    [gpsSamples],
+  );
 
   const rpmInfo = info('om_mow_motor_rpm');
   const rpm = num('om_mow_motor_rpm');
@@ -153,25 +150,22 @@ export default function SensorsPage() {
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow className={styles.titleRow}>
-          <div className={styles.header}>
-            <h1>
-              <TitleMark />
-              {tr('Sensors')}
-            </h1>
-            {state && (
-              <span
-                className={[styles.chip, styles[`chip-${state.emergency ? 'error' : docked ? (dockText(charge, confirmed).warn ? 'warning' : 'success') : stateColor(currentState)}`], old].join(' ')}
-              >
-                {statusText(state, docked, charge, confirmed)}
-                {state.emergency && why ? `: ${emergencyText(why)}` : ''}
-              </span>
-            )}
-            {state && !live && (
-              <span className={link.resuming ? styles.dim : styles['text-warning']}>{link.resuming ? tr('connecting…') : staleText(link, os)}</span>
-            )}
-            {criticalCount > 0 && <span className={styles.error}>{tr('{n} out of range', {n: criticalCount})}</span>}
-          </div>
+        <TitleRow
+          className={styles.titleRow}
+          reason
+          more={
+            <>
+              {state && !live && (
+                <span className={link.resuming ? styles.dim : styles['text-warning']}>{link.resuming ? tr('connecting…') : staleText(link, os)}</span>
+              )}
+              {criticalCount > 0 && <span className={styles.error}>{tr('{n} out of range', {n: criticalCount})}</span>}
+            </>
+          }
+        >
+          <h1>
+            <TitleMark />
+            {tr('Sensors')}
+          </h1>
         </TitleRow>
 
         <div className={styles.tabs}>
@@ -186,7 +180,9 @@ export default function SensorsPage() {
         {tab === 'system' ? (
           <System history={history} />
         ) : infos.length === 0 ? (
-          <p className={styles.dim}>{tr('Waiting for sensor data…')}</p>
+          <NoConnection>
+            <p className={styles.dim}>{tr('Waiting for sensor data…')}</p>
+          </NoConnection>
         ) : (
           <>
             <div className={[styles.grid, old].join(' ')}>
@@ -284,20 +280,10 @@ export default function SensorsPage() {
             {temps.length > 0 && (
               <>
                 <h2 className={styles.categoryTitle}>{tr('Temperatures')}</h2>
-                <div className={[styles.grid, old].join(' ')}>
-                  {temps.map(({info: t, key, label}) => {
-                    const v = num(key);
-                    return (
-                      <Card key={key} title={label}>
-                        <strong className={[styles.big, out(t, values[key]) ? styles.error : ''].join(' ')}>
-                          {v !== undefined ? `${fmt(v, 1)} °C` : '–'}
-                        </strong>
-                        {v !== undefined && <TempGauge value={v} info={t} />}
-                        <Sparkline samples={history[key]} digits={1} unit="°C" minSpan={5} />
-                      </Card>
-                    );
-                  })}
-                </div>
+                <Temperatures
+                  className={old}
+                  temps={temps.map((t) => ({...t, value: num(t.key), out: out(t.info, values[t.key]), samples: history[t.key]}))}
+                />
               </>
             )}
 

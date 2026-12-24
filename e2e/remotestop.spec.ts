@@ -8,6 +8,7 @@ import {
   demoDrop,
   demoEmergency,
   demoFlag,
+  demoFlagNow,
   demoHas,
   demoState,
   demoWith,
@@ -201,7 +202,7 @@ test.describe('the STOP over a layer', () => {
     await openMap(page);
     await expect(page.locator('#fold-plannerAll')).toBeAttached();
     await unfoldAll(page);
-    await page.getByRole('checkbox', {name: 'Collision check'}).click();
+    await page.getByRole('switch', {name: 'Collision check'}).click();
     const fit = page.getByRole('alertdialog', {name: 'Turn the collision check off?'});
     await stopOver(page, around(fit), 'ask');
     await fit.getByRole('button', {name: 'Turn off'}).click();
@@ -224,7 +225,7 @@ test.describe('the STOP over a layer', () => {
     await demoFlag(page, 'mowbiteDemoPlatform', 'airseekers_tron');
     await page.goto('/');
     await demoDocked(page);
-    await demoFlag(page, 'mowbiteDemoHandLease', 3600);
+    await demoFlagNow(page, 'mowbiteDemoHandLease', 3600);
     await demoCall(page, 'manual_mowing.start', {});
     await expect.poll(() => demoState(page)).toBe('MANUAL_MOWING');
     await demoDrive(page, [[-0.5, 0, 2]]);
@@ -269,6 +270,8 @@ test.describe('the STOP over a layer', () => {
     const sheet = page.getByRole('dialog', {name: 'The mower moves in a moment'});
     await expect(sheet).toBeVisible();
     await expect(around(sheet).getByRole('button', {name: 'STOP', exact: true})).toHaveCount(0);
+    // the next check of a page that's seen closes the sheet, up to two seconds after the emergency stop
+    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', {get: () => 'hidden'}));
     await demoEmergency(page);
     await stopOver(page, around(sheet), 'calibration');
   });

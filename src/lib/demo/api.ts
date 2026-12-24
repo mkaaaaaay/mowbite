@@ -1,6 +1,7 @@
 import type {MowerMap} from '@/hooks/useMowerMap';
 import {tr} from '../i18n';
 import {isPin} from '../mowerBody';
+import {PARAM} from '../openmower';
 import {CONTAINER_LEVEL} from '../updates';
 import {closedRings} from '../rings';
 import {CALIB_LIST, demoYaml} from './calib';
@@ -20,10 +21,22 @@ const missing = () => new Response('', {status: 404});
 const planTime = `${String(DEMO_PLAN.hour).padStart(2, '0')}:${String(DEMO_PLAN.minute).padStart(2, '0')}`;
 let schedule = ['enabled 1', 'minbattery 80', 'skiprain 1', 'skipforecast 0', 'forecasthours 1', `plan ${DEMO_PLAN.days.join(',')} ${planTime}`, ''].join('\n');
 let notify = '';
+let notifySnooze = 0;
 let params = 'enabled 1\n';
 let settings: unknown = {};
 let settingsVersion = 1;
 let backups: {id: string; t: number; name: string; areas: number; auto: boolean; size: number; map: MowerMap}[] | null = null;
+
+// a save of the push messages like notify.cgi: a token is only told as there and only kept for its server, the phones
+// signed up stay
+function savedNotify(body: string): string {
+  const lines = body.split('\n').filter(Boolean);
+  const before = notify.split('\n');
+  const at = (key: string, from: string[]) => from.find((l) => l.startsWith(`${key} `));
+  const token = at('token', lines);
+  const kept = token ? token !== 'token -' : !!at('token', before) && at('server', lines) === at('server', before);
+  return [...lines.filter((l) => !/^(token|push) /.test(l)), ...before.filter((l) => l.startsWith('push ')), ...(kept ? ['token set'] : []), ''].join('\n');
+}
 
 function backupList() {
   if (!backups) {
@@ -401,6 +414,24 @@ function demoCalib(status: Record<string, string>, now: number) {
   });
 }
 
+// OpenMower's mode in its mower_params.yaml (?mode), written 4 s after it's asked. Click tests set
+// window.mowbiteDemoModeFile (what the file has, '' for an updater that doesn't say) and mowbiteDemoModeRefused (why
+// it's turned down)
+let modeAsk: {t: number; mode: string} | null = null;
+let modeFile: string | null = null;
+let modeSaid = '';
+function demoMode(status: Record<string, string>, now: number) {
+  modeFile ??= String(demoFlags().mowbiteDemoModeFile ?? DEMO_PARAMS[PARAM.automaticMode]);
+  if (modeAsk && now - modeAsk.t >= 4) {
+    const why = demoFlags().mowbiteDemoModeRefused;
+    if (!why) modeFile = modeAsk.mode;
+    modeSaid = why ? `refused ${now} ${why}` : `written ${now}`;
+    modeAsk = null;
+  }
+  if (modeFile) status.mode_value = modeFile;
+  if (modeSaid) status.mode = modeSaid;
+}
+
 function demoUpdate(): Record<string, unknown> {
   const c = Object.fromEntries(updateConf.trim().split('\n').map((l) => [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)]));
   const now = Math.round(Date.now() / 1000);
@@ -441,6 +472,7 @@ function demoUpdate(): Record<string, unknown> {
   else if (demoLook && now >= demoLook) status.checked = String(demoLook + 8);
   demoCalib(status, now);
   demoSoundStatus(status, now);
+  demoMode(status, now);
   demoOsSwitch(status, now, c.os_model);
   return {
     conf: {...c, mowbite_auto: Number(c.mowbite_auto), openmower_auto: Number(c.openmower_auto), planner_auto: Number(c.planner_auto), count: Number(c.count)},
@@ -467,6 +499,8 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
   const body = typeof init?.body === 'string' ? init.body : '';
   // a path that never answers (a click test's switch), until the one asking gives up
   if (pathname === demoFlags().mowbiteDemoHang) return new Promise((_, fail) => init?.signal?.addEventListener('abort', () => fail(init.signal!.reason)));
+  // the same out of reach
+  if (pathname === demoFlags().mowbiteDemoGone) throw new TypeError('Failed to fetch');
   switch (pathname) {
     case '/version.json':
     case '/cgi-bin/version':
@@ -478,11 +512,18 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
       if (post) schedule = body;
       return text(schedule);
     case '/cgi-bin/notify':
-      if (q.has('log')) return text('');
+      if (q.has('log')) return text(String(demoFlags().mowbiteDemoNotifyLog ?? ''));
       if (q.has('test')) return text('no topic');
-      if (q.has('snooze')) return text('');
-      if (post) notify = body;
-      return text(notify);
+      if (q.has('snooze')) {
+        notifySnooze = Math.floor(Date.now() / 1000) + Number(q.get('snooze'));
+        return text('ok');
+      }
+      if (q.has('push-add')) {
+        notify = `${notify}push ${body}\n`;
+        return text('ok');
+      }
+      if (post) notify = savedNotify(body);
+      return text(notify + (notifySnooze > Date.now() / 1000 ? `snooze ${notifySnooze}\n` : ''));
     case '/cgi-bin/params':
       if (post) params = body;
       return text(params);
@@ -547,6 +588,12 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
         return text('ok');
       }
       if (post && q.has('sound')) return text(demoSoundAsk(body) ? 'ok' : 'bad');
+      if (post && q.has('mode')) {
+        const mode = body.match(/^automatic_mode ([012])$/)?.[1];
+        if (!mode) return text('bad');
+        modeAsk = {t: Math.round(Date.now() / 1000), mode};
+        return text('ok');
+      }
       if (post && q.get('free')) {
         const what = q.get('free')!;
         take(`free:${what.split(':')[0]}`, () => {
@@ -623,3 +670,5 @@ export async function demoFetch(url: string, init?: RequestInit): Promise<Respon
       return missing();
   }
 }
+// a click test asks like another phone
+if (typeof window !== 'undefined') (window as {mowbiteDemoFetch?: typeof demoFetch}).mowbiteDemoFetch = demoFetch;

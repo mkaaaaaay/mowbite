@@ -1,4 +1,4 @@
-import {describe, reasonText, type MowerEvent} from './events';
+import {describe, reasonSentence, type MowerEvent} from './events';
 import {fmt, tr} from './i18n';
 import {providerGone} from './mowerOs';
 import {mapChanged, MAX_RPC_BYTES, RpcError} from './rpc';
@@ -8,8 +8,7 @@ import {mapChanged, MAX_RPC_BYTES, RpcError} from './rpc';
 export function holdText(e: unknown): string | null {
   if (!(e instanceof RpcError) || e.data?.reason !== 'HOLD') return null;
   const until = typeof e.data.until === 'number' ? e.data.until : undefined;
-  const text = reasonText({id: '', t: 0, type: 'HOLD', reason: 'HOLD', until});
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  return reasonSentence('HOLD', 'HOLD', {until});
 }
 
 // a call MowBite OS turned down as an event of its own (-32600 with data.event, COMMAND_REFUSED for those that only come

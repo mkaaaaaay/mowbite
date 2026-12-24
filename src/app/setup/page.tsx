@@ -1,7 +1,7 @@
 'use client';
 
 import {GuideIcon} from '@/components/icons';
-import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
 import {TitleRow} from '@/components/TopWeather';
 import {SetupOverview} from '@/components/setup/SetupOverview';
 import {SetupPorts} from '@/components/setup/SetupPorts';
@@ -95,11 +95,8 @@ function SetupView() {
     <div className={styles.page}>
       <main className={styles.main} data-view={step ? 'step' : 'overview'}>
         <div className={styles.head}>
-          <TitleRow>
-            <h1>
-              <TitleMark />
-              {tr('Setup')}
-            </h1>
+          <TitleRow back still={setup?.steps.some((s) => s.state === 'running')}>
+            <h1>{tr('Setup')}</h1>
           </TitleRow>
           {setup && <p className={styles.dim}>{tr('Check and set up step by step what the mower needs to mow. Every step can be repeated.')}</p>}
           {setup && (
@@ -110,7 +107,7 @@ function SetupView() {
           )}
         </div>
         {setup === undefined ? (
-          <p className={styles.dim}>{tr('connecting…')}</p>
+          <NoConnection />
         ) : setup === null ? (
           <p className={styles.dim}>{tr('This mower has no setup program.')}</p>
         ) : (

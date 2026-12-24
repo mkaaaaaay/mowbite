@@ -85,9 +85,3 @@
 .card .quiet {
   min-width: 96px;
 }
-
-.card .pillButton {
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
-  box-shadow: var(--btn-3d);
-}

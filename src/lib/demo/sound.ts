@@ -11,12 +11,14 @@ import {MAX_SOUND_BYTES, PART_BYTES} from '../soundLimits';
 // demo is an OpenMower and has none, a test switches them on before the page loads (window.mowbiteDemoSounds). A test
 // sets window.mowbiteDemoSoundRefuse to a reason to have the next upload turned down with it
 
-const vendor = (seconds: number): SoundFile => ({source: 'vendor', size: Math.round(seconds * 32000), sha256: '0'.repeat(64), seconds});
+const made = (source: 'vendor' | 'os', seconds: number): SoundFile => ({source, size: Math.round(seconds * 32000), sha256: '0'.repeat(64), seconds});
+const vendor = (seconds: number) => made('vendor', seconds);
 const SITUATIONS: Situation[] = [
   {name: 'MOWING_START', event: 'STATE MOWING, not after PAUSED', file: vendor(2.4)},
   {name: 'MOWING_COMPLETE', event: 'JOB_COMPLETE', file: vendor(3.1)},
   {name: 'DOCKING_START', event: 'STATE DOCKING', file: null},
   {name: 'EMERGENCY', event: 'EMERGENCY', file: vendor(1.8)},
+  {name: 'BACKWARDS_START', event: 'BACKWARDS_START', file: made('os', 2)},
 ];
 
 // a refusal as the mower sends it: -32600 with the event in its data
@@ -129,7 +131,7 @@ export function demoSounds(): Record<string, (params: unknown) => unknown> {
     [RPC.soundDelete]: (params) => {
       const s = find((params as {situation?: string})?.situation);
       s.file = SITUATIONS.find((x) => x.name === s.name)!.file;
-      return {situation: s.name, source: s.file ? 'vendor' : null, file: s.file};
+      return {situation: s.name, source: s.file?.source ?? null, file: s.file};
     },
   };
   if (old) delete rpcs[RPC.soundQuiet];

@@ -12,6 +12,7 @@ vi.mock('./rpc', async (real) => ({
   isMissingMethod: (await real<typeof import('./rpc')>()).isMissingMethod,
   askUntilAnswered: (await real<typeof import('./rpc')>()).askUntilAnswered,
   rpcMethods: async () => rpc.methods,
+  knownMethods: () => (rpc.unknown ? undefined : rpc.methods),
   methodsUnknown: () => rpc.unknown,
   onMethodsChanged: (l: (m: Set<string> | null) => void) => {
     rpc.heard.push(l);
@@ -26,7 +27,12 @@ vi.mock('./rpc', async (real) => ({
 
 // what's noted for the mower looked at (mowers' noteOs)
 const noted: boolean[] = [];
-vi.mock('./mowers', async (real) => ({...(await real<typeof import('./mowers')>()), noteOs: (os: boolean) => noted.push(os)}));
+const kept = vi.hoisted(() => ({os: null as boolean | null}));
+vi.mock('./mowers', async (real) => ({
+  ...(await real<typeof import('./mowers')>()),
+  noteOs: (os: boolean) => noted.push(os),
+  keptOs: () => kept.os,
+}));
 
 const load = async () => {
   vi.resetModules();
@@ -65,6 +71,35 @@ describe('systemInfo', () => {
     const {systemInfo, isMowbiteOs} = await load();
     expect(await systemInfo()).toBeNull();
     expect(isMowbiteOs({name: 'openmower'})).toBe(false);
+  });
+});
+
+describe('whether MowBite OS runs on it, asked for something only OpenMower may get', () => {
+  const asked = async () => (await load()).askRunsMowbiteOs();
+  beforeEach(() => {
+    rpc.unknown = false;
+    kept.os = null;
+  });
+
+  it('is what system.info says', async () => {
+    rpc.methods = new Set(['system.info']);
+    rpc.answer = {name: 'mowbite-os'};
+    expect(await asked()).toBe(true);
+    rpc.methods = new Set(['params.set']);
+    kept.os = true;
+    expect(await asked()).toBe(false);
+  });
+
+  it('without an answer is OpenMower only by a list that has no system.info, or by what it was here last time', async () => {
+    rpc.methods = new Set(['system.info', 'params.set']);
+    const {RpcError} = await import('./rpc');
+    rpc.answer = new RpcError('system.info', 'timeout', 'timed out');
+    expect(await asked()).toBe(true);
+    rpc.unknown = true;
+    for (const [os, is] of [[true, true], [false, false], [null, false]] as const) {
+      kept.os = os;
+      expect(await asked()).toBe(is);
+    }
   });
 });
 

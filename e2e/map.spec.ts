@@ -1,5 +1,5 @@
 import type {MowerMap} from '@/hooks/useMowerMap';
-import {demoAction, demoCall, demoDocked, demoHas, expect, handles, lawnPoint, openMap, pickedOutline, tab, test, touchDrag, visibleAreas} from './app';
+import {demoAction, demoCall, demoDocked, demoFlag, demoHas, demoWith, expect, handles, lawnPoint, openMap, pickedOutline, SIM, tab, test, touchDrag, visibleAreas} from './app';
 
 test('an area picked stays picked while another page is open', async ({page}) => {
   await openMap(page);
@@ -31,6 +31,112 @@ test('the zoom buttons still work after another page was opened while a zoom eas
   await zoomIn.click();
   await expect.poll(width).toBeGreaterThan(before * 1.2);
 });
+
+// the stop lies at the bottom right on MowBite OS, the map's buttons at the other side then
+test("the map's buttons are on the left with the stop in the app, at once when the page loads again", async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoWith(page, 'Os');
+  const side = () =>
+    page.locator('[data-map-tools]:visible').evaluate((el) => {
+      const [tools, map] = [el, el.parentElement!].map((e) => e.getBoundingClientRect());
+      return tools.left - map.left < map.right - tools.right ? 'left' : 'right';
+    });
+  await page.goto('/');
+  await expect.poll(side).toBe('left');
+  await tab(page, '/map').click();
+  await expect.poll(side).toBe('left');
+
+  // the first time the buttons are drawn, before the mower has said what it runs
+  await page.addInitScript(() => {
+    const seen = ((window as unknown as {sides: string[]}).sides = []) as string[];
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-map-tools]');
+      if (el) seen.push(el.closest('[data-tools-left]') ? 'left' : 'right');
+    }).observe(document, {childList: true, subtree: true, attributes: true, attributeFilter: ['data-tools-left']});
+  });
+  await page.goto('/');
+  await expect.poll(side).toBe('left');
+  expect(await page.evaluate(() => [...new Set((window as unknown as {sides: string[]}).sides)])).toEqual(['left']);
+});
+
+test("the map's buttons go back to the right once the mower runs OpenMower again", async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await page.addInitScript(() => localStorage.setItem('mapToolsLeft demo', 'true'));
+  await page.goto('/');
+  await expect(page.locator('[data-map-tools]:visible')).toBeVisible();
+  await expect(page.locator('[data-tools-left]')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('mapToolsLeft demo'))).toBe('false');
+});
+
+// the strip on the map is the real one: a blade set in the planner is enough, its default isn't
+for (const [set, shown] of [
+  [{mower_width: 0.215}, true],
+  [{}, false],
+] as const)
+  test(`the strip the blade cut is ${shown ? 'on the map with the blade set in the planner' : "not offered with the planner's default only"}`, async ({page}) => {
+    test.skip(SIM, 'the demo mower only');
+    await demoWith(page, 'Planner');
+    await demoFlag(page, 'mowbiteDemoPlannerSet', {robot_width: null, ...set});
+    await openMap(page);
+    await page.getByRole('button', {name: 'Layers'}).first().click();
+    await expect(page.getByRole('checkbox', {name: 'Track', exact: true})).toBeVisible();
+    await expect(page.getByRole('checkbox', {name: 'Cut width'})).toHaveCount(shown ? 1 : 0);
+    // the mower stays its icon either way
+    await expect(page.getByRole('checkbox', {name: 'Mower outline'})).toHaveCount(0);
+    const strip = page.locator('g[class*="_swath"]:visible');
+    if (shown) await expect(strip.first()).toBeVisible();
+    else await expect(strip).toHaveCount(0);
+  });
+
+test('the coverage takes the strip off the track, switched off again it is back', async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoWith(page, 'Planner');
+  await demoFlag(page, 'mowbiteDemoPlannerSet', {robot_width: null, mower_width: 0.215});
+  await openMap(page);
+  const strip = page.locator('g[class*="_swath"]:visible');
+  const thin = page.locator('g[class*="_thin"]:visible');
+  const track = page.locator('[class*="_track"]:visible');
+  await expect(strip.first()).toBeVisible();
+  await expect(thin.first()).toBeVisible();
+  await page.getByRole('button', {name: 'Layers'}).first().click();
+  for (const layer of ['Wi-Fi', 'GPS']) {
+    await page.getByRole('radio', {name: layer}).click();
+    await expect(page.locator('[data-cover-switch]:visible')).toBeVisible();
+    await expect(strip).toHaveCount(0);
+    await expect(thin.first(), 'the line as thin as on the strip').toBeVisible();
+    await expect(track.first()).toBeVisible();
+    await expect(page.getByRole('checkbox', {name: 'Cut width'})).toBeChecked();
+  }
+  await page.getByRole('radio', {name: 'Off'}).click();
+  await expect(strip.first()).toBeVisible();
+  await expect(thin.first()).toBeVisible();
+});
+
+for (const [held, size] of [
+  ['upright', {width: 340, height: 740}],
+  ['sideways', {width: 740, height: 340}],
+] as const)
+  for (const os of [false, true])
+    test(`the grid's label is clear of the buttons and the legend on a small phone held ${held}${os ? ', the buttons on the left' : ''}`, async ({page, isMobile}) => {
+      test.skip(SIM || !isMobile, 'the demo mower on a phone');
+      if (os) await demoWith(page, 'Os');
+      await page.addInitScript(() => localStorage.setItem('mapCoverage demo', '"wifi"'));
+      await page.setViewportSize(size);
+      for (const path of ['/', '/map']) {
+        await page.goto(path);
+        const label = page.locator('[data-grid-label]:visible');
+        await expect(label).toHaveText(/^grid /);
+        await expect(page.locator('[data-cover-switch]:visible')).toBeVisible();
+        const under = await label.evaluate((e) => {
+          const box = (of: Element) => of.getBoundingClientRect();
+          const [at, map] = [box(e), box(e.parentElement!)];
+          const others = [...e.parentElement!.querySelectorAll('[data-map-tools] button, [data-cover-switch] > *, [class*="imageryBar"]')].filter((o) => o.checkVisibility());
+          const inside = at.left >= map.left && at.right <= map.right && at.bottom <= map.bottom;
+          return {inside, buttons: others.length > 2, over: others.filter((o) => box(o).left < at.right && box(o).right > at.left && box(o).top < at.bottom && box(o).bottom > at.top).map((o) => o.textContent || o.ariaLabel)};
+        });
+        expect(under, path).toEqual({inside: true, buttons: true, over: []});
+      }
+    });
 
 test('a point dragged moves the area, undo takes it back', async ({page, isMobile}) => {
   await openMap(page);
@@ -194,6 +300,40 @@ test('saving with an interrupted job asks first and drops the job', async ({page
   await save.click();
   await expect.poll(names).toContain('Changed again');
   await expect(ask).toHaveCount(0);
+});
+
+// OpenMower from before 1.5.0 has no such action and doesn't tell of a paused job: what changes the lanes asks each time
+test("an OpenMower that can't drop a paused job: a change to the lanes asks first, a name doesn't", async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoFlag(page, 'mowbiteDemoNoResetJob', true);
+  await openMap(page);
+  await demoDocked(page);
+  const areas = async () => (await demoHas<MowerMap>(page, 'map/json')).areas;
+  const at = await lawnPoint(page);
+  await page.mouse.click(at.x, at.y);
+  const name = page.getByRole('textbox').first();
+  await expect(name).not.toHaveValue('');
+  await name.fill('Changed here');
+  const save = page.locator('[class*="changesBar"] [class*="saveButton"]');
+  const ask = page.getByText('A paused mow keeps following the old lanes, even through new obstacles. Restart OpenMower after saving so the lanes are planned again.');
+  await save.click();
+  await expect.poll(async () => (await areas()).map((a) => a.properties.name)).toContain('Changed here');
+  await expect(ask).toHaveCount(0);
+
+  await page.getByRole('checkbox', {name: /^active/}).first().click();
+  await save.click();
+  await expect(ask).toBeVisible();
+  await expect(save).toHaveText('Save anyway');
+  const kept = JSON.stringify(await areas());
+  await page.waitForTimeout(500);
+  expect(JSON.stringify(await areas())).toBe(kept);
+  await save.click();
+  await expect.poll(async () => JSON.stringify(await areas())).not.toBe(kept);
+  await expect(ask).toHaveCount(0);
+
+  // the same where an area is recorded
+  await page.goto('/record/');
+  await expect(ask).toBeVisible();
 });
 
 // drawing a new area: the view stays where it is with every point, undo takes back only the last point

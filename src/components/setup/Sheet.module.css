@@ -201,12 +201,6 @@
   font-weight: 600;
 }
 
-.button[data-primary] {
-  background: var(--accent);
-  box-shadow: var(--btn-glass);
-  color: var(--accent-foreground, #fff);
-}
-
 .button:disabled {
   background: color-mix(in srgb, var(--foreground) 6%, transparent);
   box-shadow: none;

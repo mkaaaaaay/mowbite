@@ -75,14 +75,6 @@
   gap: 8px;
 }
 
-.buttons > [data-primary],
-.opened > [data-primary] {
-  font-weight: 600;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
 /* a choice in one row, its parts the same width */
 .even {
   display: grid;

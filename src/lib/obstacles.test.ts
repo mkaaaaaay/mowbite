@@ -113,6 +113,8 @@ describe('obstacles', () => {
 
   it('warns of no sight while the mower is out, only not for a heading it gets on the way out of the dock', () => {
     expect(sightWarns({reason: 'NO_POSE'}, 'UNDOCKING')).toBe(false);
+    expect(sightWarns({reason: 'NO_POSE'}, 'ALIGNING')).toBe(false);
+    expect(sightWarns({reason: 'TOO_DARK'}, 'ALIGNING')).toBe(true);
     expect(sightWarns({reason: 'NO_POSE'}, 'MOWING')).toBe(true);
     expect(sightWarns({reason: 'NO_POSE'}, 'DOCKING')).toBe(true);
     expect(sightWarns({reason: 'TOO_DARK'}, 'UNDOCKING')).toBe(true);

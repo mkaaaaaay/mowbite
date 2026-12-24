@@ -540,4 +540,13 @@ describe('lifeScene', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
   });
+
+  it('cuts as wide as the blade is, 18 cm where that is not known', () => {
+    const width = (blade?: number) => {
+      const scene = lifeScene({areas: [lawn], garden: {growth: true}, fit, uid: 'u', blade, track: [[{x: 1, y: 1}, {x: 5, y: 1}]]});
+      return Number(renderToStaticMarkup(createElement(Fragment, null, scene?.lawn)).match(/stroke-width="([\d.]+)"/)?.[1]);
+    };
+    expect(width(0.4)).toBeCloseTo(0.4 * fit.m);
+    expect(width()).toBeCloseTo(0.18 * fit.m);
+  });
 });

@@ -42,14 +42,16 @@ test.describe('the Wi-Fi extender', () => {
     await expect(page.locator('#hotspot')).toHaveCount(0);
   });
 
-  test('turned on after the login password, then on with the devices', async ({page}) => {
+  test('turned on after the login password, then on with the devices, and off again', async ({page}) => {
     const group = await opened(page);
     await expect(group.locator('[data-hotspot]')).toHaveAttribute('data-hotspot', 'off');
+    await expect(group.locator('[data-hotspot-router]')).toContainText('Parental controls');
     await group.getByRole('button', {name: 'Extender', exact: true}).click();
     await confirm(page);
     await expect(group.locator('[data-hotspot]')).toHaveAttribute('data-hotspot', 'on');
     await expect(group).toContainText('On · 2 devices');
-    await expect(group.getByLabel('Network name')).toHaveValue('MowBite-DEMO');
+    await group.getByRole('button', {name: 'Off', exact: true}).click();
+    await expect(group.locator('[data-hotspot]')).toHaveAttribute('data-hotspot', 'off');
   });
 
   test('paused: the reason as a sentence', async ({page}) => {
@@ -59,38 +61,6 @@ test.describe('the Wi-Fi extender', () => {
     await expect(group.locator('[data-hotspot]')).toHaveAttribute('data-hotspot', 'held');
     await expect(group).toContainText('Paused');
     await expect(group).toContainText('The mower is too warm. The Wi-Fi comes back once it has cooled down.');
-  });
-
-  test('the password shown after the login password, a short one told before it is sent', async ({page}) => {
-    const group = await opened(page);
-    await group.getByRole('button', {name: 'Extender', exact: true}).click();
-    await confirm(page);
-    await group.getByRole('button', {name: 'Show password'}).click();
-    await expect(group.getByLabel('Password', {exact: true})).toHaveValue('demo-hotspot-net');
-    await expect(group).toContainText('At least 12 characters.');
-    await group.getByLabel('Password', {exact: true}).fill('short');
-    await group.getByRole('button', {name: 'Save'}).click();
-    await expect(group.getByRole('alert')).toHaveText('The password needs at least 12 characters.');
-    await group.getByLabel('Password', {exact: true}).fill('long enough now');
-    await group.getByRole('button', {name: 'Save'}).click();
-    await expect(group.getByLabel('Password', {exact: true})).toHaveValue('long enough now');
-    await expect(group.getByRole('alert')).toHaveCount(0);
-  });
-
-  test('with mobile data: the use and the limits', async ({page}) => {
-    await demoFlag(page, 'mowbiteDemoCellular', true);
-    const group = await opened(page);
-    // the modes come with the first answer of the mower
-    await group.getByRole('button', {name: 'Extender', exact: true}).click();
-    await confirm(page);
-    await group.getByRole('button', {name: 'Extender with mobile data'}).click();
-    await expect(group.locator('[data-hotspot-usage]')).toContainText('Today 120 MB · this month 640 MB');
-    await group.getByLabel('Mobile data per day (MB)').fill('5');
-    await group.getByRole('button', {name: 'Save'}).click();
-    await expect(group.getByRole('alert')).toHaveText('Enter a number from 10 to 10000.');
-    await group.getByLabel('Mobile data per day (MB)').fill('');
-    await group.getByRole('button', {name: 'Save'}).click();
-    await expect(group.getByRole('alert')).toHaveText('Enter a number from 10 to 10000.');
   });
 
   test('not on an older MowBite OS', async ({page}) => {

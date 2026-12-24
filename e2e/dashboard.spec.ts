@@ -1,4 +1,4 @@
-import {demoFlag, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
 
 // what the dashboard's status card shows is set in the settings, one switched off is gone from it. the demo keeps its
 // settings until it's left, so the pages change through the tabs
@@ -18,8 +18,52 @@ test.describe('dashboard', () => {
     await item.uncheck();
 
     await tab(page, '/').click();
-    await expect(status).toContainText('Left ESC');
+    await expect(status).toContainText('Mow ESC');
     await expect(status).not.toContainText('Mow motor');
+  });
+
+  // api 116
+  test('a job waiting for its lanes says so, then what it mows', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoPlanning', true);
+    await page.goto('/');
+    const status = page.locator('main section').first();
+    await expect(status.getByRole('heading')).toHaveText('The planner is working out the lanes');
+    await demoFlagNow(page, 'mowbiteDemoPlanning', false);
+    await expect(status.getByRole('heading')).toHaveText(/^Mowing/);
+  });
+
+  test('a start MowBite OS does not take right now stays there, greyed out with why', async ({page}) => {
+    await demoWith(page, 'Os');
+    await demoFlag(page, 'mowbiteDemoNoStart', 'NO_POSITION');
+    await page.goto('/');
+    await demoDocked(page);
+    const start = page.getByRole('button', {name: 'Start', exact: true});
+    await expect(start).toBeDisabled();
+    await expect(page.locator('[data-no-start]')).toHaveText("Can't start right now: no position.");
+    // taken again: the button as ever
+    await demoFlagNow(page, 'mowbiteDemoNoStart', false);
+    await demoDocked(page);
+    await expect(page.locator('[data-no-start]')).toHaveCount(0);
+    await expect(start).toBeEnabled();
+  });
+
+  // (planner interface 8)
+  test('the leftovers of the last mow say how much of each area was mowed', async ({page}) => {
+    await demoWith(page, 'Planner');
+    await demoFlag(page, 'mowbiteDemoLeftovers', {
+      'demo-front-lawn': {paths: [{}, {}], left_m2: 0.62, mowed_pct: 98.4},
+      'demo-back-lawn': {paths: [], left_m2: 48.2, mowed_pct: 3.1, reason: 'most_left', message: 'most of the area is left'},
+    });
+    await page.goto('/');
+    await demoDocked(page);
+    // (the card starts over once the mow that just ended is in the history, a tap before that is gone)
+    const check = page.getByRole('button', {name: 'Check the last mow for leftovers'});
+    await expect(async () => {
+      if (await check.isVisible()) await check.click({timeout: 2000});
+      await expect(page.getByText('0.62 m² left in 2 lanes: Front lawn (0.62 m²).')).toBeVisible({timeout: 3000});
+    }).toPass({timeout: 15_000});
+    await expect(page.locator('[data-mowed]')).toHaveText('Mowed: Front lawn 98.4 %, Back lawn 3.1 %.');
   });
 });
 
@@ -60,6 +104,8 @@ test.describe('theft alarm', () => {
     await demoWith(page, 'Os');
     await page.goto('/settings/#notify');
     await page.getByRole('tab', {name: 'App'}).click();
+    await page.locator('#notify').getByRole('switch', {name: 'Send push messages'}).check();
+    await page.locator('#notify-events > summary').click();
     const box = page.locator('#notify').getByRole('checkbox', {name: 'Alarm: mower lifted or taken from the dock'});
     await expect(box).toBeChecked();
     const line = page.locator('#notify').getByText('Without it, only the app shows an alarm');

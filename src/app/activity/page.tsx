@@ -1,6 +1,7 @@
 'use client';
 
 import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
 import {TitleRow} from '@/components/TopWeather';
 import {clock, dayKey, dayLabel, duration, parseDay} from '@/lib/dates';
 import {ParamFix} from '@/components/MowerParamSettings';
@@ -8,7 +9,7 @@ import {describe, eventSource, explain, groupRuns, isReasonCode, listed, rawLine
 import {useDragScroll} from '@/hooks/useDragScroll';
 import {eventsOfDay, historyDays, localDays, onEventsDeleted, type DayEvents} from '@/lib/history';
 import {useMowbiteOs, useOpenMower} from '@/lib/mowerOs';
-import {useMowerStateValue} from '@/hooks/useMowerState';
+import {useOnConnect} from '@/hooks/useOnConnect';
 import {RosLogAround} from '@/components/RosLog';
 import {Blackbox, IncidentOf} from '@/components/Incidents';
 import {GpsAround} from '@/components/GpsLog';
@@ -368,7 +369,6 @@ export default function ActivityPage() {
 
 function Activity() {
   useLang();
-  const connected = useMowerStateValue((l) => l.connected);
   const search = useSearchParams();
   const linkedDay = search.get('day');
   const linkedRun = search.get('run');
@@ -385,9 +385,13 @@ function Activity() {
   const [failed, setFailed] = useState(false);
   const daysRef = useDragScroll<HTMLDivElement>();
 
+  // the days and their events are asked for again with the connection
+  const [round, setRound] = useState(0);
+  useOnConnect(() => setRound((n) => n + 1));
   useEffect(() => {
     historyDays().then(
       (files) => {
+        setFailed(false);
         cachedFiles = files;
         cachedDays = localDays(files);
         setDays(cachedDays);
@@ -396,7 +400,7 @@ function Activity() {
       },
       () => setFailed(true),
     );
-  }, [linkedDay]);
+  }, [linkedDay, round]);
 
   // the linked day once the days are known (its file is found by them)
   const shown = day ?? (linkedDay && days?.includes(linkedDay) ? linkedDay : days?.[0]) ?? null;
@@ -437,7 +441,7 @@ function Activity() {
       alive = false;
       if (timer) clearInterval(timer);
     };
-  }, [shown, isToday]);
+  }, [shown, isToday, round]);
 
   // outside of runs only start/shutdown and real problems are interesting, not gps toggling in the dock
   const entries: Entry[] = (events ? groupRuns(events, isToday, undefined, os).reverse() : []).filter(
@@ -481,10 +485,13 @@ function Activity() {
 
         <MowingStats />
 
-        {failed && !events && (
-          <p className={styles.dim}>{tr("No event history: the mower can't be reached, or its software doesn't keep one yet.")}</p>
+        {!events && (failed || !days) && (
+          <NoConnection>
+            <p className={styles.dim}>
+              {failed ? tr("No event history: the mower can't be reached, or its software doesn't keep one yet.") : tr('loading…')}
+            </p>
+          </NoConnection>
         )}
-        {!days && !failed && <p className={styles.dim}>{connected ? tr('loading…') : tr('connecting…')}</p>}
 
         {days && (
           <div className={styles.days} ref={daysRef}>

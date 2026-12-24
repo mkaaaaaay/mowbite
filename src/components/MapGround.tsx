@@ -1,0 +1,182 @@
+import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
+import type {ImageryTile} from '@/lib/imagery';
+import type {meterGrid} from '@/lib/mapGrid';
+import {isPin, outlineAt, type MowerBody, type Outline} from '@/lib/mowerBody';
+import type {Settings} from '@/lib/settings';
+import {Fragment, type ReactNode} from 'react';
+import {GardenThing, withoutKey, type EdgePaths, type LifeScene} from './gardenLife';
+import {fillOf, type GardenThings} from './gardenLook';
+import type {Layer} from './MapControls';
+import {HEIGHT, pointsAt, WIDTH, type At} from './mapFrame';
+import {dockIcon} from './mapIcons';
+import styles from './MapView.module.css';
+
+const AREA_CLASS: Record<string, string> = {
+  mow: styles.mowArea,
+  nav: styles.navArea,
+  obstacle: styles.obstacleArea,
+  decor: styles.decorArea,
+  draft: styles.draftArea,
+};
+
+// the map on the ground: the imagery, the areas with their pictures and the garden's life, the plan, the grid, the dock.
+// loupe: without the garden's pictures, it comes up with every point picked up (their patterns would be on the page
+// twice too)
+export function MapGround({at: {toScreen, scale, k}, loupe, map, areas, outlinePoints, hidden, uid, look, scene, edges, glidingPin, draggedId, tiles, onTileError, onTileLoad, coverLayer, planLines, grid, dockFootprint, icons, body, decor, onAreaClick}: {
+  at: At;
+  loupe: boolean;
+  map: MowerMap;
+  // in the order they're drawn, with their outlines as svg points
+  areas: MapArea[];
+  outlinePoints: Map<string, string>;
+  hidden: Set<Layer>;
+  uid: string;
+  // the garden style's pictures and its life, null without
+  look: GardenThings | null;
+  scene: LifeScene | null;
+  edges: EdgePaths | null;
+  // a pin being moved (LivePin draws it), what's dragged
+  glidingPin?: MapArea;
+  draggedId?: string;
+  tiles: ImageryTile[];
+  onTileError?: (href: string) => void;
+  onTileLoad?: () => void;
+  coverLayer: ReactNode;
+  planLines: ReactNode;
+  grid: ReturnType<typeof meterGrid> | null;
+  // the station from above, null where the mower doesn't know it
+  dockFootprint: Outline | null;
+  icons: Settings['icons'];
+  body: MowerBody | null | undefined;
+  decor: boolean;
+  onAreaClick: (id: string, clientX: number, clientY: number) => void;
+}) {
+  const fillFor = (a: MapArea): React.CSSProperties | undefined => {
+    if (!look) return undefined;
+    // a lawn grown long with the garden's life, else as the garden style fills it
+    const long = a.properties.type === 'mow' && a.properties.mowable !== false && scene?.long && a.properties.active !== false;
+    const fill = long ? 'long' : fillOf(a, look);
+    return fill ? {fill: `url(#${uid}${fill})`, fillOpacity: 1} : undefined;
+  };
+  // an area's picture standing in it (a tree, a table ...), with the garden's life drawn over the lawn's (scene.things)
+  const thingOf = (area: MapArea) => {
+    const thing = look?.things.get(area.id);
+    return thing ? <GardenThing uid={uid} thing={thing} off={area.properties.active === false} part="ground" /> : null;
+  };
+  return (
+    <>
+      {tiles.length > 0 && (
+        <g className={styles.imagery}>
+          {tiles.map((t) => {
+            const [p0, p1, p2] = t.corners.map((c) => toScreen(c.x, c.y));
+            const m = [p1[0] - p0[0], p1[1] - p0[1], p2[0] - p0[0], p2[1] - p0[1], p0[0], p0[1]].join(' ');
+            // a hair over the next tile, else a thin line of what's under them shows where they meet
+            const over = (a: number[], b: number[]) => 1 + (0.75 * k) / Math.max(1e-9, Math.hypot(b[0] - a[0], b[1] - a[1]));
+            return (
+              <image
+                key={t.href}
+                href={t.href}
+                width={over(p0, p1)}
+                height={over(p0, p2)}
+                preserveAspectRatio="none"
+                transform={`matrix(${m})`}
+                onError={!loupe && onTileError ? () => onTileError(t.href) : undefined}
+                onLoad={loupe ? undefined : onTileLoad}
+              />
+            );
+          })}
+        </g>
+      )}
+      {edges?.grassOutside && <path className={styles.realGrass} d={edges.grassOutside} />}
+      {areas.filter((area) => !hidden.has(area.properties.type as Layer)).map((area) => {
+        // a pin is only its picture, its square isn't drawn. the loupe has the one being dragged
+        if (isPin(area))
+          return (
+            <Fragment key={area.id}>{area.id !== glidingPin?.id && (loupe ? area.id === draggedId : !scene) && thingOf(area)}</Fragment>
+          );
+        return (
+          <Fragment key={area.id}>
+            <polygon
+              points={outlinePoints.get(area.id)}
+              className={[
+                AREA_CLASS[area.properties.type ?? 'draft'] ?? styles.draftArea,
+                area.properties.active === false ? styles.inactive : '',
+                area.properties.mowable === false ? styles.skipMowing : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              // (decorating the taps go by themselves, see useMapTaps)
+              style={decor ? {...fillFor(area), pointerEvents: 'none'} : fillFor(area)}
+              data-area
+              onClick={(e) => onAreaClick(area.id, e.clientX, e.clientY)}
+            />
+            {!scene && !loupe && thingOf(area)}
+          </Fragment>
+        );
+      })}
+      {!loupe && scene?.lawn}
+      {edges?.grassObstacles && <path className={styles.realGrass} d={edges.grassObstacles} />}
+      {!loupe && (
+        <>
+          {scene?.stones}
+          {glidingPin ? withoutKey(scene?.things, 't' + glidingPin.id) : scene?.things}
+          {scene?.sky}
+          {coverLayer}
+        </>
+      )}
+
+      {planLines}
+
+      {grid && (
+        <g className={styles.grid}>
+          {grid.xs.map((x) => {
+            const sx = toScreen(x, 0)[0];
+            return <line key={'x' + x} x1={sx} x2={sx} y1={-10 * HEIGHT} y2={11 * HEIGHT} />;
+          })}
+          {grid.ys.map((y) => {
+            const sy = toScreen(0, y)[1];
+            return <line key={'y' + y} x1={-10 * WIDTH} x2={11 * WIDTH} y1={sy} y2={sy} />;
+          })}
+        </g>
+      )}
+
+      {/* the station from above where the mower knows it, around the mower docked at its point */}
+      {dockFootprint &&
+        map.docking_stations.map((station) => (
+          <polygon
+            key={station.id}
+            className={styles.dockFootprint}
+            data-dock-footprint={station.id}
+            points={pointsAt(outlineAt(dockFootprint, station.position.x, station.position.y, station.heading), toScreen)}
+          />
+        ))}
+      {map.docking_stations.map((station) => {
+        const [sx, sy] = toScreen(station.position.x, station.position.y);
+        const icon = dockIcon(icons?.dock);
+        if (icon.real) {
+          // a real station at its real size under the docked mower, its pins at the mower's front (as big as the
+          // other icons at least)
+          const {length, pins} = icon.real;
+          const ahead = (body?.front ?? 0.43) + pins - length / 2;
+          const c = toScreen(station.position.x + Math.cos(station.heading) * ahead, station.position.y + Math.sin(station.heading) * ahead);
+          const half = Math.max((length / 2) * scale, 8 * k * (icons?.dockSize ?? 1));
+          return (
+            <g
+              key={station.id}
+              className={styles.dock}
+              transform={`translate(${c.join(' ')}) rotate(${(-station.heading * 180) / Math.PI}) scale(${half})`}
+            >
+              {icon.draw()}
+            </g>
+          );
+        }
+        return (
+          <g key={station.id} className={styles.dock} transform={`translate(${sx} ${sy}) scale(${8 * k * (icons?.dockSize ?? 1)})`}>
+            {icon.draw()}
+          </g>
+        );
+      })}
+
+    </>
+  );
+}

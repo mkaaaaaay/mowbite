@@ -6,6 +6,7 @@ import de from './i18n/de';
 import {
   OS_TEXTS,
   loadOsModels,
+  loadUpdate,
   osBackLeft,
   osModelMissing,
   osModelOf,
@@ -56,6 +57,28 @@ const state = (status: Record<string, string>, openmower = 'edge'): UpdateState 
   requested: false,
   status,
   log: [],
+});
+
+describe('loadUpdate', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('asks each time, unless the answer somebody else got a moment ago will do', async () => {
+    vi.useFakeTimers();
+    const fetched = vi.fn(async () => new Response('{"conf":{},"status":{"mode_value":"0"}}'));
+    vi.stubGlobal('fetch', fetched);
+    await loadUpdate();
+    await loadUpdate();
+    expect(fetched).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(5000);
+    expect(await loadUpdate(undefined, 6000)).toMatchObject({status: {mode_value: '0'}});
+    expect(fetched).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    await loadUpdate(undefined, 6000);
+    expect(fetched).toHaveBeenCalledTimes(3);
+  });
 });
 
 describe('the updater on the mower', () => {
@@ -144,6 +167,15 @@ describe('the updater on the mower', () => {
     expect(partInfo(s, 'planner')).toMatchObject({available: 'unknown', source: 'github'});
     expect(partInfo(s, 'planner').running).toContain('b187b88');
     expect(partInfo(state({}), 'openmower').running).toBeNull();
+    // in short: the version, without one the day
+    const short = (part: string, status: Record<string, string>) => partInfo(state(status), part).short;
+    expect(short('mowbite', {mowbite_running: '1.5.0-beta.6 2026-12-20'})).toBe('1.5.0-beta.6');
+    expect(short('openmower', {openmower_running: '1.5.0 2026-12-12'})).toBe('1.5.0');
+    expect(short('openmower', {openmower_running: 'edge 2026-12-12'})).toMatch(/^Edge of /);
+    expect(short('planner', {planner_running: 'b187b88a1 2026-12-22'})).toMatch(/^Version from /);
+    expect(short('planner', {planner_running: 'b187b88a1'})).toBe('commit b187b88');
+    expect(short('planner', {planner_running: '? 2026-12-22'})).toMatch(/^built /);
+    expect(short('planner', {planner_running: '?'})).toBe('state unknown');
   });
 
   it('says what it did with each part', () => {
@@ -214,6 +246,12 @@ describe('the updater on the mower', () => {
     expect(partResult(state({openmower: 'error schedule 1792831337'}), 'openmower')).toMatchObject({level: 'ok', text: expect.stringContaining('schedule')});
     expect(runResult(state({openmower: 'error schedule 1792831337', result: 'waiting'}))).toContain('schedule');
     expect(runResult(state({openmower: 'error schedule 1792831337', mowbite: 'error not_docked', result: 'waiting'}))).toContain('dock');
+    // not restarted by itself, it could set off after that: something to know, with what to tap
+    for (const why of ['paused', 'params', 'automatic']) {
+      const r = partResult(state({openmower: `error ${why}`}), 'openmower')!;
+      expect(r).toMatchObject({level: 'warn', text: expect.stringMatching(/^not started automatically: .*Tap "Update" to install anyway\.$/)});
+      expect(de[r.text]).toMatch(/^nicht automatisch gestartet: /);
+    }
     // went back by itself, the one before runs: something to know. couldn't go back: something wrong
     expect(partResult(state({mowbite: 'rolled_back'}), 'mowbite')!.level).toBe('warn');
     expect(partResult(state({mowbite: 'error back'}), 'mowbite')!.level).toBe('warn');
@@ -272,6 +310,7 @@ describe('the updater on the mower', () => {
     expect(selfInfo(s)).toMatchObject({available: 'yes', tag: 'latest', result: null, restarting: null});
     expect(selfInfo(s)!.running).toContain('70cb346');
     expect(selfInfo(state({updater_running: '? 2026-10-26'}))!.running).toContain('state unknown');
+    expect(selfInfo(s)!.short).toMatch(/^Version from /);
     // restarting on the new version: since when, for a few minutes at most
     expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'restarting 1000'}), 1100)!.restarting).toBe(1000);
     expect(selfInfo(state({updater_running: '70cb346 2026-10-26', updater: 'restarting 1000'}), 1400)!.restarting).toBeNull();
@@ -298,8 +337,8 @@ describe('the updater on the mower', () => {
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-updater',
   path: 'test/contract.txt',
-  commit: '1a3ae7519730ccee23d26939b3f1d2c18114c35c',
-  sha256: 'a8a0c526cdf506c4e1b8252a64c2203760db52885cee6a56f6149fc6d6752cf4',
+  commit: '6e8d13a4122780c40dcfca751b662fb79d306f01',
+  sha256: '26eef4f2f1d5468d8ea7b8e4aca1c34d17131e954ff31c69901797686a97405f',
 };
 const contract = readFileSync(join(__dirname, 'updater-contract.txt'));
 const form = (key: string) => contract.toString().split('\n').filter((l) => l.startsWith(`form status ${key} `)).map((l) => l.slice(`form status ${key} `.length));
@@ -317,9 +356,12 @@ describe("MowBite OS in OpenMower's place", () => {
     const os = form('os');
     const rolledBack = os.map((f) => f.match(/rolled_back ((?:[a-z_]+\|)*[a-z_]+)\|back /)?.[1]).find(Boolean)!;
     const error = os.find((f) => f.startsWith('error '))!.slice(6);
-    const reasons = {no: words(no), rolled_back: words(rolledBack), error: words(error)};
+    const took = os.map((f) => f.match(/^switched <unix s> import \[([a-z|]+)\]/)?.[1]).find(Boolean)!;
+    // (unsafe has its own sentence, silent the one of no reason)
+    const kept = words(os.map((f) => f.match(/\|old \[([a-z|]+)\]/)?.[1]).find(Boolean)!).filter((r) => !['unsafe', 'silent'].includes(r));
+    const reasons = {no: words(no), rolled_back: words(rolledBack), error: words(error), took: words(took), kept};
     for (const [kind, list] of Object.entries(reasons) as [keyof typeof OS_TEXTS, string[]][]) {
-      expect(list.length, kind).toBeGreaterThan(2);
+      expect(list.length, kind).toBeGreaterThan(1);
       expect(list.filter((r) => !OS_TEXTS[kind][r] || !de[OS_TEXTS[kind][r]]), kind).toEqual([]);
     }
   });
@@ -414,6 +456,14 @@ describe("MowBite OS in OpenMower's place", () => {
     expect(r('back 1792831337 old').text).toContain('what was changed in MowBite OS is lost');
     // its map kept back because the OS's would have OpenMower mow an area it shouldn't (updater 1.6.0)
     expect(r('back 1792831337 old unsafe')).toMatchObject({level: 'warn', text: expect.stringContaining('would have made an area mowed')});
+    // not all of OpenMower's came along: said instead of what it took over
+    for (const [what, text] of [['nomap', "OpenMower's map couldn't be imported."], ['part', 'but not all settings.'], ['unknown', "couldn't be read."]]) {
+      expect(r(`switched 1792831337 import ${what}`)).toMatchObject({level: 'warn', text: expect.stringContaining(text)});
+      expect(r(`switched 1792831337 import ${what}`).text).not.toContain('It took over');
+    }
+    expect(r('back 1792831337 old datum')).toMatchObject({level: 'warn', text: expect.stringContaining('before the switch. The MowBite OS map has a different reference point')});
+    expect(r('back 1792831337 old empty').text).toContain('The MowBite OS map has no areas.');
+    expect(r('back 1792831337 old silent').text).toContain('what was changed in MowBite OS is lost');
     // the board's own sounds not handed back by the OS
     expect(osResult(state({os: 'back 1792831337 map', os_at: '1792831337', os_sounds: 'quiet'}))).toMatchObject({level: 'warn', text: expect.stringContaining("own sounds stay off")});
     expect(r('rolled_back health').text).toContain("its health check failed");
@@ -422,6 +472,10 @@ describe("MowBite OS in OpenMower's place", () => {
     expect(r('error schedule 1792831337').text).not.toContain('{when}');
     expect(r('error battery 50')).toMatchObject({level: 'warn', text: expect.stringContaining('below 50 %')});
     expect(r('error firmware').text).toContain('firmware');
+    expect(r('error room 2300 1400').text).toContain('needs about 2.4 GB, 1.5 GB available');
+    expect(r('error held 1792831337').text).not.toContain('{when}');
+    expect(r('error emergency 1792831337').text).toBe('Not done: emergency stop in MowBite OS. Reset it first.');
+    expect(r('error silent')).toMatchObject({level: 'warn', text: expect.stringContaining("isn't responding")});
     expect(r('error new_one').text).toContain('new_one');
     // (a part left alone while MowBite OS runs)
     expect(partResult(state({openmower: 'error os'}), 'openmower')!.text).toContain('MowBite OS runs in place of OpenMower');

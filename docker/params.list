@@ -10,6 +10,7 @@ mow_angle_increment double 0 180
 rain_mode int 0 3
 rain_delay_minutes int 30 1440
 rain_check_seconds int 20 300
+auto_continue bool
 dock_at_sunset bool
 automatic_mode int 0 2
 gps_timeout double 0 60

@@ -366,9 +366,9 @@ export default function Drive({
     onDone();
   };
   const endAsk = () => (charging ? endNow() : setSure(true));
-  const endButton = (main?: string, warn?: string) =>
+  const endButton = (warn: string) =>
     charging || !sure ? (
-      <button className={charging ? main : undefined} onClick={endAsk}>
+      <button data-primary={charging || undefined} onClick={endAsk}>
         {charging && <CheckIcon size={18} />}
         {tr('End recording mode')}
       </button>
@@ -377,20 +377,18 @@ export default function Drive({
         {tr('End it anyway')}
       </button>
     );
-  const startButton = (main: string) =>
-    placing && (
-      <button className={main} disabled={starting} onClick={() => (stop(), onStart?.())}>
-        <CheckIcon size={18} />
-        {tr('Start calibration')}
-      </button>
-    );
-  const doneButton = (main: string) =>
-    all && (
-      <button className={main} onClick={() => (stop(), onDone())}>
-        <CheckIcon size={18} />
-        {tr('Done, evaluate')}
-      </button>
-    );
+  const startButton = placing && (
+    <button data-primary disabled={starting} onClick={() => (stop(), onStart?.())}>
+      <CheckIcon size={18} />
+      {tr('Start calibration')}
+    </button>
+  );
+  const doneButton = all && (
+    <button data-primary onClick={() => (stop(), onDone())}>
+      <CheckIcon size={18} />
+      {tr('Done, evaluate')}
+    </button>
+  );
 
   return (
     <DriveView
@@ -420,9 +418,9 @@ export default function Drive({
             </div>
           )}
           <div className={ds.remoteButtons}>
-            {startButton(ds.primary)}
-            {home && endButton(ds.primary, ds.danger)}
-            {doneButton(ds.primary)}
+            {startButton}
+            {home && endButton(ds.danger)}
+            {doneButton}
           </div>
         </>
       }
@@ -470,15 +468,15 @@ export default function Drive({
         </p>
       )}
       <div className={styles.buttons}>
-        {startButton(styles.primary)}
+        {startButton}
         {home ? (
-          endButton(styles.primary, styles.warnButton)
+          endButton(styles.warnButton)
         ) : (
           <button className={styles.danger} onClick={cancelTap}>
             {askCancel ? tr('Really cancel?') : tr('Cancel')}
           </button>
         )}
-        {doneButton(styles.primary)}
+        {doneButton}
       </div>
     </DriveView>
   );

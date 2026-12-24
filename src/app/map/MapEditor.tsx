@@ -3,6 +3,7 @@
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import MapView from '@/components/MapView';
+import NoConnection from '@/components/NoConnection';
 import TrackPicker from '@/components/TrackPicker';
 import {useMowerActions} from '@/hooks/useMowerActions';
 import {saveMap, useMowerMap, whenMowerHas, type MowerMap, type Point} from '@/hooks/useMowerMap';
@@ -22,7 +23,7 @@ import {cutOut, generateId, splitByPath} from '@/lib/splitPolygon';
 import {layAgainst, movingOf} from '@/lib/snapAreas';
 import {subtractOutline} from '@/lib/subtractAreas';
 import {useSearchParams} from 'next/navigation';
-import {Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
+import {Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
 import styles from './page.module.css';
 import {fmt, tr, useLang} from '@/lib/i18n';
 import MapBackups, {backupLabel} from '@/components/MapBackups';
@@ -34,7 +35,7 @@ import EditorToolbar from './EditorToolbar';
 import MowSettings, {AngleOnMap, AreaDirection, AreaPlanInfo, OpenMowerArea} from './MowSettings';
 import OrderBox, {NewArea} from './OrderBox';
 import {DrawPanel, MergePanel, RestorePanel, SimplifyPanel, SnapPanel, SplitPanel, SubtractPanel} from './Panels';
-import {ACTION, PARAM} from '@/lib/openmower';
+import {ACTION, JOB_KEPT, keepsPausedJob, PARAM} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {rpcErrorText} from '@/lib/rpcText';
 import {DROPPED_WORDS, droppedSettings, NEW_AREA_SETTINGS, sameContent, samePlanning} from '@/lib/sameMap';
@@ -216,7 +217,7 @@ function MapEditor() {
   const [saveWarning, setSaveWarning] = useState(false);
   const {ask: askJob, sheet: jobSheet} = useJobAsk();
   // a job the mower interrupted that a save or restore ends (editing endsJob): asked first, dropped after like on the dashboard
-  const {hasAction, publishAction} = useMowerActions();
+  const {hasAction, knowsAction, publishAction} = useMowerActions();
   const interrupted = hasAction(ACTION.resetJob);
   const saveEnds = !!map && endsJob(interrupted, liveMap, map);
   // looked at again a few seconds after the drop, said while it's still there
@@ -296,6 +297,11 @@ function MapEditor() {
   const platform = usePlatform();
   const os = platform === 'os';
   const om = platform === 'om';
+  // an OpenMower that can't drop a paused job: what changes the lanes is asked first
+  const oldJobs = !os && keepsPausedJob(knowsAction);
+  const newLanes = useCallback((next: MowerMap) => !(liveMap && samePlanning(liveMap, next)), [liveMap]);
+  const jobKept = (next: MowerMap) => oldJobs && newLanes(next);
+  const saveKeeps = useMemo(() => oldJobs && !!map && newLanes(map), [oldJobs, newLanes, map]);
   const margins = useMemo(() => {
     if (slic3rPlans(plannerSettings)) return null;
     const value = (k: string) => plannerSettings?.settings[k]?.value;
@@ -737,7 +743,7 @@ function MapEditor() {
     if (!next) return false;
     const ends = endsJob(interrupted, liveMap, next);
     // a job under way keeps the lanes of the old map, one interrupted ends with the save: asked first
-    if (saveQuestion(idle, live, ends) && !saveWarning && !anyway) {
+    if (saveQuestion(idle, live, ends, jobKept(next)) && !saveWarning && !anyway) {
       setSaveWarning(true);
       return false;
     }
@@ -755,7 +761,7 @@ function MapEditor() {
     const gone = [...new Set(pins)].filter((id) => !next.areas.some((a) => a.id === id));
     try {
       // a change to what the planner plans from asks first while it holds a mow's plans, unless the save ends that job
-      if (!ends && !(liveMap && samePlanning(liveMap, next)) && !(await askJob())) return false;
+      if (!ends && newLanes(next) && !(await askJob())) return false;
       // the version on the mower goes into the backups first, so every save can be undone. without that only when asked
       if ((await backupFirst.first(liveMap, 'before saving')) === 'failed') return false;
       offLateDrop.current();
@@ -1019,7 +1025,7 @@ function MapEditor() {
     updateProperties(patch, undoable);
   };
   // what saving now does besides, asked first: the mower out or not known to be in, or a job it interrupted that ends
-  const ask = saveQuestion(idle, live, saveEnds);
+  const ask = saveQuestion(idle, live, saveEnds, saveKeeps);
   const saveAsk =
     ask === 'offline'
       ? tr(
@@ -1029,7 +1035,9 @@ function MapEditor() {
         ? tr('The mower is busy (mowing, docking or recording). A mow in progress keeps the lanes it planned on the old map, even through a new obstacle. Better save once it is done.')
         : ask === 'ends'
           ? tr('The interrupted mow was planned on the old map, saving ends it. The next start plans on the new one.')
-          : null;
+          : ask === 'keeps'
+            ? tr(JOB_KEPT)
+            : null;
   // the same on the bar and on the map
   const saveLabel = saving ? tr('saving…') : (external && dirty) || warnings || (saveWarning && !!saveAsk) ? tr('Save anyway') : tr('Save map');
 
@@ -1200,7 +1208,11 @@ function MapEditor() {
             <div className={styles.underMap}>
               <PlannerWaiting />
             </div>
-            {!map && <p className={styles.dim}>{tr('waiting for map…')}</p>}
+            {!map && (
+              <NoConnection>
+                <p className={styles.dim}>{tr('waiting for map…')}</p>
+              </NoConnection>
+            )}
           </div>
 
           <div className={styles.panel}>
@@ -1216,6 +1228,7 @@ function MapEditor() {
                 idle={idle}
                 live={live}
                 ends={restoreEnds}
+                keeps={jobKept(preview.map)}
                 unsaved={dirty}
                 restoring={restoring}
                 confirm={confirmRestore}

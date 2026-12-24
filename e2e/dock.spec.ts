@@ -1,4 +1,4 @@
-import {demoAction, demoAhead, demoEmergency, demoFlagNow, demoState, demoWith, expect, openMap, SIM, tab, test} from './app';
+import {demoAction, demoAhead, demoCall, demoDocked, demoEmergency, demoFlagNow, demoParams, demoState, demoWith, expect, openMap, SIM, tab, test} from './app';
 import type {Page} from '@playwright/test';
 
 // the demo mower with MowBite OS's docking test, idle off its station: sent home and stopped on the way
@@ -28,6 +28,18 @@ const until = (page: Page, text: string) =>
     await demoAhead(page, 1);
     await expect(page.getByText(text, {exact: true})).toBeVisible({timeout: 300});
   }).toPass({timeout: 30_000});
+
+test('undocking stopped in automatic mode: the mower stays, said once it is idle', async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await page.goto('/');
+  await demoDocked(page);
+  await demoCall(page, 'params.set', {params: {'/mower_logic/automatic_mode': 2}});
+  await demoAction(page, 'mower_logic:idle/start_mowing');
+  await page.getByRole('button', {name: 'Stop undocking'}).click();
+  await expect(page.getByText('Stopped. The mower stays where it is until started again.')).toBeVisible();
+  expect(await demoState(page)).toBe('IDLE');
+  expect((await demoParams(page))['/mower_logic/manual_pause_mowing']).toBe(true);
+});
 
 test('a docking test with several dockings in a row says how each run ended', async ({page}) => {
   await inFront(page);
@@ -59,6 +71,8 @@ test('a docking test with several dockings in a row says how each run ended', as
 });
 
 test('the first docking that fails ends the docking test, with the reason', async ({page}) => {
+  // the demo's run going on began 9 minutes ago, just after midnight that's yesterday
+  await page.clock.install({time: new Date().setHours(12, 0, 0, 0)});
   await inFront(page);
   await demoFlagNow(page, 'mowbiteDemoDockTestFails', 1);
   await (await testGroup(page)).getByRole('button', {name: 'Test docking by camera'}).click();
@@ -133,7 +147,7 @@ test.describe('docking learns the station', () => {
     await demoWith(page, 'Os');
     await page.goto('/settings/#docking');
     const group = page.locator('#docking');
-    await expect(group.getByRole('checkbox', {name: 'Learn from dockings'})).toBeChecked();
+    await expect(group.getByRole('switch', {name: 'Learn from dockings'})).toBeChecked();
     const card = group.locator('[data-dock-learned]');
     await expect(card).toContainText('In the dock it stands, compared with the recorded dock: 3 cm deeper in the dock, 1 cm further right, turned 1° counterclockwise, seen from above');
     await expect(card).toContainText('First contact: 5 cm deeper in the dock than recorded');
@@ -158,6 +172,6 @@ test.describe('docking learns the station', () => {
     await page.goto('/settings/#docking');
     await expect(page.locator('#docking')).toBeVisible();
     await expect(page.locator('[data-dock-learned]')).toHaveCount(0);
-    await expect(page.getByRole('checkbox', {name: 'Learn from dockings'})).toHaveCount(0);
+    await expect(page.getByRole('switch', {name: 'Learn from dockings'})).toHaveCount(0);
   });
 });
