@@ -1,14 +1,14 @@
 import {useSyncExternalStore} from 'react';
 import {clock} from './dates';
 import {isReasonCode, reasonSentence, reasonText} from './events';
-import {isDemo, mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
+import {mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
 import {tr} from './i18n';
-import {brokerHost, topicStore} from './mqttClient';
+import {topicStore} from './mqttClient';
 import type {Last} from './osUpdate';
 import {RPC, SSH_PASSWORD, TOPIC, USB_MODE_MS, TRON_PLATFORM} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
 import {answerError, refusalEvent} from './rpcText';
-import {DEMO_ADDRESS, parseHotspotStatus, type HotspotStatus} from './hotspotRules';
+import {parseHotspotStatus, type HotspotStatus} from './hotspotRules';
 
 // MowBite OS as its host sees it (mowbite/host/status, retained; masterplan 3.5): whether it runs, why it stays off, and
 // starting it again. The host answers while MowBite OS is off too. Only on a mower with MowBite OS, no other has the topic
@@ -56,7 +56,7 @@ export interface HostStatus {
   ssh?: SshState;
   // the drivers of the platform run (api 72); an installation leaves them off until the setup's step hardware
   hardware?: boolean;
-  // the mower as a Wi-Fi extender; missing where the host doesn't tell or has no use for it
+  // the mower as a Wi-Fi extender (repeater in the status, api 113); missing where the host doesn't tell or has none
   hotspot?: HotspotStatus;
   // the running kernel and what of the hardware came up under it, only on a Tron (api 100)
   kernel?: {release: string; kind: 'mowbite' | 'vendor'};
@@ -68,7 +68,7 @@ export interface HostStatus {
 export function parseHost(text: string): HostStatus {
   const s = JSON.parse(text);
   const online = s.online === true;
-  const hotspot = online ? parseHotspotStatus(s.hotspot) : null;
+  const hotspot = online ? parseHotspotStatus(s.repeater) : null;
   return {
     online,
     methods: online && Array.isArray(s.methods) ? s.methods : [],
@@ -114,7 +114,7 @@ export function offText(os: HostOs): string {
   if (os.revision === null) return tr("MowBite OS isn't installed on this mower.");
   if (os.state === 'stopped') return tr('MowBite OS is stopped.');
   const why = os.reason && reasonText({id: '', t: 0, type: 'HOST_OS', reason: os.reason, ...(os.restarts > 0 && {restarts: os.restarts})});
-  return why ? `${tr("MowBite OS isn't running")}: ${why}.` : `${tr("MowBite OS isn't running")}.`;
+  return why ? `${tr("MowBite OS isn't running")}: ${why.replace(/\.$/, '')}.` : `${tr("MowBite OS isn't running")}.`;
 }
 
 // the mower as far as the restart looks at it
@@ -149,20 +149,8 @@ export const useHostWifiSsid = () =>
   useSyncExternalStore(host.subscribe, () => (host.get()?.wifi?.state === 'connected' ? host.get()!.wifi!.ssid : null), () => null);
 // the drivers of the platform off (api 72): an installation leaves them off until the setup's step hardware
 export const useHardwareOff = () => useSyncExternalStore(host.subscribe, () => host.get()?.hardware === false, () => false);
-// the hotspot as the status tells it, null where it isn't there or not supported: nothing is shown then
+// the extender as the status tells it, null where it isn't there or not supported: nothing is shown then
 export const useHotspot = () => useSyncExternalStore(host.subscribe, () => host.get()?.hotspot ?? null, () => null);
-// the app reaches the mower over the mower's own Wi-Fi: only the broker is open there, not the live view
-export const overHotspot = (hotspot: HotspotStatus | null | undefined, host: string) => !!hotspot?.address && hotspot.address === host;
-const reachedAt = () => (isDemo() ? DEMO_ADDRESS : brokerHost());
-export const useOverHotspot = () =>
-  useSyncExternalStore(
-    host.subscribe,
-    () => {
-      const h = host.get()?.hotspot;
-      return !!h?.address && overHotspot(h, reachedAt());
-    },
-    () => false,
-  );
 export const useSetupWifiUntil = () => useSyncExternalStore(host.subscribe, () => host.get()?.setup_wifi?.until ?? null, () => null);
 
 // the setup WLAN open, in words

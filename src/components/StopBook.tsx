@@ -1,23 +1,34 @@
 'use client';
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {useSure} from '@/hooks/useSure';
 import {dayDate, nearClock} from '@/lib/dates';
 import {fmt, tr} from '@/lib/i18n';
 import {RPC} from '@/lib/openmower';
-import {activityText, loadStops, perBladeHour, reasonsOf, stopReasonText, type Stops} from '@/lib/stops';
+import {answerError} from '@/lib/rpcText';
+import {activityText, deleteStops, entriesIn, loadStops, perBladeHour, reasonsOf, stopReasonText, type Stops} from '@/lib/stops';
 import {useEffect, useState} from 'react';
+import FoldCard from './FoldCard';
 import {IncidentLink} from './Incidents';
 import styles from './Incidents.module.css';
+import logStyles from './RosLog.module.css';
 
 // the last ones shown before "all"
 const SHORT = 5;
 
 // MowBite OS's stop book on the activity page: stops without a command by week and per blade hour, their reasons, and
-// the last ones no event explained with the incident kept about them
+// the last ones no event explained with the incident kept about them, deleting all of them where the OS offers it.
+// folded to the newest week
 export default function StopBook() {
-  const on = !!useRpcMethods()?.has(RPC.statsStops);
+  const methods = useRpcMethods();
+  const on = !!methods?.has(RPC.statsStops);
+  const canDelete = !!methods?.has(RPC.statsStopsDelete);
   const [book, setBook] = useState<Stops | 'failed' | null>(null);
   const [all, setAll] = useState(false);
+  // asked again after deleting
+  const [round, setRound] = useState(0);
+  const [refused, setRefused] = useState<string | null>(null);
+  const {sure, confirm} = useSure();
   useEffect(() => {
     if (!on) return;
     let alive = true;
@@ -28,17 +39,34 @@ export default function StopBook() {
     return () => {
       alive = false;
     };
-  }, [on]);
+  }, [on, round]);
   if (!on) return null;
 
   const got = book === 'failed' ? null : book;
   const weeks = got ? [...got.weeks].reverse() : [];
   const reasons = got ? reasonsOf(got.weeks) : [];
   const open = got ? got.last.filter((e) => e.kind !== 'standstill' && !e.explained) : [];
+  const newest = weeks[0];
+  const counted = entriesIn(weeks);
+  const removeAll = () => {
+    setRefused(null);
+    deleteStops().then(
+      () => setRound((r) => r + 1),
+      (e) => setRefused(answerError(e)),
+    );
+  };
+  const summary = newest
+    ? [
+        weekText(newest.start),
+        stopsText(newest.stops),
+        newest.unexplained > 0 ? tr('{n} unexplained', {n: newest.unexplained}) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : null;
 
   return (
-    <section className={styles.box} id="stops">
-      <h2>{tr('Stop book')}</h2>
+    <FoldCard id="stops" className={styles.box} title={<h2>{tr('Stop book')}</h2>} summary={summary}>
       <p className={styles.dim}>{tr('How often mowing, docking or a drive ended without a command, by week.')}</p>
       {book === null && <p className={styles.dim}>{tr('loading…')}</p>}
       {book === 'failed' && <p className={styles.error}>{tr('The mower did not answer.')}</p>}
@@ -50,8 +78,8 @@ export default function StopBook() {
             const per = perBladeHour(w);
             return (
               <li key={w.week} className={styles.row}>
-                <span className={styles.time}>{tr('Week of {date}', {date: dayDate(new Date(w.start * 1000))})}</span>
-                <strong>{w.stops === 1 ? tr('1 stop') : tr('{n} stops', {n: w.stops})}</strong>
+                <span className={styles.time}>{weekText(w.start)}</span>
+                <strong>{stopsText(w.stops)}</strong>
                 {per !== null && <span>{tr('{n} per blade hour', {n: fmt(per, 1)})}</span>}
                 {w.unexplained > 0 && <span className={styles.badge}>{tr('{n} unexplained', {n: w.unexplained})}</span>}
                 {w.standstills > 0 && <span className={styles.dim}>{tr('stood still {n}×', {n: w.standstills})}</span>}
@@ -100,6 +128,16 @@ export default function StopBook() {
           )}
         </>
       )}
-    </section>
+
+      {canDelete && counted > 0 && (
+        <button className={logStyles.link} onClick={() => confirm('all', removeAll)}>
+          {sure === 'all' ? tr('Sure? Delete all {n}', {n: counted}) : tr('Delete all')}
+        </button>
+      )}
+      {refused && <p className={styles.error}>{refused}</p>}
+    </FoldCard>
   );
 }
+
+const stopsText = (n: number) => (n === 1 ? tr('1 stop') : tr('{n} stops', {n}));
+const weekText = (start: number) => tr('Week of {date}', {date: dayDate(new Date(start * 1000))});

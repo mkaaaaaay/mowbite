@@ -1,8 +1,11 @@
 'use client';
 
+import {useIsApp} from '@/hooks/useIsApp';
 import {useHostOffers} from '@/lib/hostOs';
 import {useCameras} from '@/hooks/useCameras';
+import {useExpertTabs} from '@/hooks/useExpertTabs';
 import {useMowerSounds} from '@/hooks/useMowerSounds';
+import {useRemoteOffered} from '@/hooks/useRemoteOffered';
 import {obstacleMark} from '@/components/ObstacleGlyph';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useObstacleHead} from '@/hooks/useObstacles';
@@ -13,12 +16,15 @@ import {useDockTestSeries, useOsApi} from '@/lib/mowerOs';
 import {REMOTE_STOP_API} from '@/lib/remoteStop';
 import {soundLanguageText} from '@/lib/openMowerSounds';
 import {MANUAL} from '@/lib/manualMowing';
+import {EXPERT_TABS} from '@/lib/expert';
+import {ABOUT_CORRECTIONS, kmText} from '@/lib/ntrip';
 import {DOCK_TEST_REACH, DOCK_TEST_RUNS, LEFT_OUT_API, RPC} from '@/lib/openmower';
 import {fmt, tr} from '@/lib/i18n';
+import {BellIcon, SearchIcon, SpeakerIcon} from '@/components/icons';
 import {anim, appear, DockTestArt, PAINT, Scene, SCREEN_LOOP, tap} from '../art';
 import Guide, {type GuideStep} from '../Guide';
 
-// the dashboard's values, the stop button, the login, the cameras, mowing by hand, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
+// the dashboard's values, the push messages, the stop button, the login, the cameras, mowing by hand, what the obstacle sensors saw and OpenMower's sounds on a mower that has them and more than one mower, step by step with a drawing for each
 
 const DUR = SCREEN_LOOP;
 const {card, field, well, text, dim, accent, onAccent} = PAINT;
@@ -120,6 +126,177 @@ function AddArt() {
       <text x={98} y={155} fontSize={12} textAnchor="middle" style={onAccent}>
         {tr('Add mower')}
       </text>
+    </Scene>
+  );
+}
+
+// the search at the top of the settings: a word typed, the hit under it tapped
+function SearchArt() {
+  const hit = `${tr('Sounds')} › ${tr('Talk volume')}`;
+  return (
+    <Scene label={tr('Find a setting')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={24} y={42} fontSize={18} fontWeight={600} style={text}>
+        {tr('Settings')}
+      </text>
+      <rect x={24} y={56} width={272} height={32} rx={16} style={field} />
+      <rect x={24} y={56} width={272} height={32} rx={16} fill="none" stroke="var(--accent)" opacity={0}>
+        {appear(0.12)}
+      </rect>
+      <g transform="translate(36 64)" style={{color: 'var(--text-secondary)'}}>
+        <SearchIcon size={16} />
+      </g>
+      <text x={60} y={76.5} fontSize={12} style={dim}>
+        {anim('opacity', DUR, [0, 0.25, 0.28, 1], [1, 1, 0, 0])}
+        {tr('Search settings')}
+      </text>
+      <text x={60} y={76.5} fontSize={12} style={text} opacity={0}>
+        {appear(0.28)}
+        {tr('volume')}
+      </text>
+      <g opacity={0}>
+        {appear(0.4)}
+        <rect x={24} y={98} width={272} height={34} rx={8} style={field}>
+          {tap(0.75)}
+        </rect>
+        <g transform="translate(36 107)" style={{color: 'var(--text-secondary)'}}>
+          <SpeakerIcon size={16} />
+        </g>
+        <text x={62} y={119.5} fontSize={12} style={text}>
+          {hit}
+        </text>
+      </g>
+    </Scene>
+  );
+}
+
+// the push messages: switched on, the first two steps, then a test sent and the bell for it
+function NotifyArt() {
+  const step = (n: number, y: number, label: string, at: number) => (
+    <g opacity={0}>
+      {appear(at)}
+      <circle cx={38} cy={y} r={11} style={{...accent, fillOpacity: 0.25, stroke: 'var(--accent)'}} />
+      <text x={38} y={y + 4} fontSize={11} fontWeight={700} textAnchor="middle" style={text}>
+        {n}
+      </text>
+      <text x={60} y={y + 4} fontSize={12} style={text}>
+        {label}
+      </text>
+    </g>
+  );
+  return (
+    <Scene label={tr('Notifications')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={26} y={45} fontSize={13} fontWeight={600} style={text}>
+        {tr('Send push messages')}
+      </text>
+      <rect x={256} y={30} width={38} height={22} rx={11} style={well} />
+      <rect x={256} y={30} width={38} height={22} rx={11} style={accent} opacity={0}>
+        {appear(0.15)}
+      </rect>
+      <circle cx={283} cy={41} r={8} style={{fill: '#fff'}}>
+        {anim('cx', DUR, [0, 0.15, 0.2, 1], [267, 267, 283, 283])}
+      </circle>
+      {step(1, 82, tr('Install the ntfy app'), 0.3)}
+      {step(2, 112, tr('Subscribe to the topic'), 0.45)}
+      <g opacity={0}>
+        {appear(0.6)}
+        <g>
+          {tap(0.72)}
+          <rect x={26} y={138} width={130} height={32} rx={16} style={accent} />
+          <text x={91} y={158} fontSize={12} textAnchor="middle" style={onAccent}>
+            {tr('Send a test')}
+          </text>
+        </g>
+      </g>
+      <g opacity={0} transform="translate(262 138)" style={{color: 'var(--accent)'}}>
+        {appear(0.82)}
+        <BellIcon size={32} />
+      </g>
+    </Scene>
+  );
+}
+
+// the mower in the app's list, the address for remote access added under it
+function AwayArt() {
+  return (
+    <Scene label={tr('Connecting remotely')}>
+      <rect x={20} y={20} width={280} height={164} rx={12} style={card} />
+      <text x={36} y={46} fontSize={14} fontWeight={600} style={text}>
+        {tr('Your mowers')}
+      </text>
+      <text x={36} y={74} fontSize={12} style={text}>
+        {tr('Back lawn')}
+      </text>
+      <text x={284} y={74} fontSize={11} textAnchor="end" style={dim}>
+        192.168.1.40
+      </text>
+      <text x={36} y={100} fontSize={11} style={dim} opacity={0}>
+        {appear(0.45)}
+        {tr('Remote: {address}', {address: '100.64.0.7'})}
+      </text>
+      <rect x={36} y={136} width={248} height={30} rx={15} style={accent}>
+        {tap(0.3)}
+      </rect>
+      <text x={160} y={155} fontSize={12} textAnchor="middle" style={onAccent}>
+        {tr('Add address for remote access')}
+      </text>
+    </Scene>
+  );
+}
+
+// remote access in the settings: turned on, the mower signed in to Tailscale, its address there
+function RemoteArt() {
+  return (
+    <Scene label={tr('Connecting remotely')}>
+      <rect x={12} y={12} width={296} height={176} rx={12} style={card} />
+      <text x={26} y={45} fontSize={13} fontWeight={600} style={text}>
+        {tr('Remote access')}
+      </text>
+      <rect x={256} y={30} width={38} height={22} rx={11} style={well} />
+      <rect x={256} y={30} width={38} height={22} rx={11} style={accent} opacity={0}>
+        {appear(0.15)}
+      </rect>
+      <circle cx={283} cy={41} r={8} style={{fill: '#fff'}}>
+        {anim('cx', DUR, [0, 0.15, 0.2, 1], [267, 267, 283, 283])}
+      </circle>
+      <g opacity={0}>
+        {appear(0.3)}
+        <text x={26} y={80} fontSize={12} style={text}>
+          {tr('Sign the mower in to Tailscale')}
+        </text>
+        <g>
+          {tap(0.5)}
+          <rect x={26} y={90} width={150} height={30} rx={15} style={accent} />
+          <text x={101} y={109} fontSize={12} textAnchor="middle" style={onAccent}>
+            {tr('Open sign-in page')}
+          </text>
+        </g>
+      </g>
+      <g opacity={0}>
+        {appear(0.7)}
+        <circle cx={31} cy={147} r={5} style={{fill: 'var(--soft-good)'}} />
+        <text x={44} y={151} fontSize={13} fontWeight={600} style={text}>
+          {tr('Connected')}
+        </text>
+        <text x={26} y={173} fontSize={11} style={dim}>
+          {tr('Address')}
+        </text>
+        <text x={82} y={173} fontSize={11} style={text}>
+          100.64.0.7
+        </text>
+      </g>
+      {/* the phone in the same network */}
+      <g opacity={0}>
+        {appear(0.82)}
+        <path d="M126 147H236" fill="none" strokeWidth={2} strokeDasharray="5 5" style={{stroke: 'var(--soft-good)'}} />
+        <rect x={244} y={92} width={42} height={70} rx={8} strokeWidth={1.5} style={{...field, stroke: 'var(--text-secondary)'}} />
+        <path d="M259 98.5H271" strokeWidth={2} strokeLinecap="round" style={{stroke: 'var(--text-secondary)'}} />
+        <circle cx={265} cy={129} r={6} style={{fill: 'var(--soft-good)'}} />
+        <text x={265} y={178} fontSize={11} textAnchor="middle" style={dim}>
+          Tailscale
+        </text>
+      </g>
     </Scene>
   );
 }
@@ -368,9 +545,78 @@ function SupportArt() {
   );
 }
 
+// the expert page: one tab after the other, lines of the log, the track with the mower, sensors with their values
+function ExpertArt() {
+  const tabs = ['Mower log', 'Position', 'Sensors'];
+  const sensors = [
+    ['Battery Voltage', `${fmt(26.1, 1)} V`, 'l13 -3 l13 1 l13 -5 l13 2 l13 -6'],
+    ['GPS Accuracy', `${fmt(1.8, 1)} cm`, 'l13 -4 l13 5 l13 -3 l13 -4 l13 3'],
+    ['Blade Speed', `${fmt(3050)} ${tr('rpm')}`, 'l13 1 l13 -2 l13 2 l13 -1 l13 0'],
+  ];
+  return (
+    <Scene label={tr('Expert')}>
+      <rect x={12} y={6} width={296} height={188} rx={12} style={card} />
+      <text x={26} y={28} fontSize={13} fontWeight={600} style={text}>
+        {tr('Expert')}
+      </text>
+      <rect x={24} y={38} width={272} height={26} rx={13} style={well} />
+      <rect x={24} y={38} width={90} height={26} rx={13} style={card}>
+        {anim('x', DUR, [0, 0.32, 0.35, 0.64, 0.67, 1], [24, 24, 115, 115, 206, 206])}
+      </rect>
+      {tabs.map((name, i) => (
+        <text key={name} x={69 + 91 * i} y={55} fontSize={11} textAnchor="middle" style={text}>
+          {tr(name)}
+        </text>
+      ))}
+      <g opacity={0}>
+        {anim('opacity', DUR, [0, 0.32, 0.34, 1], [1, 1, 0, 0])}
+        {[180, 132, 206, 160].map((width, i) => (
+          <g key={width}>
+            <circle cx={34} cy={88 + 26 * i} r={4} style={{fill: i === 1 ? 'var(--error)' : 'var(--soft-warn)'}} />
+            <rect x={48} y={84 + 26 * i} width={width} height={8} rx={4} style={well} />
+          </g>
+        ))}
+      </g>
+      <g opacity={0}>
+        {anim('opacity', DUR, [0, 0.33, 0.35, 0.64, 0.66, 1], [0, 0, 1, 1, 0, 0])}
+        <rect x={24} y={74} width={272} height={84} rx={8} style={field} />
+        <path d="M44 144 H150 a10 10 0 0 0 0 -20 H70 a10 10 0 0 1 0 -20 H196" fill="none" strokeWidth={2} style={{stroke: 'var(--accent)'}} />
+        <path d="M196 96 l16 8 l-16 8 z" style={accent} />
+        <text x={26} y={180} fontSize={11} style={dim}>
+          {tr('Accuracy')}
+        </text>
+        <text x={294} y={180} fontSize={11} textAnchor="end" style={text}>
+          {sensors[1][1]}
+        </text>
+      </g>
+      <g opacity={0}>
+        {appear(0.66)}
+        {sensors.map(([name, value, line], i) => (
+          <g key={name}>
+            <rect x={24} y={78 + 34 * i} width={272} height={28} rx={8} style={well} />
+            <text x={34} y={96 + 34 * i} fontSize={11} style={text}>
+              {tr(name)}
+            </text>
+            <path d={`M146 ${96 + 34 * i} ${line}`} fill="none" strokeWidth={1.5} style={{stroke: 'var(--accent)'}} />
+            <text x={286} y={96 + 34 * i} fontSize={11} textAnchor="end" style={text}>
+              {value}
+            </text>
+          </g>
+        ))}
+      </g>
+    </Scene>
+  );
+}
+
+const EXPERT_STEP: GuideStep = {
+  title: 'Expert page',
+  text: 'Settings › Mower › Expert shows what the mower reports in more detail. "Mower log" shows its warnings and errors, with the newest at the top. You can filter, search, and copy them. "Position" shows where the mower is right now, how accurate the position is, and which way it\'s facing. You also see its track from the last 5 minutes. The track only starts when you open the page. "Sensors" shows all sensors with their latest value. Tap a sensor to see its history from the last 48 hours. The coordinates under "Position" reveal where your garden is. Only share them if you\'re fine with that.',
+  Art: ExpertArt,
+};
+
 const SUPPORT_STEP: GuideStep = {
   title: 'Support package',
-  text: 'If something went wrong, make a support package: from a mow under Activity, or for the last few days in the settings. You see every part before you save it and can leave parts out. The app uploads nothing.',
+  text: 'If something went wrong, create a support package: from a mow under Activity, or for the last few days in the settings. You see every part before you save it and can leave parts out. The app uploads nothing.',
   Art: SupportArt,
 };
 
@@ -464,6 +710,49 @@ const CELLULAR_STEP: GuideStep = {
   Art: CellularArt,
 };
 
+// the list of a caster under its field: the station at the garden tapped, its name in the field
+function MountpointsArt() {
+  const rows = [
+    ['VRS_3_4G', tr('for your location')],
+    ['DEMO00', kmText(4210)],
+    ['DEMO01', kmText(9960)],
+  ];
+  return (
+    <Scene label={tr('Correction data (NTRIP)')}>
+      <rect x={12} y={6} width={296} height={188} rx={12} style={card} />
+      <text x={26} y={28} fontSize={13} fontWeight={600} style={text}>
+        {tr('Correction data (NTRIP)')}
+      </text>
+      <text x={26} y={48} fontSize={11} style={dim}>
+        {tr('Mountpoint')}
+      </text>
+      <rect x={24} y={54} width={272} height={26} rx={6} style={field} />
+      <text x={34} y={71} fontSize={11} style={text} opacity={0}>
+        {appear(0.5)}
+        {rows[0][0]}
+      </text>
+      {rows.map(([name, about], i) => (
+        <g key={name}>
+          {i === 0 && tap(0.4)}
+          <rect x={24} y={90 + 33 * i} width={272} height={28} rx={8} style={well} />
+          <text x={34} y={108 + 33 * i} fontSize={11} fontWeight={600} style={text}>
+            {name}
+          </text>
+          <text x={286} y={108 + 33 * i} fontSize={11} textAnchor="end" style={i ? dim : {fill: 'var(--soft-good)'}}>
+            {about}
+          </text>
+        </g>
+      ))}
+    </Scene>
+  );
+}
+
+const MOUNTPOINTS_STEP: GuideStep = {
+  title: 'Correction data (NTRIP)',
+  text: '{about} You can also choose the mountpoint from a list in Settings › Mower › Correction data (NTRIP). First enter the host and port of the service, then tap "Choose from a list".',
+  Art: MountpointsArt,
+};
+
 // what docking learned at the station, in the docking settings
 function LearnArt() {
   return (
@@ -507,7 +796,7 @@ function BackArt() {
 
 const BACK_STEP: GuideStep = {
   title: 'Back to OpenMower',
-  text: "While MowBite OS runs in place of OpenMower, Settings › Software and data › Updates offers Back to OpenMower. It works only while the mower is idle in the dock with the blade off and no emergency stop on. Leave it in the dock until it's done, that takes a few minutes. OpenMower gets MowBite OS's map without what it can't take. If that would let OpenMower mow areas that aren't meant to be mowed, it gets its map from before the switch instead. Then the app finds the mower at the same address again, otherwise the updater's own page shows how far it got. To go back to MowBite OS, tap Switch to MowBite OS on the MowBite OS card in the updates.",
+  text: "While MowBite OS runs in place of OpenMower, Settings › Software and data › Updates offers Back to OpenMower. It works only while the mower is idle in the dock with the blade off and no emergency stop on. Leave it in the dock until it's done, that takes a few minutes. OpenMower gets MowBite OS's map without what it can't take. If that would let OpenMower mow areas that aren't meant to be mowed, it gets its map from before the switch instead. Then the app finds the mower at the same address again, otherwise the updater's own page shows how far it got. To go back to MowBite OS, open \"MowBite OS\" in Updates and tap \"Switch to MowBite OS\".",
   Art: BackArt,
 };
 
@@ -566,11 +855,34 @@ const LOGIN_STEP: GuideStep = {
   Art: LoginArt,
 };
 
+// only the app keeps a second address
+const AWAY_STEP: GuideStep = {
+  title: 'Connecting remotely',
+  text: `You need a VPN such as Tailscale on your phone and at home. In the app, go to Settings › App › Your mowers, tap "Add address for remote access", and enter the address from your VPN. The app uses it when it can't reach the mower at home. Driving the mower yourself, Wi-Fi, and SSH only work at home.`,
+  Art: AwayArt,
+};
+// with MowBite OS's own way from away the app keeps the address itself
+const REMOTE_STEP: GuideStep = {
+  title: AWAY_STEP.title,
+  text: 'In Settings › Mower › Remote access, turn on remote access and sign the mower in to Tailscale. On your phone, you need the Tailscale app with the same account. Driving the mower yourself, Wi-Fi, and SSH only work at home.',
+  Art: RemoteArt,
+};
+
 const STEPS: GuideStep[] = [
   {
     title: 'Your dashboard',
-    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. You pick which values it shows in Settings › App › Appearance › Dashboard: check or uncheck each one. One that's off still shows while it warns.",
+    text: "The dashboard shows what the mower is doing, its battery and a few values under it, such as GPS, speed and temperatures. You pick which values it shows in Settings › App › Appearance › Dashboard: check or uncheck each one. One that's off still shows while it warns. Next to each page title, you can see what the mower is doing. Tap there to go to the dashboard. During an emergency stop, the Dashboard tab turns red.",
     Art: ValuesArt,
+  },
+  {
+    title: 'Find a setting',
+    text: 'At the top of Settings, use Search settings to find an option by name, such as “volume”. Tap a result to jump straight to it.',
+    Art: SearchArt,
+  },
+  {
+    title: 'Notifications',
+    text: 'In Settings › App › Notifications, turn on "Send push messages". Install the ntfy app, subscribe to the topic, and send a test message.',
+    Art: NotifyArt,
   },
   {
     title: 'More than one mower',
@@ -585,6 +897,7 @@ const STEPS: GuideStep[] = [
 ];
 
 export default function AppGuidePage() {
+  const app = useIsApp();
   const cameras = useCameras().on;
   const obstacles = !!useRpcMethods()?.has(RPC.obstaclesList);
   const hand = !!useRpcMethods()?.has(MANUAL.start);
@@ -593,6 +906,10 @@ export default function AppGuidePage() {
   const learn = !!useRpcMethods()?.has(RPC.dockingLearned);
   const back = !!useRpcMethods()?.has(RPC.openmowerStatus);
   const cellular = useHostOffers(RPC.hostCellularGet);
+  const mountpoints = !!useRpcMethods()?.has(RPC.ntripMountpoints);
+  // a mower with all of its tabs
+  const expert = useExpertTabs()?.length === EXPERT_TABS.length;
+  const remote = useRemoteOffered();
   const series = useDockTestSeries() ? ` ${tr(DOCK_TEST_SERIES, {n: DOCK_TEST_RUNS})}` : '';
   const testStep = {...DOCK_TEST_STEP, vars: {...DOCK_TEST_REACH, series}};
   const sounds = useMowerSounds()?.kind === 'openmower';
@@ -610,11 +927,12 @@ export default function AppGuidePage() {
     },
   };
   const steps = [
-    ...STEPS.slice(0, 1),
+    ...STEPS.slice(0, 3),
     ...(stop ? [STOP_STEP] : []),
     ...(login ? [LOGIN_STEP] : []),
     ...(alarm ? [ALARM_STEP] : []),
     ...(cellular ? [CELLULAR_STEP] : []),
+    ...(mountpoints ? [{...MOUNTPOINTS_STEP, vars: {about: tr(ABOUT_CORRECTIONS)}}] : []),
     ...(cameras ? [CAMERA_STEP] : []),
     ...(hand ? [HAND_STEP] : []),
     ...(obstacles ? [obstaclesStep] : []),
@@ -623,7 +941,9 @@ export default function AppGuidePage() {
     ...(api >= LEFT_OUT_API ? [LEFT_OUT_STEP] : []),
     ...(back ? [BACK_STEP] : []),
     ...(sounds ? [SOUNDS_STEP] : []),
-    ...STEPS.slice(1),
+    ...STEPS.slice(3),
+    ...(app ? [remote ? REMOTE_STEP : AWAY_STEP] : []),
+    ...(expert ? [EXPERT_STEP] : []),
     SUPPORT_STEP,
   ];
   return <Guide steps={steps} done={{label: 'To the dashboard', href: '/'}} />;

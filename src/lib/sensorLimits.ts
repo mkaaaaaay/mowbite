@@ -1,5 +1,8 @@
 import type {SensorInfo} from '@/hooks/useMowerSensors';
 
+// a sensor's unit as it's shown
+export const unitText = (unit: string) => (unit === 'deg.C' ? '°C' : unit);
+
 // what a sensor's limits say: critical at or below low and at or above high, normal from min to max (both ends or
 // none). a limit only counts set and not negative, -1 stands for unset with has_* true all the same
 interface Limits {

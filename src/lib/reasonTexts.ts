@@ -88,6 +88,17 @@ const CALIBRATION_PHASES: Record<string, string> = {
   end: 'Calibration drive ended',
 };
 
+// WAITING_FOR_SIGHT with the reason short in brackets
+const WAITING_SIGHT: Record<string, string> = {
+  TOO_DARK: 'Waiting for a clear view to drive backward (too dark)',
+  TOO_BRIGHT: 'Waiting for a clear view to drive backward (too bright)',
+  COVERED: 'Waiting for a clear view to drive backward (lens covered)',
+  NO_SIGNAL: 'Waiting for a clear view to drive backward (no picture)',
+  NO_POSE: 'Waiting for a clear view to drive backward (heading not known yet)',
+  TOO_HOT: 'Waiting for a clear view to drive backward (too hot)',
+  SELF_TEST: 'Waiting for a clear view to drive backward (self-test)',
+  LOCKED_AFTER_CRASH: 'Waiting for a clear view to drive backward (camera locked)',
+};
 // REVERSING_WITHOUT_SIGHT with the reason short in brackets
 const REVERSING_SIGHT: Record<string, string> = {
   TOO_DARK: 'Driving backward, obstacle detection off (too dark)',
@@ -102,9 +113,9 @@ const REVERSING_SIGHT: Record<string, string> = {
 
 // STUCK with OUTSIDE by the way it got free (escape_way)
 const FREED: Record<string, string> = {
-  ahead: 'No room to set off, moved ahead to get free',
-  left: 'No room to set off, moved ahead to the left to get free',
-  right: 'No room to set off, moved ahead to the right to get free',
+  ahead: 'No room to set off, moved forward to get free',
+  left: 'No room to set off, moved forward left to get free',
+  right: 'No room to set off, moved forward right to get free',
   back: 'No room to set off, moved back to get free',
 };
 
@@ -114,6 +125,85 @@ const alone1 = (en: string): EventText => ({severity: 'info', variants: [alone({
 
 // the ends of talking through the mower that are the one who talked letting go
 export const TALK_LET_GO = ['STOPPED', 'CLOSED'];
+
+// PIECE_LEFT_OUT by reason, in the words of MowBite OS's catalog; whether it's mowed later is said in between
+export const LEFT_OUT: Record<string, {help: string; fix: string}> = {
+  POSITION_UNSTABLE: {
+    help: 'The mower lost its position twice at this spot. It skips the piece and mows the rest of the area.',
+    fix: 'If it happens at the same spot often, check the reception there (e.g. by a house wall or under trees).',
+  },
+  NO_WAY: {
+    help: 'The mower found no way to the spot where it wanted to go on mowing. It skips the piece and mows the rest of the area.',
+    fix: 'If it happens at the same spot often, check whether something is in the way there or the area is very narrow.',
+  },
+};
+// DOCKING with nobody at it, in the words of MowBite OS's catalog
+export const UNATTENDED = {
+  name: 'Going home on its own',
+  help: "The mower sat in the garden and nobody came. It's now driving to the dock with the blade off.",
+  fix: 'Check why it stopped, then start mowing again.',
+};
+// MAP_REFUSED of the map's backups (map.backup.*) by reason: what helps, unless the reason says so itself, and what it
+// means for those that also show without it
+export const BACKUP_REFUSED: Record<string, {help?: string; fix: string}> = {
+  NO_MAP: {fix: 'Record or draw an area first.'},
+  UNKNOWN_BACKUP: {help: 'This backup no longer exists.', fix: 'Choose a different one from the list.'},
+  BACKUP_DATUM: {
+    help: 'The backup belongs to a different reference point and would be in the wrong place.',
+    fix: 'Choose a matching backup.',
+  },
+  BACKUP_FAILED: {fix: "Check the mower's free storage, then try again."},
+};
+// SETTING_CHANGED and its notice (lib/settingNotices) by reason, in the words of MowBite OS's catalog
+export const SETTING_CHANGES: Record<string, {name: string; help: string; fix: string}> = {
+  OBSTACLE_MODE_AVOID: {
+    name: 'Drives around obstacles now',
+    help: "Since the update the mower drives around objects its camera sees in the way. It stops for people and animals until the way is clear. While the camera can't see, as in the dark, or isn't set up, the mower drives slower.",
+    fix: 'Nothing to do. You can change this in the settings of the mower.',
+  },
+  AUTO_CONTINUE_ON: {
+    name: 'Goes on mowing by itself now',
+    help: 'Since the update the mower goes on with an open job by itself once the battery is full, it has been dry long enough or the mower has cooled down. It announces the start for 10 seconds. After sunset it stays in the dock unless the schedule allows mowing in the dark.',
+    fix: 'Nothing to do. You can turn this off in the settings of the mower.',
+  },
+};
+// REMOTE_ACCESS by reason, in the words of MowBite OS's catalog: why the way from away doesn't run or isn't there
+export const REMOTE_HELD: Record<string, {name: string; help: string; fix: string}> = {
+  FAILED: {
+    name: "Remote access won't start",
+    help: "The remote access service isn't running. The mower tries again every minute.",
+    fix: 'If this continues, create a support package.',
+  },
+  NO_BROKER: {
+    name: 'Remote access is waiting',
+    help: "The mower is still setting it up. This happens once it's idle.",
+    fix: "You don't need to do anything.",
+  },
+  NO_FIREWALL: {
+    name: 'Remote access paused',
+    help: "The mower couldn't set up protection for remote access, so it stays off.",
+    fix: "Restart the mower. If that doesn't help, create a support package.",
+  },
+  NO_TUN: {
+    name: 'Remote access not available',
+    help: "This mower's system doesn't support remote access.",
+    fix: 'Install the latest kernel update if there is one.',
+  },
+  NOT_IN_OS: {
+    name: 'Remote access not included',
+    help: "This version of MowBite OS doesn't include remote access.",
+    fix: 'Install the latest update.',
+  },
+};
+
+// NTRIP_REFUSED by reason, in the words of MowBite OS's catalog, as the open form says it (lib/ntrip)
+const BY_HAND = "Enter the mountpoint yourself. You'll find it in the login details from your provider.";
+export const NO_MOUNTPOINTS: Record<string, {help: string; fix: string}> = {
+  NO_LIST: {help: "This service doesn't offer a list of its mountpoints.", fix: BY_HAND},
+  LOGIN: {help: 'This service only shows its list with a login.', fix: BY_HAND},
+  UNREACHABLE: {help: "The correction service didn't respond in time.", fix: 'Check the host and port, and whether the mower has internet.'},
+  BUSY: {help: 'The mower is already getting a list.', fix: 'Wait a moment, then try again.'},
+};
 
 export const EVENTS: Record<string, EventText> = {
   STATE: {
@@ -148,7 +238,7 @@ export const EVENTS: Record<string, EventText> = {
     severity: 'info',
     variants: [
       {when: {reason: 'SCHEDULE'}, en: 'Area skipped'},
-      ...['BODY_OUT', 'NO_PLAN', 'START_UNREACHABLE'].map((reason) => ({when: {reason}, en: 'Area skipped', severity: 'warning' as const})),
+      ...['BODY_OUT', 'NO_PLAN', 'START_UNREACHABLE', 'BACKWARDS_REFUSED'].map((reason) => ({when: {reason}, en: 'Area skipped', severity: 'warning' as const})),
       {when: {reason: 'OBSTACLES_COVER_REST'}, en: 'Rest of the area left out', severity: 'warning'},
       alone({en: 'Area skipped'}),
     ],
@@ -169,6 +259,7 @@ export const EVENTS: Record<string, EventText> = {
       {when: {reason: 'PLANNER_TIMEOUT'}, en: 'Heading home', severity: 'warning'},
       {when: {reason: 'PLANNER_MISSING'}, en: 'Heading home', severity: 'warning'},
       alone({when: {reason: 'TEST'}, en: 'Docking test by camera'}),
+      alone({when: {reason: 'UNATTENDED'}, en: UNATTENDED.name}),
       {en: 'Heading home'},
     ],
   },
@@ -248,6 +339,38 @@ export const EVENTS: Record<string, EventText> = {
       {en: 'Scheduled start canceled'},
     ],
   },
+  // it goes on with the open job by itself, announced like a plan of the schedule, or why it doesn't
+  CONTINUE_START: one('Continuing on its own in {seconds} s'),
+  CONTINUE_CANCELED: {
+    severity: 'info',
+    variants: [
+      {when: {source: 'emergency'}, en: "Won't continue on its own: emergency stop"},
+      {when: {source: 'hold'}, en: "Won't continue on its own: an update is starting"},
+      {when: {source: 'undocked'}, en: "Won't continue on its own: the mower left the dock"},
+      {when: {source: 'end'}, en: "Won't continue on its own: not enough time left"},
+      {when: {source: 'rain'}, en: "Won't continue on its own: it's raining"},
+      {when: {source: 'setting'}, en: "Won't continue on its own: turned off"},
+      {when: {source: 'rpc'}, en: "Won't continue on its own: canceled manually"},
+      {when: {source: 'job'}, en: "Won't continue on its own: nothing left to mow"},
+      {when: {source: 'schedule', resume: 'auto'}, en: "Won't continue on its own: a schedule is starting instead"},
+      {when: {source: 'schedule'}, en: "Won't continue on its own: the schedule was stopped"},
+      {en: "Won't continue on its own"},
+    ],
+  },
+  // left standing on the lawn it drives home by itself, announced the same way
+  HOME_START: one('Driving to the dock on its own in {seconds} s'),
+  HOME_CANCELED: {
+    severity: 'info',
+    variants: [
+      {when: {source: 'emergency'}, en: "Won't drive to the dock on its own: emergency stop"},
+      {when: {source: 'hold'}, en: "Won't drive to the dock on its own: an update is starting"},
+      {when: {source: 'rpc'}, en: "Won't drive to the dock on its own: canceled manually"},
+      {when: {source: 'obstacle'}, en: "Won't drive to the dock on its own: an obstacle is in the way"},
+      {when: {source: 'refused'}, en: "Won't drive to the dock on its own: poor position or no clear path"},
+      {when: {source: 'moved'}, en: "Won't drive to the dock on its own: the mower was moved"},
+      {en: "Won't drive to the dock on its own"},
+    ],
+  },
   DRIVE_REFUSED: one('Drive not started', 'warning'),
   // a command the mower turned down without an event of its own, only in the answer to its call
   COMMAND_REFUSED: one('Not done'),
@@ -309,6 +432,15 @@ export const EVENTS: Record<string, EventText> = {
       alone({en: 'Older backup restored'}),
     ],
   },
+  // an update of MowBite OS took a setting to its new default, or its notice was confirmed (api 118)
+  SETTING_CHANGED: {
+    severity: 'info',
+    variants: [
+      alone({when: {what: 'confirmed'}, en: 'Notice about the changed setting confirmed'}),
+      ...Object.entries(SETTING_CHANGES).map(([reason, {name}]) => alone({when: {reason}, en: name})),
+      alone({en: 'Setting changed by an update'}),
+    ],
+  },
   // why MowBite OS stays down (mowbite/host/status), and its updates: why one waits or isn't installed (update.status),
   // update.* turned down. no events, their reasons come in those answers
   // a piece of the plan left out and mowed after the rest of the area (api 105)
@@ -318,6 +450,10 @@ export const EVENTS: Record<string, EventText> = {
   // not an event: the reasons of the extender in the host's status
   HOTSPOT: {severity: 'info', variants: [{when: {reason: 'LOGIN'}, en: 'Wi-Fi extender off'}, {en: 'Wi-Fi extender paused'}]},
   UPDATE: one('Update on the mower'),
+  // the kernel the app installed on a Tron didn't stay (api 115); KERNEL_FALLBACK is no event, the reasons in update.status
+  KERNEL_FELL_BACK: one('Kernel went back', 'warning'),
+  BASE_FELL_BACK: one('Base system rolled back', 'warning'),
+  KERNEL_FALLBACK: one('Kernel went back', 'warning'),
   UPDATE_REFUSED: one('Update request refused', 'warning'),
   // sound.* turned down, only in its answer: playing, uploading, or another upload busy
   SOUND_REFUSED: {
@@ -436,14 +572,27 @@ export const EVENTS: Record<string, EventText> = {
       alone({en: 'Driving backward, obstacle detection off'}),
     ],
   },
-  // a mow path got stuck, it backs out and tries again (api 81); OUTSIDE: no room at the start of a way, it moved up to
-  // 0.5 m with the blade off to get free and goes on (api 85)
+  // a path backwards of a strip waits until the sensors behind see, and goes on by itself (api 111)
+  WAITING_FOR_SIGHT: {
+    severity: 'warning',
+    variants: [
+      ...Object.entries(WAITING_SIGHT).map(([reason, en]) => alone({when: {reason}, en})),
+      alone({en: 'Waiting for a clear view to drive backward'}),
+    ],
+  },
+  // the warning before a path backwards of a strip, on a mower that sees behind (api 111)
+  BACKWARDS_START: one('Driving backward in {seconds} s'),
+  // a mow path got stuck, it gets free back or on an arc ahead (escape_way, api 114) and tries again (api 81); OUTSIDE:
+  // no room at the start of a way, it moved up to 0.5 m with the blade off to get free and goes on (api 85)
   STUCK: {
     severity: 'info',
     variants: [
       ...Object.entries(FREED).map(([escape_way, en]) => alone({when: {reason: 'OUTSIDE', escape_result: 'freed', escape_way}, en})),
       alone({when: {reason: 'OUTSIDE', escape_result: 'freed'}, en: 'No room to set off, moved to get free'}),
       alone({when: {reason: 'OUTSIDE'}, en: 'No room to set off'}),
+      {when: {escape_way: 'left'}, en: 'Stuck, moving forward left to get free ({try}/{tries})'},
+      {when: {escape_way: 'right'}, en: 'Stuck, moving forward right to get free ({try}/{tries})'},
+      {when: {escape_way: 'ahead'}, en: 'Stuck, moving forward to get free ({try}/{tries})'},
       {en: 'Stuck, backing out ({try}/{tries})'},
     ],
   },
@@ -475,6 +624,8 @@ export const EVENTS: Record<string, EventText> = {
     severity: 'warning',
     variants: [{when: {battery_percentage: {present: true}}, en: 'Not charging ({battery_percentage} %)'}, {en: 'Not charging'}],
   },
+  // only a small current in the dock so far, the battery is charged gently (api 112); DOCKED follows once it's normal
+  CHARGING_SLOW: one('Charging slowly ({current:1} A)'),
   MAP_DATUM: one('No mowing', 'error'),
   // the mobile connection of a mower with a modem (api 94), its state in the card of mobile data
   CELLULAR: one('Mobile connection changed'),
@@ -586,28 +737,55 @@ export const EVENTS: Record<string, EventText> = {
   AUTH_DEVICE_REVOKED: one('Signed out: {name}'),
   // a call of the login turned down, only in its answer
   AUTH_REFUSED: one('Login request refused', 'warning'),
+  // map.replace, map.frame.confirm and map.backup.* turned down, only in the answer
+  MAP_REFUSED: {
+    severity: 'info',
+    variants: [...['NO_MAP', 'BACKUPS_FULL'].map((reason) => ({when: {reason}, en: 'Backup not created'})), {en: 'Map not changed'}],
+  },
+  // ntrip.mountpoints turned down, only in the answer
+  NTRIP_REFUSED: one('List not loaded'),
+  // the way from away (api 120): a command that sets the mower going is announced first, and may be called off
+  REMOTE_START: alone1('Remote command received'),
+  REMOTE_CANCELED: alone1('Remote command canceled'),
+  REMOTE_ACCESS_ON: {
+    severity: 'info',
+    variants: [alone({when: {name: {present: true}}, en: 'Remote access set up: {name}'}), alone({en: 'Remote access set up'})],
+  },
+  REMOTE_ACCESS_EXPIRES: {
+    severity: 'warning',
+    variants: [alone({when: {days: 0}, en: 'Remote access expires in less than a day'}), alone({when: {days: 1}, en: 'Remote access expires in 1 day'}), alone({en: 'Remote access expires in {days} days'})],
+  },
+  REMOTE_ACCESS: one('No remote access', 'warning'),
 };
 
 const r = (en: string, extra: Omit<Variant, 'en'> = {}): Variant => ({en, ...extra});
 // no room at the start of a way, by how getting free ended
 const noRoom = (when: Cond) => [
-  r("no room to set off, getting free didn't help", {when: {...when, escape_result: 'failed'}}),
+  r("no room to set off, couldn't get free", {when: {...when, escape_result: 'failed'}}),
   r('no room to set off, no way to get free', {when: {...when, escape_result: 'none'}}),
 ];
 // the answer and the event of mowing by hand that name why the blade may not turn
 const HAND_TYPES = ['MANUAL_MOWING_REFUSED', 'MANUAL_BLADE_OFF'];
 
 // MowBite OS's fixed names (mowbite_logic/src/reasons.cpp) and OpenMower's own (lower case, for undocking and docking)
-// why the Wi-Fi extender is held, or off for the login (the host's status, api 104)
+// why the Wi-Fi extender is held, or off for the login (the host's status, api 113)
 export const HOTSPOT_HELD: Record<string, Variant[]> = {
-  NO_FIREWALL: [r("the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, make a support package.")],
+  NO_FIREWALL: [
+    r("the mower couldn't set up the protection for its Wi-Fi, so it stays off. Restart the mower; if that doesn't help, create a support package."),
+  ],
   NO_UPLINK: [r("the mower itself is offline right now. Once it's back online, the Wi-Fi comes back on.")],
   SETUP_AP: [r("the mower's setup Wi-Fi is on and comes first. The extender comes back once the mower is on your home Wi-Fi again.")],
   MOWING: [r('off while the mower mows. It comes back on afterwards.')],
   HOT: [r('the mower is too warm. The Wi-Fi comes back once it has cooled down.')],
-  RADAR_CHANNEL: [r('your home Wi-Fi is on a radar channel, where the mower may not open a Wi-Fi of its own. Set your router to a channel from 36 to 48.')],
+  RADAR_CHANNEL: [
+    r("your home Wi-Fi is on a radar channel, where the mower may not send Wi-Fi, and the mower can't pick it up on 2.4 GHz. Set your router to a channel from 36 to 48, or switch on 2.4 GHz there."),
+  ],
   AP_FAILED: [r("the mower couldn't open its Wi-Fi. It tries again in a few minutes; if it keeps failing, restart the mower.")],
-  ADDRESS_CLASH: [r("the network of the mower's Wi-Fi clashes with another network, so it stays off. If restarting the mower doesn't help, make a support package.")],
+  ROUTER_SILENT: [r("your router isn't responding to the mower. The extender comes back on after 10 minutes, once the router responds. If this happens twice in a day, it stays off until you turn it back on.")],
+  HELPER_FAILED: [r("the mower couldn't connect the devices on its Wi-Fi to your home network. It tries again shortly; if it keeps failing, restart the mower.")],
+  KEY_UNSUPPORTED: [
+    r('your home Wi-Fi is open, uses WPA3 only or an enterprise sign-in. The extender only works with WPA2 or WPA2/WPA3. Set your router to WPA2 or WPA2/WPA3, or leave the extender off.'),
+  ],
   LOGIN: [r('the login was turned off, so the extender is off. Turn the login back on in Settings › Mower › Login.')],
 };
 
@@ -637,6 +815,7 @@ export const REASONS: Record<string, Variant[]> = {
       r('another step is running or the mower is on its way', {when: {type}}),
     ]),
     r('another sound is being uploaded or checked', {when: {type: 'SOUND_REFUSED'}}),
+    r('the mower is already getting a list', {when: {type: 'NTRIP_REFUSED'}}),
     r('the mower is working right now', {when: {type: 'UPDATE'}}),
     r('busy: Idle', {when: {state: 'IDLE'}}),
     r('busy: Mowing', {when: {state: 'MOWING'}}),
@@ -709,16 +888,17 @@ export const REASONS: Record<string, Variant[]> = {
   BLADE_ON: [r('only with the blade off')],
   ALARM: [r('the alarm is still on, clear it first')],
   // CAMERA_REFUSED and CAMERA_CHANGED (api 98): over the modem without live_cellular
-  CELLULAR: [r('to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data')],
+  CELLULAR: [r('to save data, the live view over mobile data is off. You can turn it on under Settings › Mower › Mobile data.')],
   // UPDATE_REFUSED of the modem and the eSIM (api 98): the catalog's help and fix
-  MODEM_FAILED: [r("the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data")],
-  ESIM_FAILED: [r("the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid")],
-  NOT_FOUND: [r("this eSIM profile isn't on the mower. Reload the list of profiles")],
-  PROTECTED: [r("the maker's profile stays on the eSIM. This profile can be turned off, but not deleted")],
-  // AREA_SKIPPED on MowBite OS (api 54, OBSTACLES_COVER_REST api 68)
+  MODEM_FAILED: [r("the mobile modem didn't answer, or not as expected. Wait a moment and try again. If it still doesn't work, restart the modem in Settings › Mower › Mobile data.")],
+  ESIM_FAILED: [r("the eSIM refused the step, or it failed. Try again, and check the activation code when downloading a profile. If it still doesn't work, ask your provider whether the code is still valid.")],
+  NOT_FOUND: [r("this eSIM profile isn't on the mower. Reload the list of profiles.")],
+  PROTECTED: [r("the maker's profile stays on the eSIM. This profile can be turned off, but not deleted.")],
+  // AREA_SKIPPED on MowBite OS (api 54, OBSTACLES_COVER_REST api 68, BACKWARDS_REFUSED api 111)
   BODY_OUT: [r("on its plan the mower would stick out past the area's edges")],
   NO_PLAN: [r("the planner can't make a plan for this area")],
   START_UNREACHABLE: [r('no part of the plan can be reached from the mower')],
+  BACKWARDS_REFUSED: [r("its plan drives backward where the mower isn't allowed to")],
   OBSTACLES_COVER_REST: [
     r('remembered obstacles cover the rest of the area, {left_out:0} m of lanes left out', {when: {left_out: {present: true}}}),
     r('remembered obstacles cover the rest of the area'),
@@ -735,6 +915,7 @@ export const REASONS: Record<string, Variant[]> = {
     r('battery at {battery_percentage} %, the calibration drive needs {limit:0} %', {
       when: {type: 'CALIBRATION_REFUSED', battery_percentage: {present: true}, limit: {present: true}},
     }),
+    r('battery at {battery_percentage} %, the update needs {limit} %', {when: {type: 'UPDATE', battery_percentage: {present: true}, limit: {present: true}}}),
     r('battery low ({battery_voltage:1} V)', {when: {type: 'DOCKING', battery_voltage: {present: true}}}),
     r('battery low ({battery_voltage:1} V, at least {limit:1} V needed)', {when: {battery_voltage: {present: true}, limit: {present: true}}}),
     r('battery low ({battery_voltage:1} V)', {when: {battery_voltage: {present: true}}}),
@@ -780,6 +961,8 @@ export const REASONS: Record<string, Variant[]> = {
   NO_DOCK_CONTACT: [r('off the charging contacts', {when: {type: 'CHARGING_LOST'}}), r('no contact with the docking station')],
   // the theft alarm's (api 94)
   LIFTED: [r('lifted in the dock')],
+  // (too briefly for an emergency stop)
+  LIFTED_BRIEFLY: [r('lifted briefly while mowing')],
   LEFT_DOCK: [r('off the charging contacts without a command')],
   FAR_FROM_DOCK: [
     r('more than {limit:0} m from the dock, maybe carried off', {when: {type: 'ALARM', limit: {present: true}}}),
@@ -839,6 +1022,10 @@ export const REASONS: Record<string, Variant[]> = {
   TIMEOUT: [
     r('took too long', {when: {type: 'CALIBRATION_FAILED'}}),
     r("the camera didn't answer in time, the camera list shows whether it worked", {when: {type: 'CAMERA_UNLOCK_REFUSED'}}),
+    // a stuck mow path by how getting free ended (api 114)
+    r('not making progress, found no way out', {when: {escape_result: 'none'}}),
+    r("not making progress, backing out didn't help", {when: {escape_result: 'failed', escape_way: 'back'}}),
+    r("not making progress, couldn't get free", {when: {escape_result: 'failed'}}),
     r('not making progress, maybe stuck'),
   ],
   INVALID: [...['UPDATE_REFUSED', 'AUTH_REFUSED'].map((type) => r("the mower didn't accept this request", {when: {type}})), r('the path is not valid')],
@@ -864,7 +1051,12 @@ export const REASONS: Record<string, Variant[]> = {
   FOLLOWER_REFUSED: [r("the path follower didn't accept the path")],
   ALREADY_THERE: [r("it's already running", {when: {type: 'MANUAL_MOWING_REFUSED'}}), r('already there')],
   PLANNER_TIMEOUT: [r('no answer from the planner')],
-  WHEELS_SLIPPING: [r('wheels slipping')],
+  WHEELS_SLIPPING: [
+    r('wheels slipping, found no way out', {when: {escape_result: 'none'}}),
+    r("wheels slipping, backing out didn't help", {when: {escape_result: 'failed', escape_way: 'back'}}),
+    r("wheels slipping, couldn't get free", {when: {escape_result: 'failed'}}),
+    r('wheels slipping'),
+  ],
   RING_FEW_POINTS: [r('a line needs at least {limit} points, it has {points}')],
   RING_CROSSES_ITSELF: [r('the line crosses itself')],
   RING_TOO_SMALL: [r('it encloses only {area:2} m², at least {limit:2} m² needed')],
@@ -872,6 +1064,7 @@ export const REASONS: Record<string, Variant[]> = {
   TOO_MANY_POINTS: [r('the line has {limit} points, the maximum: close it')],
   POINT_TOO_CLOSE: [r('only {distance:2} m from the last point, more than {limit:2} m needed')],
   DOCK_TOO_CLOSE: [r('only {distance:2} m from the first point, the direction needs at least {limit:2} m')],
+  DOCK_WAY_IN: [r("the mower didn't drive far enough in a straight line onto the contacts with an accurate position. Drive out about one meter, then straight back onto the contacts, and record the dock again.")],
   REVERSING: [r('reversing takes back the points ahead of it, drive forward to record')],
   // one with a code not known here says the mower's text (fallback)
   SAVE_FAILED: [
@@ -914,7 +1107,7 @@ export const REASONS: Record<string, Variant[]> = {
   NOT_MP3: [r('the file is not an MP3 the mower can play')],
   // sound.play and sound.test without a confirmed speaker, or before the sound reached it (api 89)
   NO_SPEAKER: [r('no speaker is confirmed for this mower')],
-  NOT_READY: [r("the sound isn't at the mower's speaker yet, or the speaker doesn't answer yet. Wait a moment and try again")],
+  NOT_READY: [r("the sound isn't at the mower's speaker yet, or the speaker doesn't answer yet. Wait a moment and try again.")],
   TOO_LONG: [
     r('the sound is {seconds:1} s long, at most {limit} s', {when: {seconds: {present: true}, limit: {present: true}}}),
     r('the sound is longer than {limit} s', {when: {limit: {present: true}}}),
@@ -941,6 +1134,7 @@ export const REASONS: Record<string, Variant[]> = {
     r('only while the mower stands, does nothing and the blade is still'),
   ],
   FAILED: [
+    r("the service isn't running. The mower tries again every minute.", {when: {type: 'REMOTE_ACCESS'}}),
     r("the mower couldn't make the change, try again", {when: {type: 'UPDATE_REFUSED'}}),
     r("the lock of the camera couldn't be deleted: {detail}", {when: {detail: {present: true}}}),
     r("the lock of the camera couldn't be deleted"),
@@ -956,6 +1150,8 @@ export const REASONS: Record<string, Variant[]> = {
   COVERED: [r('the lens is covered or dirty')],
   // STATE PAUSED (api 53)
   MAP_CHANGED: [r('the mowing areas changed while mowing, Continue makes a new plan')],
+  // PIECE_LEFT_OUT: after a pause no way led back to the piece (api 118)
+  NO_WAY: [r('no way to this spot')],
   // the bumper hit something without a way around, the spot isn't kept in mind (api 79)
   NO_WAY_AROUND: [r('no way past the obstacle it bumped into')],
   DOCK_CONTACT: [r("on the dock's contacts", {when: {type: 'MANUAL_BLADE_OFF'}}), r('touched the dock while mowing')],
@@ -999,7 +1195,10 @@ export const REASONS: Record<string, Variant[]> = {
   SCHEMA_NEWER: [r("the mower's data is from a newer version of it")],
   // MowBite OS's updates (update.status): why one waits, isn't installed or was taken back
   APP_TOO_OLD: [r('this version of the app is too old for the MowBite OS on the mower')],
-  OS_TOO_OLD: [r('this version of the app needs a newer MowBite OS')],
+  OS_TOO_OLD: [
+    r('this kernel update needs a newer MowBite OS', {when: {type: 'UPDATE', component: 'kernel'}}),
+    r('this version of the app needs a newer MowBite OS'),
+  ],
   APP_API_BREAK: [r('this version of the app was built for another major version of the interface than the MowBite OS on the mower')],
   PLANNER_INTERFACE: [r("this version of the planner doesn't match the interface of the MowBite OS on the mower")],
   PLANNER_DATA: [r('this version of the planner stores its data differently from how the MowBite OS on the mower reads it')],
@@ -1016,15 +1215,81 @@ export const REASONS: Record<string, Variant[]> = {
   BASE_TOO_OLD: [r("needs a newer base system on the mower, it isn't installed by itself")],
   BLOCKED: [r("skipped by the automatic update: it failed before, was taken back or doesn't fit this mower")],
   INTERNAL: [r('an error in the updater of MowBite OS')],
-  INTERRUPTED: [r('MowBite OS restarted while the step was running', {when: {type: 'SETUP_STEP'}}), r('the switch was interrupted twice, the mower is back on the previous version')],
+  INTERRUPTED: [
+    r('MowBite OS restarted while the step was running', {when: {type: 'SETUP_STEP'}}),
+    r('the switch was interrupted', {when: {type: 'UPDATE', component: 'kernel'}}),
+    r('the switch was interrupted, the mower stays on the previous version'),
+  ],
   LIBRARY_MISSING: [r('a library it needs is missing on the mower')],
   NO_HOLD: [r("MowBite OS couldn't stop the mower for the update")],
   OLD_SERIAL: [r('not newer than the version running')],
   ROLLED_BACK_BY_HAND: [r("rolled back by hand, it isn't installed again by itself")],
   UNFINISHED: [r("an earlier update didn't finish")],
-  UNHEALTHY: [r("MowBite OS didn't run properly after the update, the mower went back to the previous version")],
+  UNHEALTHY: [
+    r("the mower didn't run properly with the new base system, so it went back to the previous one. Create a support package.", {when: {type: 'BASE_FELL_BACK'}}),
+    ...['KERNEL_FALLBACK', 'KERNEL_FELL_BACK'].map((type) =>
+      r("the mower didn't run properly with the new kernel, so it went back to the previous kernel. Create a support package.", {when: {type}}),
+    ),
+    // (it ended so with the new kernel still running)
+    r("the mower doesn't run properly with the new kernel", {when: {type: 'UPDATE', component: 'kernel'}}),
+    r("the mower didn't run properly after the update"),
+  ],
+  // the kernel of a Tron (api 115): why the last one didn't stay (KERNEL_FALLBACK, KERNEL_FELL_BACK), its update held
+  // up or turned down, the catalog's help and fix
+  COUNT_EXHAUSTED: [
+    r("the new base system didn't start properly, so the previous one is running again. Create a support package.", {when: {type: 'BASE_FELL_BACK'}}),
+    r("the new kernel didn't start properly, so the previous kernel runs again. Create a support package."),
+  ],
+  NOT_BOOT_KERNEL: [r("the mower started differently than expected, so it didn't start the new kernel. Install the kernel update again.")],
+  NO_MODULES: [r('parts of the new kernel were missing on the mower, so the previous kernel runs again. Install the kernel update again.')],
+  SELECTION_DAMAGED: [r("the mower couldn't read which kernel to start, so it started the previous one. Install the kernel update again.")],
+  SHA_MISMATCH: [r('the stored kernel was damaged, so the mower started the previous kernel. Install the kernel update again.')],
+  STARTER_DEVICE: [r("the mower didn't find the storage of the new kernel and started the previous kernel. Install the kernel update again. If this continues, create a support package.")],
+  STARTER_ERROR: [r('something went wrong when the new kernel was started, so the previous kernel runs again. Install the kernel update again. If this continues, create a support package.')],
+  STARTER_IO: [r("the mower couldn't read the new kernel and started the previous one. Install the kernel update again. If this continues, create a support package.")],
+  KERNEL_FELL_BACK: [r("the new kernel didn't run properly, so the mower went back to the previous kernel")],
+  KERNEL_WRITE_FAILED: [r("the new kernel couldn't be stored. The mower keeps running unchanged. Try again later. If this continues, create a support package.")],
+  KERNEL_CONFIRM_NEEDED: [r('a kernel update restarts the mower, so it needs a confirmation in the app. Start the kernel update in the MowBite app.')],
+  // the base system under it (api 126), its update held up or turned down
+  BASE_FELL_BACK: [r("the new base system didn't run properly, so the mower went back to the previous one")],
+  BASE_WRITE_FAILED: [r("the new base system couldn't be saved. The mower keeps running as before. Try again later. If this continues, create a support package.")],
+  BASE_CONFIRM_NEEDED: [r('a base system update restarts the mower, so it needs confirmation. Start it in the MowBite app.')],
+  BASE_STILL_NEEDED: [r('an installed update or the running kernel needs the newer base system. Roll that back first, then the base system.')],
+  HOST_TOO_OLD: [r('this update needs a newer version of MowBite Host. Update MowBite Host first.')],
+  NOT_CHARGING: [r("the mower isn't charging")],
   UPDATE_NO_SPACE: [r('not enough space on the mower to unpack the update')],
   ...HOTSPOT_HELD,
+  NO_FIREWALL: [
+    ...['REMOTE_ACCESS', 'UPDATE_REFUSED'].map((type) =>
+      r("the mower couldn't set up protection for it. Restart the mower. If that doesn't help, create a support package.", {when: {type}}),
+    ),
+    ...HOTSPOT_HELD.NO_FIREWALL,
+  ],
+  // the list of a caster (NTRIP_REFUSED), BUSY with the others
+  LOGIN: [r('this service only shows its list with a login', {when: {type: 'NTRIP_REFUSED'}}), ...HOTSPOT_HELD.LOGIN],
+  NO_LIST: [r("this service doesn't offer a list")],
+  UNREACHABLE: [r("the service didn't respond in time")],
+  // the way from away
+  NOT_IN_OS: [r("this version of MowBite OS doesn't support it yet. Install the latest update.")],
+  NO_BROKER: [r("the mower will set it up once it's idle")],
+  NO_TUN: [r("the mower's system doesn't support it. Install the latest kernel update if there is one.")],
+  NO_INTERNET: [r("the mower didn't get a sign-in page. Check its Wi-Fi and try again.")],
+  // turned down over the way from away; an emergency with STOP or a lift in it is one of them
+  HOME_ONLY: [
+    r('STOP was pressed on the mower, or the mower was lifted. You can only reset this emergency stop at home.', {when: {type: 'EMERGENCY_RESET_REFUSED'}}),
+    r("This only works while you're connected to the mower at home."),
+  ],
+  // parts of the map wait for the answer how they came about (lib/frameOpen)
+  MAP_FRAME_OPEN: [r('some areas or the dock still need your answer. Open the map and answer how each remaining area and the dock were created.')],
+  MAP_FRAME: [r('the map is from a different version or another program')],
+  // map.backup.* turned down (api 122), what helps: BACKUP_REFUSED
+  NO_MAP: [r('there is no map yet')],
+  BACKUPS_FULL: [r('no space left. Delete an old backup first.')],
+  UNKNOWN_BACKUP: [r('this backup no longer exists')],
+  BACKUP_DATUM: [r('the backup belongs to a different reference point')],
+  BACKUP_FAILED: [r("the current map couldn't be backed up")],
+  UNKNOWN_AREA: [r('this no longer exists on the mower')],
+  NOT_OPEN: [r('the question has already been answered')],
   // host.hotspot_set turned down (UPDATE_REFUSED, api 104)
   LOGIN_OPEN: [r('the Wi-Fi extender only works with the login on. Turn it on in Settings › Mower › Login.')],
   NOT_APP: [r("this mower or its system can't do this")],
@@ -1038,10 +1303,10 @@ export const REASONS: Record<string, Variant[]> = {
   WIFI_FAILED: [r("the mower couldn't join this Wi-Fi, the previous connection stays")],
   // EMERGENCY_IMAGE_REFUSED (api 103): the catalog's help
   PHOTO_GONE: [
-    r('the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all'),
+    r('the mower no longer has this photo. It keeps only the latest emergency photos for a limited time, and switching emergency photos off deletes them all.'),
   ],
   // host.kernel_probe without a kernel for a test in recovery (api 100), the installer offers it
-  NO_TRIAL_KERNEL: [r("there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer")],
+  NO_TRIAL_KERNEL: [r("there's no kernel on the mower that the installer wrote for a test. Write the kernel again with the installer.")],
   // host.ssh on without a password where root has none yet
   NO_PASSWORD: [r('root has no password yet, set one to turn SSH on')],
   // update.* turned down
@@ -1110,6 +1375,7 @@ export const REASONS: Record<string, Variant[]> = {
   ],
   RESPONSE_TOPIC: [r('its response topic is not rpc/response/ and a token')],
   // the setup program: why a step failed (SETUP_STEP), can't go on now (SETUP_BLOCKED) or a call was turned down (SETUP_REFUSED)
+  NOT_STARTER: [r('this step was started on a different device, or the app has been reopened since then. Continue on the other device, or cancel the step and start it again here.')],
   OTHER_FIRMWARE: [
     r('the board reports firmware {firmware}, the safety measurement ran with {measured}', {when: {firmware: {present: true}, measured: {present: true}}}),
     r('the board reports other firmware than the safety measurement ran with'),
@@ -1215,6 +1481,8 @@ export const REASONS: Record<string, Variant[]> = {
   NOT_DONE: [r("the action wasn't done, the check doesn't count")],
   OUTDATED: [r('since then a new calibration drive ran or its values were changed', {when: {step: 'calibration'}}), r('what the step checked no longer applies')],
   NOT_RELEASED: [r("the emergency stop of the step couldn't be cleared")],
+  // values less strict than from the factory (api 128)
+  STOP_NEEDED: [r('values less strict than factory settings only work if you pressed STOP on the mower shortly beforehand. Press STOP, reset the emergency stop, and save again.')],
   // step position: the map didn't take the reference point it measured (api 79)
   DATUM: [r("the position was exact, but the mower couldn't store the reference point of the garden")],
   NO_START: [r("the wheels or the blade didn't turn on command")],
@@ -1276,9 +1544,9 @@ export const DOCK_DETAILS: Record<string, {name: string; help?: string; fix?: st
   },
   BLURRED: {name: 'The image is blurred', fix: 'Clean the lens.'},
   CELLULAR: {
-    name: 'Live picture over Wi-Fi only',
-    help: 'The mower is connected over mobile data. The live picture is off to save data.',
-    fix: 'Wait until the mower is back on Wi-Fi, or turn on the live picture in Settings › Mower › Mobile data.',
+    name: 'Live view over Wi-Fi only',
+    help: 'The mower is connected over mobile data. The live view is off to save data.',
+    fix: 'Wait until the mower is back on Wi-Fi, or turn on the live view in Settings › Mower › Mobile data.',
   },
   DRIVER_MISSING: {
     name: 'Mower not reporting',
@@ -1289,13 +1557,13 @@ export const DOCK_DETAILS: Record<string, {name: string; help?: string; fix?: st
   LOCKED_AFTER_CRASH: {
     name: 'Camera locked',
     help: 'The operating system of the mower crashed while this camera ran. It stays off until the lock on the mower is deleted.',
-    fix: "Keep the log for a report. Unlock it in the app only once it is clear the crash didn't come from the camera.",
+    fix: "Create a support package. Unlock it in the app only once it is clear the crash didn't come from the camera.",
   },
   MARKER_AMBIGUOUS: {name: 'More than one marker in the image', fix: 'Leave only one marker in view of the camera.'},
   MARKER_CLIPPED: {name: 'The marker touches the edge of the image'},
   NOT_SET_UP: {
     name: 'Camera not set up',
-    help: 'Something this camera needs is missing on the mower, for example a model or the service for the live picture.',
+    help: 'Something this camera needs is missing on the mower, for example a model or the service for the live view.',
     fix: 'Set the camera up as the guide says.',
   },
   NO_MARKER: {name: 'No marker in the image'},

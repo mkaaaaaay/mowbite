@@ -211,7 +211,7 @@ export function QuietFields<Q extends QuietTime>({
       {changed && (
         <div className={local.actions}>
           {!problem && (
-            <button type="button" className={local.save} disabled={busy} onClick={() => void submit()}>
+            <button type="button" className={local.save} data-primary disabled={busy} onClick={() => void submit()}>
               {tr('Save')}
             </button>
           )}

@@ -4,6 +4,7 @@ import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {isNightTime} from '@/lib/schedule';
 import {settingsStore} from '@/lib/settings';
 import {seasonOf, sunTimes} from '@/lib/sun';
+import {barePath} from '@/lib/tabs';
 import {usePathname} from 'next/navigation';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import LogoMark from './Logo';
@@ -350,7 +351,7 @@ export default function Grass() {
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
   const shown = settings.grass !== false;
   // on phones only on the dashboard, elsewhere it would sit on top of the content above the tab bar
-  const dashboard = usePathname().replace(/(.)\/$/, '$1') === '/';
+  const dashboard = barePath(usePathname()) === '/';
 
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];

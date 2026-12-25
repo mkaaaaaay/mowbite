@@ -102,7 +102,7 @@ function OsGuide() {
             {more && <p className={styles.dim}>{tr(more)}</p>}
           </section>
         ))}
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>
@@ -325,7 +325,7 @@ export default function CalibrationGuidePage() {
           </p>
         </section>
 
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>

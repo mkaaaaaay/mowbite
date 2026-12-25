@@ -1,9 +1,12 @@
 import type {Locator, Page} from '@playwright/test';
 import {demoDocked, demoFlag, demoHas, demoWith, expect, SIM, test} from './app';
 
-// the updates on the mower (the demo mower has a made-up updater), laid out like MowBite OS's: how many there are, each
-// part with what runs, its channel and updating it, OpenMower's release with the warning for the planner, only the log
-// to select
+// a line of the updates opened or closed
+const fold = (line: Locator) => line.locator('summary').first().click();
+const isOpen = (line: Locator, open = true) => expect(line.locator('details').first()).toHaveJSProperty('open', open);
+
+// the updates on the mower (the demo mower has a made-up updater): how many there are, a line for each part with what
+// runs, opened up its channel and updating it, OpenMower's release with the warning for the planner, only the log to select
 test('the updates on the mower: the parts, no planner warning for edge or the release, the log', async ({page}) => {
   await page.goto('/settings/#update');
   const updates = page.locator('#update');
@@ -13,7 +16,14 @@ test('the updates on the mower: the parts, no planner warning for edge or the re
   await expect(updates.locator('[data-part="mowbite"]')).toContainText('Update available');
   await expect(updates.locator('[data-part="openmower"]')).toContainText('Up to date');
   await expect(updates.locator('iframe')).toHaveCount(0);
+  // (more than one update: all lines closed, one button for all)
+  for (const line of await updates.locator('[data-part]').all()) await isOpen(line, false);
+  await expect(updates.getByRole('button', {name: 'Update', exact: true})).toHaveCount(0);
+  await expect(updates.getByRole('button', {name: 'Update all'})).toBeEnabled();
+  // (in the closed line of MowBite too)
+  await expect(updates.getByText('The mower has to be ready in the dock for this.').filter({visible: true})).toHaveCount(1);
 
+  await fold(updates.locator('[data-part="openmower"]'));
   const openmower = updates.locator('[data-part="openmower"]').getByRole('combobox', {name: 'Channel'});
   // both have what the planner needs since OpenMower 1.5.0 (older tags: lacksPlanner)
   await openmower.selectOption('latest');
@@ -22,6 +32,10 @@ test('the updates on the mower: the parts, no planner warning for edge or the re
   await openmower.selectOption('edge');
   await expect(updates.getByText("With this version the MowBite Planner doesn't work", {exact: false})).toHaveCount(0);
 
+  const advanced = updates.locator('[data-row="advanced"]');
+  await expect(advanced.locator('summary').first()).toContainText('GB free), Log');
+  await expect(updates.getByText('Log', {exact: true})).toBeHidden();
+  await fold(advanced);
   await updates.getByText('Log', {exact: true}).click();
   const log = updates.locator('pre', {hasText: 'tidied up'});
   await expect(log).toBeVisible();
@@ -39,6 +53,8 @@ test('checking for updates shows while the updater looks', async ({page}) => {
   await expect(updates.getByText('Looking for updates', {exact: true})).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(updates.getByRole('button', {name: 'Checking…'})).toBeDisabled();
+  await expect(updates.getByRole('button', {name: 'Update all'})).toBeEnabled();
+  await fold(updates.locator('[data-part="mowbite"]'));
   await expect(updates.locator('[data-part="mowbite"]').getByRole('button', {name: 'Update', exact: true})).toBeEnabled();
   await expect(updates.getByRole('button', {name: 'Check for updates'})).toBeEnabled({timeout: 15000});
 });
@@ -47,16 +63,21 @@ test('checking for updates shows while the updater looks', async ({page}) => {
 test('another channel looks for updates', async ({page}) => {
   await page.goto('/settings/#update');
   const updates = page.locator('#update');
+  await fold(updates.locator('[data-part="mowbite"]'));
   await updates.locator('[data-part="mowbite"]').getByRole('combobox', {name: 'Channel'}).selectOption('stable');
   await expect(updates.getByRole('button', {name: 'Checking…'})).toBeDisabled();
 });
 
-// going back asks first, in the part's details
+// going back asks first, in the part's details. the question stays with its line closed
 test('back to the version before, asked first', async ({page}) => {
   await page.goto('/settings/#update');
   const mowbite = page.locator('#update [data-part="mowbite"]');
+  await fold(mowbite);
   await mowbite.getByRole('button', {name: 'Details and the previous version'}).click();
   await mowbite.getByRole('button', {name: 'Back to the previous version'}).click();
+  await expect(mowbite.getByRole('heading')).toHaveText('Take MowBite back to the previous version?');
+  await fold(mowbite);
+  await isOpen(mowbite, false);
   await expect(mowbite.getByRole('heading')).toHaveText('Take MowBite back to the previous version?');
   await mowbite.getByRole('button', {name: 'Go back'}).click();
   const run = page.locator('#update [data-update="mowbite"]');
@@ -67,12 +88,8 @@ test('back to the version before, asked first', async ({page}) => {
 // making room: what nothing needs with the room it frees, a delete only with a second tap a moment later
 test('making room asks before it deletes', async ({page}) => {
   await page.goto('/settings/#update');
-  // the card: the innermost box with its name and its own button
-  const room = page
-    .locator('#update div')
-    .filter({has: page.getByText('Make room', {exact: true})})
-    .filter({has: page.getByRole('button', {name: 'Look again'})})
-    .last();
+  const room = page.locator('#update [data-row="advanced"]');
+  await fold(room);
   await expect(room.getByText('mowbite_planner:before-0888dd0')).toBeVisible();
   await expect(room.getByText('an older version of the planner, kept to go back to')).toBeVisible();
   const item = room.locator('div', {has: page.getByText('an image without a name')}).last();
@@ -86,19 +103,20 @@ test('making room asks before it deletes', async ({page}) => {
   await expect(item.getByRole('button', {name: 'Delete'})).toBeDisabled();
   await expect(item.getByText('Deleting…', {exact: true})).toBeVisible();
   await expect(item.getByRole('progressbar')).toBeVisible();
+  // (that it's on it shows with the line closed too)
+  await fold(room);
+  await expect(room.getByText('Deleting…', {exact: true}).filter({visible: true})).toHaveCount(1);
+  await fold(room);
   await expect(room.getByRole('button', {name: 'Look again'})).toBeDisabled();
   await expect(room.getByText('an image without a name')).toHaveCount(0, {timeout: 15_000});
   await expect(room.getByRole('button', {name: 'Look again'})).toBeEnabled();
 });
 
-// a look for room: on its card, locked until it's done
+// a look for room: on its line, locked until it's done
 test('looking for room again shows where it was tapped', async ({page}) => {
   await page.goto('/settings/#update');
-  const room = page
-    .locator('#update div')
-    .filter({has: page.getByText('Make room', {exact: true})})
-    .filter({has: page.getByText('Build cache', {exact: true})})
-    .last();
+  const room = page.locator('#update [data-row="advanced"]');
+  await fold(room);
   await room.getByRole('button', {name: 'Look again'}).click();
   await expect(room.getByRole('button', {name: 'Look again'})).toBeDisabled();
   await expect(room.getByText('Checking what can go…')).toBeVisible();
@@ -110,16 +128,17 @@ test('looking for room again shows where it was tapped', async ({page}) => {
 test('an update shows how far it is', async ({page}) => {
   await page.goto('/settings/#update');
   const updates = page.locator('#update');
+  await fold(updates.locator('[data-part="mowbite"]'));
   await updates.locator('[data-part="mowbite"]').getByRole('button', {name: 'Update', exact: true}).click();
   const run = updates.locator('[data-update="mowbite"]');
-  // at once in the card's place, also while the updater only noted it, with a bar on the step it's on
+  // at once in the line's place, also while the updater only noted it, with a bar on the step it's on
   await expect(run).toContainText('MowBite is being updated');
   await expect(run.locator('[data-step="prepare"]')).toContainText('Getting ready');
   await expect(run.getByRole('progressbar')).toBeVisible();
   await expect(updates.locator('[data-part="mowbite"]')).toHaveCount(0);
   await page.waitForTimeout(1500);
   await expect(updates.getByRole('button', {name: /^(Update|Update all)$/})).toHaveCount(0);
-  // (what runs is said once, on its card: no line and no look for updates above it)
+  // (what runs is said once, in its place: no line and no look for updates above it)
   await expect(updates.getByRole('button', {name: 'Check for updates'})).toHaveCount(0);
   await expect(updates).not.toContainText('Updating MowBite');
   await expect(updates.getByRole('button', {name: 'Update', exact: true})).toHaveCount(0);
@@ -130,29 +149,69 @@ test('an update shows how far it is', async ({page}) => {
   await expect(updates.getByText('1 update available')).toBeVisible({timeout: 30_000});
   await expect(run).toHaveCount(0);
   await expect(updates.locator('[data-part="mowbite"]')).toContainText('Just updated');
+  // (the only one left: no button for all, its line is open)
+  await isOpen(updates.locator('[data-part="updater"]'));
+  await isOpen(updates.locator('[data-part="mowbite"]'), false);
+  await expect(updates.getByRole('button', {name: 'Update all'})).toHaveCount(0);
+  await expect(updates.locator('[data-part="updater"]').getByRole('button', {name: 'Update', exact: true})).toBeEnabled();
 });
 
-// the count switch of an updater that has it: on from the start, off once tapped
+// all of them: the run where the button was, above the lines, which can be opened but not changed
+test('updating all shows the run in place of the button', async ({page}) => {
+  await page.goto('/settings/#update');
+  const updates = page.locator('#update');
+  await updates.getByRole('button', {name: 'Update all'}).click();
+  await expect(updates.locator('[data-update]')).toBeInViewport();
+  await expect(updates.locator('[data-update]').getByRole('progressbar')).toBeVisible();
+  await expect(updates.getByRole('button', {name: 'Update all'})).toHaveCount(0);
+  const mowbite = updates.locator('[data-part="mowbite"]');
+  await fold(mowbite);
+  await expect(mowbite.getByRole('combobox', {name: 'Channel'})).toBeDisabled();
+  await expect(mowbite.getByRole('switch')).toHaveCount(0);
+  await expect(updates.locator('[data-count]').getByRole('switch', {name: 'Count this mower'})).toBeDisabled();
+});
+
+// what updates by itself: a switch in the part's line, then a line that says what's set and opens the time and the days
+test('automatically at night: a switch for each part, the time and the days on a line of their own', async ({page}) => {
+  await page.goto('/settings/#update');
+  const updates = page.locator('#update');
+  const night = updates.locator('[data-row="night"]');
+  const openmower = updates.locator('[data-part="openmower"]');
+  await expect(night.locator('summary')).toContainText('MowBite, at 03:00, every night');
+  await fold(openmower);
+  await openmower.getByRole('switch', {name: 'Automatically at night'}).check();
+  await expect(night.locator('summary')).toContainText('MowBite, OpenMower, at 03:00, every night');
+  await expect(night.getByLabel('At', {exact: true})).toBeHidden();
+  await fold(night);
+  await night.getByLabel('At', {exact: true}).fill('02:30');
+  await night.getByRole('checkbox', {name: 'every night'}).uncheck();
+  await night.getByRole('button', {name: 'Mon'}).click();
+  await expect(night.locator('summary')).toContainText('MowBite, OpenMower, at 02:30, Mon, Sun');
+});
+
+// the count switch of an updater that has it: on from the start with its whole text in sight, off once tapped
 test('the updater counts the mower until it is switched off', async ({page}) => {
   await page.goto('/settings/#update');
-  const card = page.locator('#update [data-part="updater"]');
-  const count = card.getByRole('checkbox', {name: 'Count this mower'});
+  const card = page.locator('#update [data-count]');
+  const count = card.getByRole('switch', {name: 'Count this mower'});
+  await expect(count).toBeVisible();
   await expect(count).toBeChecked();
-  await expect(card).toContainText('but no IP address.');
+  await expect(card.getByText('but no IP address.', {exact: false})).toBeVisible();
   await count.uncheck();
   await expect(count).not.toBeChecked();
   await expect(card).not.toContainText('Not saved');
 });
 
-// the updater itself: its own card, its download, then its restart on the new version
+// the updater itself: its own line, its download, then its restart on the new version
 test('the updater updates itself', async ({page}) => {
   await page.goto('/settings/#update');
   const card = page.locator('#update [data-part="updater"]');
   await expect(card).toContainText('Update available');
   await expect(card).toContainText('commit 7cce417');
+  await fold(card);
   await card.getByRole('button', {name: 'Update', exact: true}).click();
   const run = page.locator('#update [data-update="updater"]');
-  // (in sight where it was tapped, also with the cards above it folded to their heads)
+  // (in sight where it was tapped)
   await expect(run).toBeInViewport();
   await expect(run.locator('[data-step="download"]')).toContainText('Downloading', {timeout: 10_000});
   await expect(run).toContainText('Restarting the updater, this comes back by itself', {timeout: 15_000});
@@ -169,13 +228,21 @@ test.describe("the updater's page", () => {
   const CONFIG = "window.__MOWER_CONFIG__ = {mqttUrl: 'ws://mowbite.test:9001'};";
   const conf = {at: '03:00', days: 'daily', mowbite: 'beta', mowbite_auto: 0, openmower: 'edge', openmower_auto: 0, planner_auto: 0};
   const OPENMOWER = [{id: 'openmower', name: 'OpenMower', kind: 'openmower', container: 'open_mower_ros', gate: 'mower'}];
-  // (posts: the requests sent, each answered ok; down: no answer then)
+  // (posts: the requests sent, each answered ok, but not while refuse; down: no answer then)
   async function madeUp(
     page: Page,
     app: string,
     where: string,
     status: Record<string, string>,
-    {parts, posts, down}: {parts?: object[]; posts?: string[]; down?: () => boolean} = {},
+    {parts, posts, down, refuse, none, count, set}: {
+      parts?: object[];
+      posts?: string[];
+      down?: () => boolean;
+      refuse?: () => boolean;
+      none?: boolean;
+      count?: number;
+      set?: object;
+    } = {},
   ) {
     await page.addInitScript(() => localStorage.removeItem('mower'));
     // (mqtt goes nowhere: nothing answers it)
@@ -186,13 +253,21 @@ test.describe("the updater's page", () => {
       if (url.pathname === '/config.js') return route.fulfill({contentType: 'text/javascript', body: CONFIG});
       if (url.pathname === '/cgi-bin/update' && url.search === '?where') return route.fulfill({contentType: 'text/plain', body: where});
       if (url.pathname === '/cgi-bin/update' && route.request().method() === 'POST') {
+        if (refuse?.()) return route.fulfill({status: 502, body: ''});
         posts?.push(url.search.slice(1));
         return route.fulfill({contentType: 'text/plain', body: 'ok\n'});
       }
       if (url.pathname === '/cgi-bin/update') {
         if (down?.()) return route.fulfill({status: 502, body: ''});
+        // (no updater answers the container)
+        if (none) return route.fulfill({json: {}});
         const all = {embed: '1', mowbite_running: '1.4.0 2026-10-24', mowbite_available: 'no ghcr.io/mkaaaaaay/mowbite:latest', ...status};
-        return route.fulfill({json: {conf, parts, requested: !!posts?.length, status: all, log: []}});
+        return route.fulfill({json: {conf: {...conf, count, ...set}, parts, requested: !!posts?.length, status: all, log: []}});
+      }
+      if (url.pathname === '/cgi-bin/count') {
+        const body = route.request().postData() ?? 'enabled 1';
+        if (route.request().method() === 'POST') posts?.push(`count ${body}`);
+        return route.fulfill({contentType: 'text/plain', body: body + '\n'});
       }
       if (url.pathname.startsWith('/cgi-bin/')) return route.fulfill({contentType: 'text/plain', body: ''});
       // the built app, as the container hands it out
@@ -201,19 +276,157 @@ test.describe("the updater's page", () => {
     await page.goto('http://mowbite.test:8082/settings/#update');
   }
 
-  test("MowBite's own cards, its page behind a link", async ({page, baseURL}) => {
+  test("MowBite's own lines, its page behind a link", async ({page, baseURL}) => {
     await madeUp(page, baseURL!, 'http://openmower.test:8083', {alive: String(now()), updater_running: '70cb346 2026-10-26'});
     const updates = page.locator('#update');
     await expect(updates.getByRole('button', {name: 'Check for updates'})).toBeVisible();
     await expect(updates.locator('iframe')).toHaveCount(0);
-    // (at the updater's own card)
+    // (in the updater's own line)
+    await fold(updates.locator('[data-part="updater"]'));
     const own = updates.locator('[data-part="updater"]').getByRole('link', {name: 'http://openmower.test:8083'});
     await expect(own).toHaveAttribute('href', /^http:\/\/openmower\.test:8083\/\?theme=/);
   });
 
-  // OpenMower without room for both versions: deleting the one that runs first, offered on its card, two taps, one
-  // request; the run then shows on the card at once
-  test('OpenMower without a copy, asked on its card', async ({page, baseURL}) => {
+  // exactly one update: its line open, no button for all. closed by hand it stays closed
+  test('one update opens its line, no button for all', async ({page, baseURL}) => {
+    const posts: string[] = [];
+    const status = {alive: String(now()), openmower_running: 'edge 2026-11-03', openmower_available: 'yes ghcr.io/clemenselflein/open_mower_ros:edge', updater_running: '70cb346 2026-10-26'};
+    await madeUp(page, baseURL!, '', status, {parts: OPENMOWER, posts});
+    const updates = page.locator('#update');
+    const openmower = updates.locator('[data-part="openmower"]');
+    await expect(updates.getByText('1 update available')).toBeVisible();
+    await expect(updates.getByRole('button', {name: 'Update all'})).toHaveCount(0);
+    await isOpen(openmower);
+    await isOpen(updates.locator('[data-part="updater"]'), false);
+    await fold(openmower);
+    // (over the next status too)
+    await page.waitForTimeout(6000);
+    await isOpen(openmower, false);
+    await fold(openmower);
+    await openmower.getByRole('button', {name: 'Update', exact: true}).click();
+    await expect(updates.locator('[data-update="openmower"]')).toBeVisible();
+    expect(posts).toEqual(['now=openmower']);
+  });
+
+  // OpenMower's new version needs other firmware: no update to install, the updater's page instead
+  test('firmware update needed', async ({page, baseURL}) => {
+    const status = {
+      alive: String(now()),
+      mowbite_running: '1.6.0 2026-12-24',
+      mowbite_available: 'yes ghcr.io/mkaaaaaay/mowbite:latest',
+      openmower_running: 'edge 2026-12-13',
+      openmower_available: 'yes ghcr.io/clemenselflein/open_mower_ros:edge',
+      openmower_needs: 'sha256:ab sha256:cd yes',
+    };
+    const MOWBITE = {id: 'mowbite', name: 'MowBite', kind: 'image', container: 'mowbite', gate: 'mower'};
+    await madeUp(page, baseURL!, 'http://openmower.test:8083', status, {parts: [MOWBITE, ...OPENMOWER]});
+    const updates = page.locator('#update');
+    const openmower = updates.locator('[data-part="openmower"]');
+    await expect(updates.getByText('1 update available')).toBeVisible();
+    await expect(updates.getByRole('button', {name: 'Update all'})).toHaveCount(0);
+    await expect(openmower.getByText('Firmware update needed')).toBeVisible();
+    await expect(openmower.getByText("The new version won't be installed", {exact: false})).toBeVisible();
+    await expect(openmower.getByRole('link', {name: "The updater's page"})).toHaveAttribute('href', /^http:\/\/openmower\.test:8083\/\?theme=/);
+    await fold(openmower);
+    await expect(openmower.getByRole('button', {name: 'Update', exact: true})).toHaveCount(0);
+    // on a narrow phone the mark stands under the date
+    await page.setViewportSize({width: 340, height: 800});
+    const mark = (await openmower.getByText('Firmware update needed').boundingBox())!;
+    const date = (await openmower.getByText('edge', {exact: false}).first().boundingBox())!;
+    expect(mark.y).toBeGreaterThanOrEqual(date.y + date.height);
+    // with nothing else new it's the heading too
+    status.mowbite_available = 'no';
+    await page.reload();
+    await expect(updates.getByRole('heading', {name: 'Firmware update needed'})).toBeVisible();
+    await expect(updates.getByText('Everything is up to date')).toHaveCount(0);
+  });
+
+  // the last of several in a run doesn't open by itself, one left over after it does
+  test('no line opens by itself while an update runs', async ({page, baseURL}) => {
+    const status: Record<string, string> = {
+      alive: String(now()),
+      result: 'running',
+      run_parts: 'openmower updater',
+      progress: `openmower restart - ${now()}`,
+      openmower_running: 'edge 2026-11-03',
+      updater_running: '70cb346 2026-10-26',
+      updater_available: 'yes ghcr.io/mkaaaaaay/mowbite-updater:latest',
+    };
+    await madeUp(page, baseURL!, '', status, {parts: OPENMOWER});
+    const updates = page.locator('#update');
+    await expect(updates.locator('[data-update="openmower"]')).toBeVisible();
+    await isOpen(updates.locator('[data-part="updater"]'), false);
+    status.result = 'done';
+    await expect(updates.locator('[data-update]')).toHaveCount(0);
+    await isOpen(updates.locator('[data-part="updater"]'));
+  });
+
+  // what went wrong, what's to know and what's to do shows with every line closed
+  test('nothing that matters is folded away', async ({page, baseURL}) => {
+    const MOWBITE = {id: 'mowbite', name: 'MowBite', kind: 'image', container: 'mowbite', gate: 'mower'};
+    const status = {
+      alive: String(now()),
+      // (another version than the page's)
+      mowbite_running: '1.4.0 2026-10-24',
+      mowbite: 'error registry',
+      openmower_running: 'edge 2026-11-03',
+      openmower_available: 'failed ghcr.io/clemenselflein/open_mower_ros:edge',
+      updater_running: '70cb346 2026-10-26',
+      updater: `rolled_back ${now()}`,
+      os_switch: 'yes 230 keep import',
+      os: 'rolled_back health',
+      os_at: String(now()),
+      unreachable: 'app2@/home/openmower/app2',
+      reach: '/opt/stacks',
+    };
+    await madeUp(page, baseURL!, '', status, {parts: [MOWBITE, ...OPENMOWER]});
+    const updates = page.locator('#update');
+    await expect(updates.locator('[data-part]')).toHaveCount(4);
+    for (const line of await updates.locator('[data-part]').all()) await isOpen(line, false);
+    const says = (part: string, text: string) => expect(updates.locator(`[data-part="${part}"]`).getByText(text, {exact: false})).toBeVisible();
+    await says('mowbite', 'Download not possible.');
+    await expect(updates.locator('[data-part="mowbite"]').getByRole('button', {name: 'Reload'})).toBeVisible();
+    await says('openmower', "This version didn't start, it's left out");
+    await says('updater', "The new version didn't start");
+    await says('os', "MowBite OS didn't run as it should");
+    await expect(updates.getByText('Out of reach for the updater')).toBeVisible();
+  });
+
+  // a setting not saved and a request that didn't arrive: said where it was tapped, also with that line closed again
+  test('a failed tap stays in sight with its line closed', async ({page, baseURL, errors}) => {
+    const status = {alive: String(now()), updater_running: '70cb346 2026-10-26', openmower_running: 'edge 2026-11-03'};
+    await madeUp(page, baseURL!, '', status, {parts: OPENMOWER, refuse: () => true, count: 1, set: {openmower_auto: 1}});
+    const updates = page.locator('#update');
+    const night = updates.locator('[data-row="night"]');
+    await fold(night);
+    await night.getByRole('checkbox', {name: 'every night'}).uncheck();
+    await expect(night.getByText('Not saved, the mower did not answer.')).toBeVisible();
+    await fold(night);
+    await expect(night.getByText('Not saved, the mower did not answer.')).toBeVisible();
+
+    const openmower = updates.locator('[data-part="openmower"]');
+    await fold(openmower);
+    await openmower.getByRole('switch', {name: 'Automatically at night'}).click();
+    await fold(openmower);
+    await isOpen(openmower, false);
+    await expect(openmower.getByText('Not saved, the mower did not answer.')).toBeVisible();
+
+    const room = updates.locator('[data-row="advanced"]');
+    await fold(room);
+    await room.getByRole('button', {name: 'Look again'}).click();
+    await expect(room.getByText('The mower did not answer.')).toBeVisible();
+    await fold(room);
+    await expect(room.getByText('The mower did not answer.').filter({visible: true})).toHaveCount(1);
+
+    await updates.locator('[data-count]').getByRole('switch').click();
+    await expect(updates.locator('[data-count]').getByText('Not saved, the mower did not answer.')).toBeVisible();
+    expect(errors.filter((e) => !e.includes('502'))).toEqual([]);
+    errors.length = 0;
+  });
+
+  // OpenMower without room for both versions: deleting the one that runs first, offered on its line, two taps, one
+  // request; the run then shows there at once
+  test('OpenMower without a copy, asked on its line', async ({page, baseURL}) => {
     const posts: string[] = [];
     const status = {
       alive: String(now()),
@@ -225,7 +438,10 @@ test.describe("the updater's page", () => {
     const parts = [...OPENMOWER, {id: 'planner', name: 'MowBite Planner', kind: 'build', container: 'mowbite_planner', gate: 'mower'}];
     await madeUp(page, baseURL!, '', status, {parts, posts});
     const card = page.locator('#update [data-part="openmower"]');
-    await expect(card).toContainText("Both versions don't fit side by side.");
+    // (closed too)
+    await fold(card);
+    await isOpen(card, false);
+    await expect(card.getByText("Both versions don't fit side by side.", {exact: false})).toBeVisible();
     await expect(card).toContainText("What's built on OpenMower (MowBite Planner) is deleted with it");
     await card.getByRole('button', {name: 'Delete the old version and update'}).dblclick();
     await expect(card.getByRole('button', {name: 'Really delete it first?'})).toBeVisible();
@@ -248,7 +464,8 @@ test.describe("the updater's page", () => {
     };
     await madeUp(page, baseURL!, '', status, {parts: OPENMOWER, posts});
     const card = page.locator('#update [data-part="openmower"]');
-    await expect(card).toContainText("OpenMower isn't on the mower right now, the mower can't mow.");
+    await isOpen(card, false);
+    await expect(card.getByText("OpenMower isn't on the mower right now, the mower can't mow.")).toBeVisible();
     await expect(card).toContainText('No more automatic tries: tap Try again.');
     await expect(card.locator('pre').first()).toHaveText('docker pull ghcr.io/x/om:edge && cd /opt/stacks/openmower && docker compose up -d');
     await card.getByRole('button', {name: 'Try again'}).dblclick();
@@ -277,7 +494,8 @@ test.describe("the updater's page", () => {
   test("MowBite OS not offered, and why", async ({page, baseURL}) => {
     await madeUp(page, baseURL!, '', {alive: String(now()), os_switch: 'no room 2300 1400'}, {parts: OPENMOWER});
     const card = page.locator('#update [data-part="os"]');
-    await expect(card).toContainText("MowBite OS can't take OpenMower's place right now: there isn't enough room even without OpenMower's version");
+    await fold(card);
+    await expect(card.getByText("MowBite OS can't take OpenMower's place right now: there isn't enough room even without OpenMower's version", {exact: false})).toBeVisible();
     await expect(card.getByRole('button')).toHaveCount(0);
   });
 
@@ -285,6 +503,7 @@ test.describe("the updater's page", () => {
     const posts: string[] = [];
     await madeUp(page, baseURL!, '', {alive: String(now()), os_switch: 'yes 0 drop kept'}, {parts: OPENMOWER, posts});
     const card = page.locator('#update [data-part="os"]');
+    await fold(card);
     await expect(card).toContainText('on the mower already');
     await card.getByRole('button', {name: 'Switch to MowBite OS'}).click();
     await expect(card).toContainText("OpenMower's version and what's built on it, like the planner, are deleted first");
@@ -293,6 +512,28 @@ test.describe("the updater's page", () => {
     await card.getByRole('button', {name: 'Switch', exact: true}).click();
     await expect(page.locator('#update [data-update="os"]')).toContainText('Switching to MowBite OS…');
     expect(posts).toEqual(['switch=os']);
+  });
+
+  test('without an updater: not set up yet, the container counts the mower until it is switched off', async ({page, baseURL}) => {
+    const posts: string[] = [];
+    await madeUp(page, baseURL!, '', {}, {posts, none: true});
+    const updates = page.locator('#update');
+    await expect(updates.locator('summary').first()).toContainText('Not set up yet');
+    await expect(updates.getByText('not set up yet, how to:')).toBeVisible();
+    const box = updates.getByRole('switch', {name: 'Count this mower'});
+    await expect(box).toBeChecked();
+    await box.click();
+    await expect(box).not.toBeChecked();
+    expect(posts).toEqual(['count enabled 0']);
+  });
+
+  test("with an updater its count switch sets the container's too", async ({page, baseURL}) => {
+    const posts: string[] = [];
+    await madeUp(page, baseURL!, 'http://openmower.test:8083', {alive: String(now()), updater_running: '70cb346 2026-10-26'}, {posts, count: 1});
+    const box = page.locator('#update [data-count]').getByRole('switch', {name: 'Count this mower'});
+    await expect(box).toBeChecked();
+    await box.click();
+    await expect.poll(() => [...posts].sort()).toEqual(['conf', 'count enabled 0']);
   });
 
   test("one that's quiet for a while is still there, not one to set up", async ({page, baseURL}) => {
@@ -322,6 +563,7 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await demoFlag(page, 'mowbiteDemoOsSwitch', true);
     await page.goto('/settings/#update');
     const card = page.locator('#update [data-part="os"]');
+    await fold(card);
     await expect(card).toContainText('Which mower is this?Not chosen yet');
     await expect(card).not.toContainText("MowBite OS can't take OpenMower's place right now");
     const go = card.getByRole('button', {name: 'Switch to MowBite OS'});
@@ -354,12 +596,35 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await expect(card).toContainText('MowBite OS starts as OpenMower v2.');
   });
 
+  test("the models' pictures are loaded once the line is open, and kept", async ({page}) => {
+    await demoFlag(page, 'mowbiteDemoOsSwitch', true);
+    await page.addInitScript(() => {
+      const create = URL.createObjectURL.bind(URL);
+      const made: string[] = ((window as unknown as {pictures: string[]}).pictures = []);
+      URL.createObjectURL = (b: Blob) => (b.type.startsWith('image/') && made.push(b.type), create(b));
+    });
+    const pictures = () => page.evaluate(() => (window as unknown as {pictures: string[]}).pictures.length);
+    await page.goto('/settings/#update');
+    const card = page.locator('#update [data-part="os"]');
+    await expect(card).toContainText('Which mower is this?Not chosen yet');
+    await page.waitForTimeout(500);
+    expect(await pictures()).toBe(0);
+    await fold(card);
+    await expect.poll(pictures).toBe(2);
+    await fold(card);
+    await fold(card);
+    await card.getByRole('button', {name: 'Choose the mower'}).click();
+    await expect(page.getByRole('dialog').locator('[data-model] img')).toHaveCount(2);
+    expect(await pictures()).toBe(2);
+  });
+
   test('no model fits: no switch, and why', async ({page}) => {
     await demoFlag(page, 'mowbiteDemoOsSwitch', true);
     await demoFlag(page, 'mowbiteDemoOsNoModels', true);
     await page.goto('/settings/#update');
     const card = page.locator('#update [data-part="os"]');
-    await expect(card).toContainText("MowBite OS can't take OpenMower's place right now: none of its models fits this mower yet.");
+    await fold(card);
+    await expect(card.getByText("MowBite OS can't take OpenMower's place right now: none of its models fits this mower yet.")).toBeVisible();
     await expect(card.locator('[data-model]')).toHaveCount(0);
     await expect(card.getByRole('button', {name: 'Switch to MowBite OS'})).toHaveCount(0);
   });
@@ -368,9 +633,13 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await demoFlag(page, 'mowbiteDemoOsSwitch', true);
     await page.goto('/settings/#update');
     const card = page.locator('#update [data-part="os"]');
+    await fold(card);
     await chooseModel(card, 'nx60i');
     await expect(card).toContainText('stays on the mower, stopped');
     await card.getByRole('button', {name: 'Switch to MowBite OS'}).click();
+    // (asked with the line closed too)
+    await fold(card);
+    await isOpen(card, false);
     await expect(card.getByRole('heading')).toHaveText('Switch to MowBite OS?');
     await expect(card).toContainText('make a full image of the eMMC by hand');
     await expect(card).toContainText("from there the switch goes on on the updater's own page");
@@ -381,17 +650,22 @@ test.describe("MowBite OS in OpenMower's place", () => {
     // (from OpenMower's stop on: the updater's page instead of the steps)
     await expect(run.getByRole('link', {name: "The updater's page"})).toHaveAttribute('href', /:8083\/\?theme=/, {timeout: 15_000});
     await expect(run.locator('[data-step]')).toHaveCount(0);
-    // (afterwards: the way to its setup)
+    // (afterwards the line is closed, the way to its setup in sight)
     await expect(card.getByRole('link', {name: 'To the setup'})).toHaveAttribute('href', /\/setup\/?$/, {timeout: 30_000});
+    await isOpen(card, false);
     await expect(card).toContainText("It took over OpenMower's map and mower_params.yaml.");
 
+    await fold(card);
     await card.getByRole('button', {name: 'Back to OpenMower'}).click();
     await expect(card.getByRole('heading')).toHaveText('Back to OpenMower?');
     await expect(card.getByText('A safety step failed', {exact: false})).toHaveCount(0);
+    await expect(card.locator('p', {hasText: 'OpenMower uses its schedule from before the switch again'})).toHaveClass(/warn/);
     await card.getByRole('button', {name: 'Back to OpenMower'}).click();
     await expect(run).toContainText('Back to OpenMower…');
     await expect(run.locator('[data-step="export"]')).toBeVisible();
-    await expect(card).toContainText('with the map from MowBite OS.', {timeout: 30_000});
+    await expect(card.getByText('with the map from MowBite OS.', {exact: false})).toBeVisible({timeout: 30_000});
+    await isOpen(card, false);
+    await fold(card);
     await expect(card.getByRole('button', {name: 'Switch to MowBite OS'})).toBeVisible();
   });
 
@@ -400,11 +674,13 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await demoFlag(page, 'mowbiteDemoOsFails', 'health');
     await page.goto('/settings/#update');
     const card = page.locator('#update [data-part="os"]');
+    await fold(card);
     await chooseModel(card, 'nx60i');
     await card.getByRole('button', {name: 'Switch to MowBite OS'}).click();
     await card.getByRole('button', {name: 'Switch', exact: true}).click();
     await expect(page.locator('#update [data-update="os"]')).toContainText("MowBite OS didn't run as it should, going back to OpenMower…", {timeout: 30_000});
-    await expect(card).toContainText("MowBite OS didn't run as it should (its health check failed), OpenMower is running again as before.", {timeout: 15_000});
+    await expect(card.getByText("MowBite OS didn't run as it should (its health check failed), OpenMower is running again as before.", {exact: false})).toBeVisible({timeout: 15_000});
+    await fold(card);
     await expect(card.getByRole('button', {name: 'Switch to MowBite OS'})).toBeVisible();
   });
 
@@ -415,6 +691,7 @@ test.describe("MowBite OS in OpenMower's place", () => {
     await demoFlag(page, 'mowbiteDemoOsSwitch', 'on');
     await page.goto('/settings/#update');
     const card = page.locator('#update [data-part="os"]');
+    await fold(card);
     await card.getByRole('button', {name: 'Back to OpenMower'}).click();
     const unlocked = card.getByText("A safety step failed. OpenMower doesn't know MowBite OS's lock", {exact: false});
     await expect(unlocked).toBeVisible();

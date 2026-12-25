@@ -1,14 +1,16 @@
 'use client';
 
 import {TitleMark} from '@/components/Logo';
+import NoConnection from '@/components/NoConnection';
 import {TitleRow} from '@/components/TopWeather';
 import {clock, dayKey, dayLabel, duration, parseDay} from '@/lib/dates';
+import {PhotoIcon} from '@/components/icons';
 import {ParamFix} from '@/components/MowerParamSettings';
-import {describe, eventSource, explain, groupRuns, isReasonCode, listed, rawLine, OUTCOMES, withState, type Entry, type MowerEvent, type Run} from '@/lib/events';
+import {describe, eventSource, explain, groupRuns, isReasonCode, listed, opens, rawLine, sentence, OUTCOMES, withState, type Entry, type MowerEvent, type Run} from '@/lib/events';
 import {useDragScroll} from '@/hooks/useDragScroll';
 import {eventsOfDay, historyDays, localDays, onEventsDeleted, type DayEvents} from '@/lib/history';
 import {useMowbiteOs, useOpenMower} from '@/lib/mowerOs';
-import {useMowerStateValue} from '@/hooks/useMowerState';
+import {useOnConnect} from '@/hooks/useOnConnect';
 import {RosLogAround} from '@/components/RosLog';
 import {Blackbox, IncidentOf} from '@/components/Incidents';
 import {GpsAround} from '@/components/GpsLog';
@@ -25,7 +27,7 @@ import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cachedScheduleLog, loadScheduleLog, startedBy, type LogEntry} from '@/lib/schedule';
 import {useObstacles, type ObstacleHead} from '@/hooks/useObstacles';
 import {useRpcImage} from '@/hooks/useRpcImage';
-import {emergencyPhoto, obstacleLine, obstacleName, obstaclePhoto, photoOf, type Obstacle, type ObstacleImage} from '@/lib/obstacles';
+import {emergencyPhoto, obstacleLine, obstacleName, obstaclePhoto, PHOTO_GONE, photoOf, type Obstacle, type ObstacleImage} from '@/lib/obstacles';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {ObstacleDetails} from '@/components/ObstacleCard';
 import {ObstacleBadge} from '@/components/ObstacleGlyph';
@@ -107,27 +109,41 @@ const FIXES: Record<string, string[]> = {
 // MowBite OS's own reasons in them (no charge current, no position) and a planner without a way aren't helped by those
 const fixes = (e: MowerEvent) => (/^DOCKING_/.test(e.type) && (isReasonCode(e.reason) || e.cause) ? [] : (FIXES[e.type] ?? []));
 
-// the photo the mower kept from just before an emergency (api 103), loaded once the entry is opened
-function EmergencyPhotoOf({event, events}: {event: MowerEvent; events: MowerEvent[]}) {
+// the photo the mower kept from just before an emergency (api 103), null without one. open: loads only then
+function useEmergencyPhoto(event: MowerEvent, events: MowerEvent[], open: boolean) {
   const offered = !!useRpcMethods()?.has(RPC.emergencyImage);
   const ref = offered ? photoOf(event, events) : null;
-  const photo = useRpcImage(ref, emergencyPhoto);
-  if (!ref) return null;
+  const {url, failed, reason} = useRpcImage(ref, emergencyPhoto, open);
+  return ref && {url, failed: failed && sentence(failed), gone: reason === PHOTO_GONE};
+}
+
+function EmergencyPhotoOf({photo}: {photo: NonNullable<ReturnType<typeof useEmergencyPhoto>>}) {
   return (
     <figure className={styles.emergencyPhoto} data-emergency-photo>
-      {photo.url ? (
+      {photo.failed ? (
+        <div className={styles.photoFailed}>
+          <PhotoIcon size={18} off={photo.gone} />
+          <span>{photo.failed}</span>
+        </div>
+      ) : photo.url ? (
         // eslint-disable-next-line @next/next/no-img-element -- a data url held in memory, nothing to optimise
         <img src={photo.url} alt={tr('Photo from just before the emergency stop')} />
       ) : (
-        <span className={styles.dim}>{photo.failed ?? tr('Loading the photo…')}</span>
+        <div className={styles.photoLoading}>
+          <PhotoIcon size={26} />
+          <span>{tr('Loading the photo…')}</span>
+        </div>
       )}
-      <figcaption className={styles.dim}>{tr('Just before the emergency stop, from the camera facing the way it was driving. Kept on the mower only.')}</figcaption>
+      {!photo.failed && (
+        <figcaption className={styles.dim}>{tr('Just before the emergency stop, from the camera facing the way it was driving. Kept on the mower only.')}</figcaption>
+      )}
     </figure>
   );
 }
 
-// day: all events of the day (an incident's INCIDENT can come right after its run ended) and the file each came from
-function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; event: MowerEvent; state?: string; day: DayEvents}) {
+// run: the mow it happened in, none for one between them. day: all events of the day (an incident's INCIDENT can come
+// right after its run ended) and the file each came from
+function ProblemItem({run, next, event, state, day}: {run?: Run; next?: Run; event: MowerEvent; state?: string; day: DayEvents}) {
   const [raw, setRaw] = useState(false);
   // folded to its time and what happened, the rest on a tap
   const [open, setOpen] = useState(false);
@@ -135,11 +151,30 @@ function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; even
   const {text, severity} = describe(event, state, os);
   const params = useMowerParams();
   const hint = explain(event, state, numParam(params, PARAM.mowerLogic('gps_timeout')), os);
+  const photo = useEmergencyPhoto(event, day.events, open);
+  const photoText = photo?.gone ? tr('Photo gone') : tr('with photo');
+  const time = clock(event.t, !!run);
   return (
     <li className={styles[severity]}>
-      <div className={styles.problemHead} onClick={() => setOpen(!open)} role="button" aria-expanded={open}>
-        <span className={styles.time}>{clock(event.t, true)}</span>
+      <div
+        className={styles.problemHead}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          setOpen(!open);
+        }}
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+      >
+        <span className={styles.time}>{time}</span>
         <strong>{text}</strong>
+        {photo && (
+          <span className={styles.photoMark} role="img" aria-label={photoText} title={photoText}>
+            <PhotoIcon size={16} off={photo.gone} />
+          </span>
+        )}
         <span className={[styles.problemChevron, open ? styles.problemOpen : ''].join(' ')} aria-hidden="true">
           ›
         </span>
@@ -147,16 +182,16 @@ function ProblemItem({run, next, event, state, day}: {run: Run; next?: Run; even
       {open && (
         <>
           {hint && <p>{hint}</p>}
-          <EmergencyPhotoOf event={event} events={day.events} />
-          <p className={styles.facts}>{problemFacts(run, event, next).join(' · ')}</p>
+          {photo && <EmergencyPhotoOf photo={photo} />}
+          {run && <p className={styles.facts}>{problemFacts(run, event, next).join(' · ')}</p>}
           <div className={styles.problemActions}>
             {event.x !== undefined && event.y !== undefined && (
               <Link
                 className={styles.onMap}
                 href={
                   `/map?at=${event.x.toFixed(2)},${event.y.toFixed(2)}` +
-                  (run.jobId ? `&job=${run.jobId}` : '') +
-                  `&msg=${encodeURIComponent(`${clock(event.t, true)} ${text}`)}`
+                  (run?.jobId ? `&job=${run.jobId}` : '') +
+                  `&msg=${encodeURIComponent(`${time} ${text}`)}`
                 }
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -368,7 +403,6 @@ export default function ActivityPage() {
 
 function Activity() {
   useLang();
-  const connected = useMowerStateValue((l) => l.connected);
   const search = useSearchParams();
   const linkedDay = search.get('day');
   const linkedRun = search.get('run');
@@ -385,9 +419,13 @@ function Activity() {
   const [failed, setFailed] = useState(false);
   const daysRef = useDragScroll<HTMLDivElement>();
 
+  // the days and their events are asked for again with the connection
+  const [round, setRound] = useState(0);
+  useOnConnect(() => setRound((n) => n + 1));
   useEffect(() => {
     historyDays().then(
       (files) => {
+        setFailed(false);
         cachedFiles = files;
         cachedDays = localDays(files);
         setDays(cachedDays);
@@ -396,7 +434,7 @@ function Activity() {
       },
       () => setFailed(true),
     );
-  }, [linkedDay]);
+  }, [linkedDay, round]);
 
   // the linked day once the days are known (its file is found by them)
   const shown = day ?? (linkedDay && days?.includes(linkedDay) ? linkedDay : days?.[0]) ?? null;
@@ -437,7 +475,7 @@ function Activity() {
       alive = false;
       if (timer) clearInterval(timer);
     };
-  }, [shown, isToday]);
+  }, [shown, isToday, round]);
 
   // outside of runs only start/shutdown and real problems are interesting, not gps toggling in the dock
   const entries: Entry[] = (events ? groupRuns(events, isToday, undefined, os).reverse() : []).filter(
@@ -481,10 +519,13 @@ function Activity() {
 
         <MowingStats />
 
-        {failed && !events && (
-          <p className={styles.dim}>{tr("No event history: the mower can't be reached, or its software doesn't keep one yet.")}</p>
+        {!events && (failed || !days) && (
+          <NoConnection>
+            <p className={styles.dim}>
+              {failed ? tr("No event history: the mower can't be reached, or its software doesn't keep one yet.") : tr('loading…')}
+            </p>
+          </NoConnection>
         )}
-        {!days && !failed && <p className={styles.dim}>{connected ? tr('loading…') : tr('connecting…')}</p>}
 
         {days && (
           <div className={styles.days} ref={daysRef}>
@@ -561,13 +602,20 @@ function Activity() {
                     by={startedBy(b.run.start, scheduleLog)}
                   />
                 ) : (
-                  <div key={b.events[0].id} className={styles.looseGroup}>
-                    {b.events.map((ev) => (
-                      <div key={ev.id} className={[styles.loose, styles[describe(ev, undefined, os).severity]].join(' ')}>
-                        <span className={styles.time}>{clock(ev.t)}</span>
-                        {describe(ev).text}
-                      </div>
-                    ))}
+                  // (its oldest one: what comes later joins on top, and an opened entry stays open)
+                  <div key={b.events[b.events.length - 1].id} className={styles.looseGroup}>
+                    {b.events.map((ev) =>
+                      opens(ev, os) ? (
+                        <ul key={ev.id} className={styles.problemList}>
+                          <ProblemItem event={ev} day={dayEvents} />
+                        </ul>
+                      ) : (
+                        <div key={ev.id} className={[styles.loose, styles[describe(ev, undefined, os).severity]].join(' ')}>
+                          <span className={styles.time}>{clock(ev.t)}</span>
+                          {describe(ev).text}
+                        </div>
+                      ),
+                    )}
                   </div>
                 ),
               )}

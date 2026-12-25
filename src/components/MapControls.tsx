@@ -46,7 +46,8 @@ const COVER_TITLES: Record<Coverage, string> = {
   gps: 'GPS accuracy where the mower drove',
 };
 
-// the buttons along the right edge of the map, the layers with the coverage, the coverage's legend and the imagery bar
+// the buttons along the right edge of the map (the left one with the stop in the app, useToolsLeft), the layers with the
+// coverage, the coverage's legend and the imagery bar
 export default function MapControls({
   onZoom,
   showGrid,
@@ -63,6 +64,7 @@ export default function MapControls({
   onLayersOpen,
   planStyle,
   body,
+  swath,
   reset,
   follow,
   pin,
@@ -90,9 +92,10 @@ export default function MapControls({
   onLayersOpen: (open: boolean) => void;
   // only while there's a plan being mowed
   planStyle?: {value: PlanStyle; onChange: (s: PlanStyle) => void};
-  // only with the mower's sizes set: its outline and icon and the real edges, the strip its blade cuts only with a
-  // blade size
-  body?: {blade: boolean};
+  // the mower's sizes set: its outline and icon and the real edges
+  body?: boolean;
+  // the blade's size known: the strip it cuts
+  swath?: boolean;
   // the plan shown tells its turns and drives apart, the two layers for them show
   planParts?: boolean;
   // the MowBite Planner on the mower: where the mower came too close and what its collision check fixed, only it tells
@@ -143,8 +146,8 @@ export default function MapControls({
           {coverShown.paused && <span className={styles.coverPaused}>{tr('Editing is off while the coverage is shown')}</span>}
         </div>
       )}
-      {/* along the right edge only what's used while looking: zoom, the layers, follow, the whole map; the editor adds
-          snapping and keeping the map at the top. the rest is in the layers */}
+      {/* along the edge only what's used while looking: zoom, the layers, follow, the whole map; the editor adds snapping
+          and keeping the map at the top. the rest is in the layers */}
       <div className={styles.zoomButtons} data-map-tools>
         <div className={styles.zoomPair}>
           <button onClick={() => onZoom(1 / 1.5)} aria-label={tr('Zoom in')} title={tr('Zoom in (or mouse wheel / pinch)')}>
@@ -240,7 +243,7 @@ export default function MapControls({
           {LAYERS.filter(
             (l) =>
               ((l.key !== 'mowerIcon' && l.key !== 'body' && l.key !== 'edges') || body) &&
-              (l.key !== 'swath' || body?.blade) &&
+              (l.key !== 'swath' || swath) &&
               ((l.key !== 'planTurns' && l.key !== 'planTransit') || planParts) &&
               ((l.key !== 'margins' && l.key !== 'checks') || planner),
           ).map((l) => (

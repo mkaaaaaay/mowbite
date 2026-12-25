@@ -263,6 +263,17 @@ export function fromOs(r: OsSchedule): Schedule {
   };
 }
 
+const planToOs = (p: Plan): OsPlan => ({
+  days: [...p.days].sort(),
+  time: p.time,
+  areas: p.areas,
+  ...(p.end ? {end: p.end} : {}),
+  dark: p.dark ? 1 : 0,
+  sunset: p.sunset ? 1 : 0,
+  fresh: p.fresh ? 1 : 0,
+  ...(p.angle !== undefined ? {angle_offset_deg: Math.round(p.angle)} : {}),
+});
+
 export function toOs(s: Schedule): OsSchedule['schedule'] {
   return {
     enabled: s.enabled ? 1 : 0,
@@ -273,58 +284,59 @@ export function toOs(s: Schedule): OsSchedule['schedule'] {
     skip_cold: s.skipCold ? 1 : 0,
     min_temp: s.minTemp,
     tz: s.tz ?? posixTz(),
-    plans: s.plans
-      .filter((p) => p.days.length)
-      .map((p) => ({
-        days: [...p.days].sort(),
-        time: p.time,
-        areas: p.areas,
-        ...(p.end ? {end: p.end} : {}),
-        dark: p.dark ? 1 : 0,
-        sunset: p.sunset ? 1 : 0,
-        fresh: p.fresh ? 1 : 0,
-        ...(p.angle !== undefined ? {angle_offset_deg: Math.round(p.angle)} : {}),
-      })),
+    plans: s.plans.filter((p) => p.days.length).map(planToOs),
     pause: s.pause && (s.pause.areas === 'all' || s.pause.areas.length) ? s.pause : null,
   };
 }
 
-// null: no schedule on the mower (neither MowBite OS's nor the container's)
-// again: not the answer from a moment ago (the page back from the background). undefined: the mower didn't answer and
-// nothing came before
+// the schedule as the mower has it now, null: none there (neither MowBite OS's nor the container's). fails when it gives
+// no answer
+export async function askSchedule(): Promise<Schedule | null> {
+  const os = await onOs();
+  if (os === null) throw new Error('schedule no answer');
+  if (os) {
+    const r = await callRpc<OsSchedule>(RPC.scheduleGet);
+    const got = fromOs(r);
+    answered.set(got, () => (osVersion = r.version));
+    return (lastSchedule = got);
+  }
+  const res = await mowerFetch(endpoint(), {cache: 'no-store'});
+  if (res.status >= 500) throw new Error(`schedule ${res.status}`);
+  if (!res.ok || !res.headers.get('content-type')?.includes('text/plain')) return (lastSchedule = null);
+  const got = parseSchedule(await res.text());
+  const v = res.headers.get('x-schedule-version');
+  if (v !== null) answered.set(got, () => (fileVersion = v));
+  return (lastSchedule = got);
+}
+
+// the same for a page to show, without an answer the last one that came. undefined: none came yet
+// again: not the answer from a moment ago (the page back from the background)
 export function loadSchedule(again = false): Promise<Schedule | null | undefined> {
   if (again) forget('schedule');
-  return fresh('schedule', async () => {
-    const os = await onOs();
-    if (os === null) return lastSchedule ?? undefined;
-    if (os) {
-      try {
-        const r = await callRpc<OsSchedule>(RPC.scheduleGet);
-        const got = fromOs(r);
-        answered.set(got, () => (osVersion = r.version));
-        return (lastSchedule = got);
-      } catch {
-        return lastSchedule ?? undefined;
-      }
-    }
-    let res: Response;
-    try {
-      res = await mowerFetch(endpoint(), {cache: 'no-store'});
-    } catch {
-      return lastSchedule ?? undefined;
-    }
-    if (res.status >= 500) return lastSchedule ?? undefined;
-    if (!res.ok || !res.headers.get('content-type')?.includes('text/plain')) return (lastSchedule = null);
-    const got = parseSchedule(await res.text());
-    const v = res.headers.get('x-schedule-version');
-    if (v !== null) answered.set(got, () => (fileVersion = v));
-    return (lastSchedule = got);
-  });
+  return fresh('schedule', () => askSchedule().catch(() => lastSchedule ?? undefined));
 }
 
 // the same as far as the mower keeps it: a page keeps showing its own then (a plan's open question stays)
 const kept = (s: Schedule) => JSON.stringify([toOs(s), s.handStop ?? null, s.more ?? [], s.plans.filter((p) => p.days.length).map((p) => p.more ?? [])]);
 export const sameSchedule = (a: Schedule, b: Schedule) => kept(a) === kept(b);
+
+// a start time taken out: its place in the list, and how many like it there were
+export interface Removed {
+  plan: Plan;
+  at: number;
+  like: number;
+}
+const countLike = (s: Schedule, plan: Plan) => {
+  const words = (p: Plan) => JSON.stringify([planToOs(p), p.more ?? []]);
+  return s.plans.filter((p) => words(p) === words(plan)).length;
+};
+export const removePlan = (s: Schedule, at: number): {schedule: Schedule; removed: Removed} => ({
+  schedule: {...s, plans: s.plans.filter((_, i) => i !== at)},
+  removed: {plan: s.plans[at], at, like: countLike(s, s.plans[at])},
+});
+// the schedule with it back and everything else as it is, the same one when it's there already
+export const restorePlan = (s: Schedule, {plan, at, like}: Removed): Schedule =>
+  countLike(s, plan) < like ? {...s, plans: [...s.plans.slice(0, at), plan, ...s.plans.slice(at)]} : s;
 
 // saveSchedule for a page: once the last change is through, or failed, done is called, so it shows what the mower has
 export function scheduleSaver(done: () => void) {

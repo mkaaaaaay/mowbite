@@ -6,8 +6,8 @@ import {fromB64url, fromBase64, toB64url} from '../base64';
 import {brokerKey} from '../mqttClient';
 import {sha256} from '@noble/hashes/sha2.js';
 import {DEFAULT_SERVER, NOTIFY_EVENTS, SMS_MAX, validSmsNumber, type SmsNumber} from '../notify';
-import {TOPIC} from '../openmower';
-import {demoFlags} from './flags';
+import {RPC, TOPIC} from '../openmower';
+import {DEMO_MOWER_ID, demoFlags} from './flags';
 
 // MowBite OS's login (FP56) for the click tests, the mower's side of lib/auth/login: its status, the window opened by a
 // press of On/OK, SRP, the accounts, the box of a confirmation and notify.* with the topic held back. Switched on before
@@ -16,7 +16,6 @@ import {demoFlags} from './flags';
 // instead of at the next connection, and the throttle's numbers are the demo's own
 
 export const DEMO_PASSWORD = 'demo password';
-export const DEMO_MOWER_ID = 'demoLoginMowerId000001';
 // the commit of the demo's other device (hooks.other)
 const OTHER_COMMIT = 'other-device-commit-0000000000000000000000A';
 const REQUEST_S = 120;
@@ -105,7 +104,7 @@ const NOTIFY = {
   emergency_wait: 0,
   has_token: false,
   pushes: [] as string[],
-  // shown only with a modem (window.mowbiteDemoCellular)
+  // only with a modem (window.mowbiteDemoCellular)
   sms: [{number: '+4915123456789', name: 'Anna', events: ['emergency', 'alarm'], quiet: null, owner: true}] as SmsNumber[],
   snooze: 0,
   stored: true,
@@ -149,7 +148,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   const buckets = new Map<string, {fails: number; until: number}>();
   const starts = new Map<string, {proof: Proof; expires: number; user?: string}>();
   const confirmations = new Map<string, {user: string; keys: ReturnType<typeof boxKeys>; until: number; n: number}>();
-  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes]};
+  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes], sms: demoFlags().mowbiteDemoCellular ? NOTIFY.sms : []};
 
   const tone = demoFlags().mowbiteDemoLoginTone;
   const status = () => ({
@@ -420,7 +419,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
       return {state, busy: 'disarming'};
     },
     'notify.get': () => notify,
-    'notify.set': (p) => (notify = {...notify, ...notifyChange(p)}),
+    'notify.set': (p) => (notify = {...notify, ...notifyChange(p, notify)}),
     'notify.push_add': (p) => {
       if (typeof p.address !== 'string' || !p.address) throw invalid();
       if (!notify.pushes.includes(p.address)) notify = {...notify, pushes: [...notify.pushes, p.address].slice(-5)};
@@ -435,7 +434,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
     },
     'notify.sms_remove': (p) => (notify = {...notify, sms: notify.sms.filter((s) => s.number !== p.number)}),
   };
-  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.hotspot_get', 'host.hotspot_set', 'ntrip.set']) inBox[m] = (p) => world.call(m, p);
+  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.hotspot_get', 'host.hotspot_set', RPC.hostRemoteSet, RPC.hostRemoteLogin, RPC.hostRemoteForget, 'ntrip.set']) inBox[m] = (p) => world.call(m, p);
 
   const session: Record<string, (p: Params, user: string) => unknown> = {
     // window.mowbiteDemoLoginFails 'devices': the list can't be read
@@ -622,8 +621,8 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   };
 }
 
-// what notify.set takes: the settings as the app sends them, a token only when one came
-function notifyChange(p: Params) {
+// what notify.set takes: the settings as the app sends them, a token when one came, the one there is only for its server
+function notifyChange(p: Params, before: {server: string; has_token: boolean}) {
   const text = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
   return {
     enabled: !!p.enabled,
@@ -635,7 +634,7 @@ function notifyChange(p: Params) {
     events: Array.isArray(p.events) ? p.events.filter((e): e is string => typeof e === 'string') : [],
     remind: Math.max(0, Number(p.remind) || 0),
     emergency_wait: Math.max(0, Number(p.emergency_wait) || 0),
-    ...(typeof p.token === 'string' && {has_token: !!p.token}),
+    has_token: typeof p.token === 'string' ? !!p.token : before.has_token && (text(p.server) || DEFAULT_SERVER) === before.server,
     stored: true,
   };
 }

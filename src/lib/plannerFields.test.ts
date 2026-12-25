@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {expertKeys, FIELDS, fromInput, helpOf, hidden, roundsOf, toInput, STYLES, styleOf} from './plannerFields';
+import {bladeReachText, expertKeys, FIELDS, fromInput, helpOf, hidden, roundsOf, SIMPLE, toInput, STYLES, styleOf} from './plannerFields';
 import {OM_WORDS, OS_WORDS} from './platformWords';
 
 describe('planner fields', () => {
@@ -36,6 +36,7 @@ describe('planner fields', () => {
       'headland_corners',
       'edge_margin',
       'obstacle_margin',
+      'drive',
       'body_fit',
       'spin_margin',
       'route_order',
@@ -67,7 +68,6 @@ describe('help per platform', () => {
 describe('settings left out', () => {
   it('leaves out the drive and what the planner says it goes without', () => {
     expect(hidden('drive', {})).toBe(true);
-    expect(hidden('blade_over_navigation', {})).toBe(true);
     expect(hidden('bend_max_gap', {ignored: 'rows split by an obstacle are cells of their own'})).toBe(true);
     expect(hidden('bend_max_gap', {})).toBe(false);
     expect(hidden('overlap', undefined)).toBe(false);
@@ -130,5 +130,28 @@ describe('rounds typed in', () => {
     expect(roundsOf('-1', {max: 255}).error).toBe('Only 0 to 255 passes, it stays as it was.');
     expect(roundsOf('-1', undefined).error).toBe('At least 0 passes, it stays as it was.');
     expect(roundsOf('x', {max: 255}).error).toBe('Not a number, it stays as it was.');
+  });
+});
+
+describe('the blade over paths', () => {
+  it('is in the planner menu where the planner offers it, not on MowBite OS (ignored there)', () => {
+    expect(hidden('blade_over_navigation', {})).toBe(false);
+    expect(hidden('blade_over_navigation', {ignored: 'MowBite OS: always off, the blade stays off the navigation areas'})).toBe(true);
+    expect(SIMPLE).toContain('blade_over_navigation');
+    expect(expertKeys({blade_over_navigation: {settable: true}}, true).keys).toEqual([]);
+    expect(FIELDS.blade_over_navigation?.label).toBeTruthy();
+  });
+
+  it("warns with the planner's reach in whole cm, rounded up", () => {
+    expect(bladeReachText({reach: 0.29})).toBe('Careful: where a path borders the lawn, the spinning blade can reach up to 29 cm over the path.');
+    expect(bladeReachText({reach: 0.291})).toContain('up to 30 cm');
+    expect(bladeReachText({reach: 0.001})).toContain('up to 1 cm');
+  });
+
+  it('warns without a number where the planner gives none', () => {
+    const older = 'Careful: where a path borders the lawn, the spinning blade can reach over the path. Update the planner to see the exact distance here.';
+    expect(bladeReachText({})).toBe(older);
+    expect(bladeReachText(undefined)).toBe(older);
+    expect(bladeReachText({reach: 0})).toBe(older);
   });
 });

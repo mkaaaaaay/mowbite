@@ -1,0 +1,80 @@
+.card {
+  padding: 2px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  backdrop-filter: var(--card-blur, none);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.temp + .temp {
+  border-top: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+.temp[open] {
+  padding-bottom: 12px;
+}
+
+/* the name, the line, the value and the arrow, the bar under them */
+.temp summary {
+  --line: 84px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--line) minmax(74px, auto) 14px;
+  align-items: center;
+  gap: 7px 10px;
+  padding: 12px 0 13px;
+  font-size: 15px;
+}
+
+.temp summary::after {
+  grid-area: 1 / 4;
+  justify-self: end;
+  margin-left: 0;
+}
+
+.temp strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.temp .out {
+  color: var(--error);
+}
+
+.line svg {
+  height: 22px;
+}
+
+.bar {
+  grid-column: 1 / -1;
+}
+
+/* open: both are there large */
+.temp[open] .bar,
+.temp[open] .line {
+  display: none;
+}
+
+.temp[open] strong {
+  grid-column: 3;
+}
+
+.temp[open] summary {
+  padding-bottom: 0;
+}
+
+@media (max-width: 380px) {
+  .temp summary {
+    --line: 56px;
+  }
+}
+
+/* a wide screen has room for a longer line */
+@media (min-width: 900px) {
+  .temp summary {
+    --line: minmax(84px, 240px);
+    column-gap: 16px;
+  }
+}

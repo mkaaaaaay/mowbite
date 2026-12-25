@@ -29,6 +29,8 @@ export interface AreaLeftovers {
   m2: number;
   pieces: number;
   passes: number;
+  // how much of it the blade went over on that mow (%, down to 0.1), from planner interface 8 on
+  mowedPct?: number;
   // why there's nothing to drive, when the planner says
   message?: string;
   // most_left: hardly mowed by that mow, left out of the leftovers. nothing_left: nothing the mower gets to
@@ -50,7 +52,7 @@ type Answer = {
   armed?: unknown;
   areas?: Record<
     string,
-    {paths?: unknown; left_m2?: unknown; message?: unknown; reason?: unknown; stats?: {leftovers?: {left_m2?: unknown; pieces?: unknown; passes?: unknown}} | null}
+    {paths?: unknown; left_m2?: unknown; mowed_pct?: unknown; message?: unknown; reason?: unknown; stats?: {leftovers?: {left_m2?: unknown; pieces?: unknown; passes?: unknown}} | null}
   >;
 };
 
@@ -62,11 +64,13 @@ export function readLeftovers(answer: Answer): Leftovers {
     const paths = Array.isArray(a?.paths) ? a.paths.length : 0;
     const message = typeof a?.message === 'string' && a.message ? a.message : undefined;
     const reason = typeof a?.reason === 'string' && a.reason ? a.reason : undefined;
+    const pct = a?.mowed_pct;
     return {
       id,
       m2: num(st?.left_m2 ?? a?.left_m2),
       pieces: num(st?.pieces),
       passes: num(st?.passes) || paths,
+      ...(typeof pct === 'number' && pct >= 0 && pct <= 100 ? {mowedPct: pct} : {}),
       ...(message ? {message} : {}),
       ...(reason ? {reason} : {}),
     };

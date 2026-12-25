@@ -43,8 +43,7 @@ leaves out what yours doesn't have. It works with the [MowBite Planner](https://
 > MowBite is at an early stage and things still change. `latest` brings betas too, see [Install](#install) to stay on
 > one version.
 
-MowBite is a community project and not affiliated with the OpenMower project, Airseekers or YardForce. Questions, test
-reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
+MowBite is a community project and not affiliated with Airseekers or YardForce. Questions, test reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 
 ## Contents
 

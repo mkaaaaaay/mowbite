@@ -1,12 +1,17 @@
 import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
+import {openParts, type FrameAnswer} from '../frameOpen';
+import {sha256Js} from '../sha256';
 import {MANUAL, MANUAL_MOWING, MANUAL_REFUSED} from '../manualMowing';
 import {linkStripes, mowPlan, ownCount} from '../mowPlan';
+import {BLADE_AWAY_MS} from '../blade';
 import {ACTION, CALIBRATING, DOCK_TEST_RUNS, FAR_FROM_DOCK_M, MOWBITE_OS, omActionId, OWN_LOGIC, PARAM, RPC, TOPIC, TRON_PLATFORM} from '../openmower';
 import {EMERGENCY_BITS} from '../reasonTexts';
+import type {RemoteAccess} from '../remoteRules';
 import {closedRings, openRing, openRings} from '../rings';
 import {CALIB_NEED, calibCounts, calibResultOf} from './calib';
 import {DEMO_PARAMS, DEMO_SENSORS, demoMap} from './garden';
 import type {DemoLogin, demoLogin} from './auth';
+import {demoBackups} from './backups';
 import {demoCameras} from './camera';
 import {demoTalk} from './talk';
 import {demoFlags, demoOn} from './flags';
@@ -20,6 +25,7 @@ import {demoSounds} from './sound';
 import {demoIncidents} from './incidents';
 import {demoObstacles} from './obstacles';
 import {demoOsCalib} from './osCalib';
+import {demoSensorMethods, osSensorInfos, osSensorValues} from './osSensors';
 import {demoSoundParams, onDemoSoundRestart} from './openMowerSounds';
 import {demoUpdates} from './update';
 
@@ -518,6 +524,8 @@ export interface World {
   displace(dx: number, dy: number): void;
   // MowBite OS's login, with window.mowbiteDemoLogin (lib/demo/auth)
   login?: DemoLogin;
+  // its way from away changed, as by the owner on the page to sign in, with window.mowbiteDemoRemote (lib/demo/host)
+  remote?(change: Partial<RemoteAccess>): void;
   inspect(): Inspection;
   stop(): void;
 }
@@ -565,10 +573,18 @@ const plannedDaysAgo = (now: number) =>
 
 export function createWorld(deliver: (topic: string, text: string) => void, opts: WorldOptions = {}): World {
   let map = opts.map ?? demoMap();
+  // MowBite OS's parts of an unsettled frame for the click tests (window.mowbiteDemoFrame): the first two areas and the
+  // dock, converting moves them 1.6 m
+  const frameOn = demoOn('Frame');
+  if (frameOn) {
+    const by = (o: Point[]) => o.map((p) => ({x: p.x + 1.5, y: p.y - 0.5}));
+    const docks = map.docking_stations.map((d) => ({...d, frame_open: {moved_m: 1.58, hint: null, position: by([d.position])[0], heading: d.heading}}));
+    map = {...map, frame: 'utm', areas: map.areas.map((a, i) => (i < 2 ? {...a, frame_open: {moved_m: 1.58, hint: null, points: by(a.outline)}} : a)), docking_stations: docks};
+  }
   // MowBite OS's recording.undo for the click tests, switched on before the page loads (window.mowbiteDemoUndo)
   const undoOn = demoOn('Undo');
   // changed by params.set, like the ros params until the mower restarts
-  const ros: Record<string, number | boolean> = {...DEMO_PARAMS, ...(demoOn('Os') && {'/mower_logic/docking_learning': true}), ...opts.params};
+  const ros: Record<string, number | boolean> = {...DEMO_PARAMS, ...(demoOn('Os') && {'/mower_logic/docking_learning': true, '/mower_logic/auto_continue': 1}), ...opts.params};
   // params/json: those, and on OpenMower its sounds as it started with them
   const rosParams = () => JSON.stringify(demoOn('Os') ? ros : {...ros, ...demoSoundParams()});
   onDemoSoundRestart(() => deliver(TOPIC.params, rosParams()));
@@ -742,7 +758,9 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     if (manual) return MANUAL_MOWING;
     if (parked) return 'IDLE';
     if (paused || last < pausedUntil) return 'PAUSED';
-    return activeLeg()?.state ?? 'IDLE';
+    const s = activeLeg()?.state ?? 'IDLE';
+    // (OpenMower tells a job in an emergency stop as paused, it goes on by itself once that's reset)
+    return s === 'MOWING' && latchedBits && !demoOn('Os') ? 'PAUSED' : s;
   };
   // what keeps it from something new, null while it waits: MowBite OS's calibration drive (idle by its state), else its state
   const busyWith = () => (osCalib?.running() ? 'calibrating' : state() === 'IDLE' ? null : state());
@@ -966,19 +984,26 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     ? {from: 8, to: 7, backup: 'before-rollback-8', backup_of: started - 3 * 86400, t: started - 600, confirm: rollbackFlag !== 'info'}
     : null;
 
+  // window.mowbiteDemoSettingNotice: the reason an update of MowBite OS changed a setting with
+  const noticeFlag = demoOn('Os') && demoFlags().mowbiteDemoSettingNotice;
+  let notices = noticeFlag ? [{...(noticeFlag === 'AUTO_CONTINUE_ON' ? {setting: 'auto_continue', value: 1} : {setting: 'obstacle_mode', value: 3, before: 0}), reason: String(noticeFlag), t: started - 600}] : [];
+
   // all of them every time like a real mower, the state only switches them on and off
   const actions = () => {
     if (setup?.choosing()) return [];
     const s = state();
     const a = (id: string, name: string, on: boolean) => ({action_id: id, action_name: name, enabled: on ? 1 : 0});
     const idle = !busyWith();
+    // (window.mowbiteDemoNoStart: why MowBite OS doesn't take a start)
+    const noStart = demoOn('Os') && demoFlags().mowbiteDemoNoStart;
     // like MowingBehavior: the skips also while paused, they're done once it goes on, and on the way back to the job
     const mowing = (s === 'MOWING' || s === 'PAUSED') && detour?.then !== 'idle';
     return [
       a(ACTION.resetEmergency, 'Reset Emergency', true),
-      a(ACTION.startMowing, 'Start Mowing', idle && !rollback?.confirm),
+      {...a(ACTION.startMowing, 'Start Mowing', idle && !rollback?.confirm && !noStart), reason: noStart && idle ? String(noStart) : undefined},
       a(ACTION.startRecording, 'Start Area Recording', idle),
-      a(ACTION.resetJob, 'Reset Job', idle && !!job),
+      // (OpenMower has it from 1.5.0 on)
+      ...(demoFlags().mowbiteDemoNoResetJob ? [] : [a(ACTION.resetJob, 'Reset Job', idle && !!job)]),
       a(ACTION.pause, 'Pause', s === 'MOWING'),
       a(ACTION.resume, 'Continue', s === 'PAUSED'),
       a(ACTION.goHome, 'Stop Mowing', s !== 'IDLE' && s !== 'DOCKING' && s !== 'UNDOCKING' && !rec && !manual),
@@ -1036,6 +1061,14 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       ...(demoOn('Os') && {
         left_out: job?.piece && !job.piece.mowed ? [{path: job.piece.path, first: job.piece.first, last: job.piece.last, retry: true}] : [],
         retry: null,
+        // (window.mowbiteDemoWaiting: what it waits for to go on or home by itself, in half an hour)
+        waiting: demoFlags().mowbiteDemoWaiting ? {for: demoFlags().mowbiteDemoWaiting, since: started, from: started + 1800, until: started + 7200} : null,
+        // (window.mowbiteDemoAnnounced: a drive announced, until the stop)
+        announced: demoFlags().mowbiteDemoAnnounced && !latchedBits ? demoFlags().mowbiteDemoAnnounced : null,
+        // (window.mowbiteDemoHomeOnly: whether STOP or a lift was in the emergency)
+        emergency_home_only: latchedBits ? (demoFlags().mowbiteDemoHomeOnly ?? 0) : 0,
+        // (window.mowbiteDemoRearWatch: whether it looks behind itself backing out of a narrow strip)
+        rear_watch: demoFlags().mowbiteDemoRearWatch ?? 'none',
       }),
       emergency: latchedBits ? 1 : 0,
       is_charging: onContacts() && battery < 0.999 ? 1 : 0,
@@ -1049,12 +1082,15 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     if (setup?.choosing()) return 'PLATFORM';
     if (setup?.driving()) return 'SETUP';
     if (osCalib?.running()) return CALIBRATING;
+    // (window.mowbiteDemoPlanning: a job waiting for its lanes, like MowBite OS says it)
+    if (demoFlags().mowbiteDemoPlanning && state() === 'MOWING') return 'PLANNING';
     if (!rec) return '';
     if (rec.dockFrom) return 'RECORD_DOCKING_POSITION';
     if (rec.line) return rec.outline ? 'RECORD_OBSTACLE' : 'RECORD_OUTLINE';
     return '';
   };
 
+  const sensorInfos = () => [...DEMO_SENSORS, ...osSensorInfos(obstacles?.sight())];
   const sensors = (): Record<string, string> => {
     const on = blades();
     const n = (v: number) => v.toFixed(6);
@@ -1072,6 +1108,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       om_right_esc_temp: n(temps.esc + 0.8 + 0.4 * wobble(8)),
       om_v_battery: n(voltage() + (onContacts() && battery < 0.999 ? 0.5 : 0)),
       om_v_charge: n(onContacts() ? 32.1 + 0.02 * wobble(9) : 0),
+      ...osSensorValues(obstacles?.sight()),
     };
   };
 
@@ -1092,9 +1129,10 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
   });
   // the state the setup program last heard of
   let setupSaw: State | null = null;
+  const mapText = () => JSON.stringify(closedRings(map));
   const send = {
     overlay: () => deliver(TOPIC.mapOverlay, JSON.stringify(overlay())),
-    map: () => deliver(TOPIC.map, JSON.stringify(closedRings(map))),
+    map: () => deliver(TOPIC.map, mapText()),
     actions: () => deliver(TOPIC.actions, JSON.stringify(actions())),
     state: () => {
       deliver(TOPIC.robotState, JSON.stringify(robotState()));
@@ -1121,6 +1159,20 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     sensors: () => Object.entries(sensors()).forEach(([id, v]) => deliver(`sensors/${id}/data`, v)),
   };
   // after anything that changes what the mower does
+  // the container's watch over recording mode's blade (docker/bladewatch.awk): the last word of the page that switched it
+  // on, and whose blade went off without it. by the real time, the page speaks in it too while the demo is driven ahead.
+  // window.mowbiteDemoKeepLost: the words get lost on the way
+  let kept: {id: string; at: number} | null = null;
+  let taken = '';
+  const bladeWatch = () => {
+    if (!kept || !rec?.blade || Date.now() - kept.at <= BLADE_AWAY_MS) return;
+    rec.blade = false;
+    taken = JSON.stringify({id: kept.id});
+    kept = null;
+    send.actions();
+    deliver(TOPIC.bladeOff, taken);
+  };
+
   // the blade of mowing by hand off for good, its token gone
   function handOff(t: number, reason: string) {
     if (!manual?.held) return;
@@ -1183,6 +1235,11 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     const t = last / 1000;
     const s = state();
     const idle = !busyWith();
+    // (a drive announced is called off by any of the stopping calls)
+    if (demoFlags().mowbiteDemoAnnounced && (id === ACTION.pause || id === ACTION.goHome || id === ACTION.abortDocking)) {
+      demoFlags().mowbiteDemoAnnounced = null;
+      return changed();
+    }
     if (id === ACTION.startMowing && idle) {
       const d = dock();
       if (job && d) {
@@ -1210,8 +1267,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       if (skipLater !== null) skip(skipLater);
       skipLater = null;
     } else if (id === ACTION.goHome && s !== 'UNDOCKING' && !manual) sendHome('Manual pause');
-    // (OpenMower leaves it idle in front of the station, the demo drives it back in)
-    else if (id === ACTION.abortUndocking && s === 'UNDOCKING') sendHome();
+    else if (id === ACTION.abortUndocking && s === 'UNDOCKING') gaveUp(t);
     // (MowBite OS's: idle where it is, a docking test ends with it)
     else if (id === ACTION.abortDocking && dockTestOn && s === 'DOCKING') gaveUp(t, ...runEnded('STOPPED'));
     else if ((id === ACTION.skipArea || id === ACTION.skipPath) && s === 'PAUSED') skipLater = id === ACTION.skipArea || !!skipLater;
@@ -1267,6 +1323,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         const id = `demo-recorded-${++recorded}`;
         const type = step === 'finish_mowing_area' ? 'mow' : 'nav';
         const obstacles = r.obstacles.map((o, i) => ({id: `${id}-${i + 1}`, properties: {name: '', type: 'obstacle'}, outline: o}));
+        backups?.keep('recording');
         map = {...map, areas: [...map.areas, {id, properties: {name: '', type}, outline: r.outline}, ...obstacles]};
         plans.clear();
         send.map();
@@ -1282,12 +1339,16 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       if (!r.dockFrom) r.dockFrom = here;
       else {
         const heading = Math.atan2(here.y - r.dockFrom.y, here.x - r.dockFrom.x);
+        backups?.keep('dock');
         map = {...map, docking_stations: [{id: map.docking_stations[0]?.id ?? 'demo-dock', position: here, heading}]};
         r.dockFrom = null;
         send.map();
       }
-    } else if (step === 'start_manual_mowing') r.blade = !osTron();
-    else if (step === 'stop_manual_mowing') {
+    } else if (step === 'start_manual_mowing') {
+      r.blade = !osTron();
+      if (kept && Date.now() - kept.at > BLADE_AWAY_MS) kept = null;
+    } else if (step === 'stop_manual_mowing') {
+      kept = null;
       // window.mowbiteDemoBladeDeaf: so many of them get lost on the way
       const flags = demoFlags();
       const deaf = Number(flags.mowbiteDemoBladeDeaf) || 0;
@@ -1338,7 +1399,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         note(last / 1000, pose, e),
       )
     : null;
-  const planner = demoOn('Planner') ? demoPlanner(() => job !== null) : null;
+  const planner = demoOn('Planner') ? demoPlanner(() => job !== null, (params) => methods[RPC.areaPlan](params)) : null;
   const login = opts.login
     ? opts.login(deliver, {
         atRest: () => state() === 'IDLE',
@@ -1372,22 +1433,28 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       note: (...events) => note(last / 1000, pose, ...events),
       changed,
     });
+  const putMap = (m: MowerMap) => {
+    map = openRings({...m, docking_stations: m.docking_stations ?? []});
+    plans.clear();
+    // the plan it's driving is of the old map: home, and the job is gone. one waiting (idle, recording) keeps it like mower_logic
+    if (job && !parked && !rec) {
+      sendHome(undefined, true);
+      note(last / 1000, pose, {type: 'JOB_RESET'});
+      job = null;
+    }
+    send.map();
+    changed();
+  };
+  // MowBite OS's backups of the map (window.mowbiteDemoBackups)
+  const datum = {lat: DEMO_PARAMS['/ll/services/gps/datum_lat'] as number, lon: DEMO_PARAMS['/ll/services/gps/datum_long'] as number};
+  const backups = demoOn('Backups') ? demoBackups({text: mapText, now: () => last / 1000, datum, idle: () => state() === 'IDLE', put: putMap}) : null;
   const methods: Record<string, (params: unknown) => unknown> = {
     [RPC.methods]: () => Object.keys(methods).sort(),
     [RPC.replaceMap]: (params) => {
       const next = Array.isArray(params) ? params[0] : params;
       if (!next || !Array.isArray((next as MowerMap).areas)) throw new Error('not a map');
-      const m = next as MowerMap;
-      map = openRings({...m, docking_stations: m.docking_stations ?? []});
-      plans.clear();
-      // the plan it's driving is of the old map: home, and the job is gone. one waiting (idle, recording) keeps it like mower_logic
-      if (job && !parked && !rec) {
-        sendHome(undefined, true);
-        note(last / 1000, pose, {type: 'JOB_RESET'});
-        job = null;
-      }
-      send.map();
-      changed();
+      backups?.keep('app');
+      putMap(next as MowerMap);
       return 'ok';
     },
     [RPC.eventDays]: () => [...new Set(log.map((e) => utcDay(e.t)))].sort().reverse(),
@@ -1411,7 +1478,12 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       const {outline, obstacles, ...properties} = req;
       return answer(areaPaths({outline: openRing(outline), properties}, (obstacles ?? []).map(openRing), ros), plannedAngle(properties.angle, ros));
     },
-    [RPC.logs]: () => rosLog,
+    // (with the lines a click test adds, window.mowbiteDemoLog)
+    [RPC.logs]: (params) => {
+      const {since = 0, limit = 1000} = (params ?? {}) as {since?: number; limit?: number};
+      const lines = [...rosLog, ...((demoFlags().mowbiteDemoLog as typeof rosLog | undefined) ?? [])];
+      return lines.filter((l) => l.t > since).sort((a, b) => a.t - b.t).slice(-limit);
+    },
     [RPC.plannerCalibCheck]: () => {
       const busy = calib?.phase === 'recording' ? 'a calibration is recorded already' : calib?.phase === 'evaluating' ? 'the last calibration is being evaluated' : null;
       return {ok: !busy, problems: busy ? [{reason: 'BUSY', message: busy}] : [], rtk: {fixed: true, accuracy: 0.021}};
@@ -1459,6 +1531,20 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     // window.mowbiteDemoOsApi), on the platform window.mowbiteDemoPlatform names, updated the way
     // window.mowbiteDemoUpdatePath names
     ...(demoOn('Os') && {
+      // (window.mowbiteDemoScheduleOff: its schedule before the setup is through)
+      ...(demoFlags().mowbiteDemoScheduleOff
+        ? {
+            [RPC.scheduleGet]: () => ({
+              version: 1,
+              available: false,
+              reason: 'platform_off',
+              clock_ok: true,
+              clock_reason: null,
+              schedule: {enabled: 0, min_battery: 0, skip_rain: 0, skip_forecast: 0, forecast_hours: 0, skip_cold: 0, min_temp: 0, tz: 'Europe/Berlin', plans: [], pause: null},
+              sun: null,
+            }),
+          }
+        : {}),
       [RPC.systemInfo]: () => ({
         name: MOWBITE_OS,
         version: '0.0.0',
@@ -1467,7 +1553,15 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
         ...(demoFlags().mowbiteDemoBladeHeight ? {blade_height: {min_mm: 30, max_mm: 90, default_mm: 50}} : {}),
         ...(demoFlags().mowbiteDemoUpdatePath ? {update_path: demoFlags().mowbiteDemoUpdatePath} : {}),
         data_rollback: rollback,
+        setting_notices: notices,
       }),
+      [RPC.settingsNoticeConfirm]: (params: unknown) => {
+        const {setting, reason} = params as {setting: string; reason: string};
+        const gone = notices.find((n) => n.setting === setting && n.reason === reason);
+        notices = notices.filter((n) => n !== gone);
+        if (gone) deliver(TOPIC.events, JSON.stringify({...gone, id: `notice${last}`, t: last / 1000, type: 'SETTING_CHANGED', what: 'confirmed', severity: 'info', resume: 'auto'}));
+        return {removed: !!gone};
+      },
       [RPC.dataRollbackConfirm]: () => {
         const released = !!rollback;
         rollback = null;
@@ -1620,6 +1714,27 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
     // what goes only over the app's own branch, named whether the login is set or not
     ...(talk && {[RPC.appMethods]: () => Object.keys(talk.methods)}),
     ...obstacles?.methods,
+    ...backups?.methods,
+    ...(demoOn('Expert') && demoSensorMethods(sensorInfos, sensors, () => last / 1000)),
+    ...(frameOn && {
+      [RPC.mapFrameConfirm]: (params: unknown) => {
+        const {id, as, expected_sha256} = params as {id: string; as: FrameAnswer; expected_sha256: string};
+        if (expected_sha256 !== sha256Js(new TextEncoder().encode(mapText()))) throw new Error('map changed meanwhile');
+        if (!openParts(map).some((p) => p.id === id)) throw new Error('NOT_OPEN');
+        const moves = as === 'driven';
+        backups?.keep('frame');
+        map = {
+          ...map,
+          areas: map.areas.map((a) => (a.id !== id ? a : {...a, frame_open: undefined, ...(moves && {outline: a.frame_open!.points!})})),
+          docking_stations: map.docking_stations.map((d) =>
+            d.id !== id ? d : {...d, frame_open: undefined, ...(moves && {position: d.frame_open!.position!, heading: d.frame_open!.heading!})},
+          ),
+        };
+        send.map();
+        changed();
+        return {open: openParts(map).map((p) => p.id)};
+      },
+    }),
     ...(undoOn && {
       // points off the end of the open line until that much of it is gone. the mower stays where it is, auto points
       // go off
@@ -1716,7 +1831,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       if (typeof c === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(c)) client = c;
     } catch {}
     const t = last / 1000;
-    const atRest = !latchedBits && !blades() && busyWith() === null && !rec && !setup?.driving() && !stick.vx && !stick.vz;
+    const atRest = !latchedBits && !demoFlags().mowbiteDemoAnnounced && !blades() && busyWith() === null && !rec && !setup?.driving() && !stick.vx && !stick.vz;
     if (!atRest && !latchedBits) {
       latch(t, ['REMOTE_STOP']);
       note(t, pose, {type: 'REMOTE_STOP', client: '', severity: 'warning', resume: 'user'});
@@ -1792,6 +1907,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       osCalib?.step(dt);
     }
     last = now;
+    bladeWatch();
     // the blade of mowing by hand off for good: no word from its device for its lease, no drive for its idle time, on
     // the station's contacts
     const held = manual?.held;
@@ -1834,13 +1950,14 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
 
   return {
     retained(topic) {
-      if (topic === TOPIC.map) return [[topic, JSON.stringify(closedRings(map))]];
+      if (topic === TOPIC.map) return [[topic, mapText()]];
       if (topic === TOPIC.actions) return [[topic, JSON.stringify(actions())]];
-      if (topic === TOPIC.sensorInfos) return [[topic, JSON.stringify(DEMO_SENSORS)]];
+      if (topic === TOPIC.sensorInfos) return [[topic, JSON.stringify(sensorInfos())]];
       if (topic === TOPIC.params) return [[topic, rosParams()]];
       if (topic === TOPIC.robotState) return [[topic, JSON.stringify(robotState())]];
       if (topic === TOPIC.position) return [[topic, JSON.stringify(position())]];
       if (topic === TOPIC.mapOverlay) return [[topic, JSON.stringify(overlay())]];
+      if (topic === TOPIC.bladeOff) return taken ? [[topic, taken]] : [];
       if (topic === TOPIC.plannerCalib) return calibSaid ? [[topic, calibSaid]] : [];
       if (topic === TOPIC.sensorData) return Object.entries(sensors()).map(([id, v]) => [`sensors/${id}/data`, v]);
       return login?.retained(topic) ?? host?.retained(topic) ?? updates?.retained(topic) ?? setup?.retained(topic) ?? [];
@@ -1856,6 +1973,9 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
       // MowBite OS takes its own ids too (api 70)
       if (topic === TOPIC.action) act(omActionId(text));
+      else if (topic === TOPIC.bladeKeep) {
+        if (!demoFlags().mowbiteDemoKeepLost) kept = {id: text, at: Date.now()};
+      }
       else if (topic === TOPIC.rpcRequest) rpc(text);
       else if (talk && replyTo && /^rpc\/app\/[^/]+\/request$/.test(topic)) rpc(text, replyTo, talk.methods, branchShut);
       else if (topic === TOPIC.stop && demoOn('Os')) remoteStop(text);
@@ -1941,6 +2061,7 @@ export function createWorld(deliver: (topic: string, text: string) => void, opts
       };
     },
     login: login?.hooks,
+    remote: host?.remote,
     stop() {
       if (timer) clearInterval(timer);
     },

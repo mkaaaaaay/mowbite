@@ -65,6 +65,9 @@ export default function AreaCard({
   // for this area only
   const [ask, setAsk] = useState<{id: string; patch: Partial<AreaProperties>} | null>(null);
   const asked = ask?.id === area.id ? ask.patch : null;
+  // a drawn area made an obstacle without a value of its own: what its line stands for is asked once
+  const [edgeAsk, setEdgeAsk] = useState<string | null>(null);
+  const edgeAsked = edgeShown && type === 'obstacle' && edgeAsk === area.id && area.properties.drawn_edge === undefined;
   // the color picked for it, its swatch shows it
   const variant = PICTURES[shown]?.variants?.some((v) => v.key === settings.lookVariants?.[area.id]) ? settings.lookVariants?.[area.id] : undefined;
   // another picture starts with its own usual color, size and direction
@@ -123,9 +126,11 @@ export default function AreaCard({
         <select
           className={styles.typeSelect}
           value={type}
-          onChange={(e) =>
-            obstacleLost(area, e.target.value) ? setAsk({id: area.id, patch: {type: e.target.value}}) : update(withEdge(area, {type: e.target.value}, obstacles))
-          }
+          onChange={(e) => {
+            if (obstacleLost(area, e.target.value)) return setAsk({id: area.id, patch: {type: e.target.value}});
+            update(withEdge(area, {type: e.target.value}, obstacles));
+            setEdgeAsk(e.target.value === 'obstacle' ? area.id : null);
+          }}
           aria-label={tr('Area type')}
         >
           {AREA_TYPES.map((t) => (
@@ -154,6 +159,24 @@ export default function AreaCard({
             </button>
             <button className={styles.pillButton} onClick={() => setAsk(null)}>
               {tr('Keep the obstacle')}
+            </button>
+          </div>
+        </div>
+      )}
+      {edgeAsked && (
+        <div className={styles.warning} role="group" aria-label={tr('How close can the mower get?')} data-edge-ask>
+          <b>{tr('How close can the mower get?')}</b>
+          <p>
+            {tr(
+              "Mower center: the mower can extend a little past the line, as with a recorded obstacle. Hard edge: no part of the mower goes past the line. Choose this for a pond, flower bed, or wall.",
+            )}
+          </p>
+          <div className={styles.inlineRow}>
+            <button type="button" className={styles.pillButton} onClick={() => update({drawn_edge: 'centre'})}>
+              {tr('Mower center')}
+            </button>
+            <button type="button" className={styles.pillButton} onClick={() => update({drawn_edge: 'hard'})}>
+              {tr('Hard edge')}
             </button>
           </div>
         </div>
@@ -224,17 +247,17 @@ export default function AreaCard({
             onSet={setHeight}
           />
         )}
-        {edgeShown && (
+        {edgeShown && !edgeAsked && (
           <div className={[styles.ownValue, styles.ownValueApart].join(' ')} data-drawn-edge={centre ? 'centre' : 'hard'}>
             <span className={styles.ownLabel}>
               {tr('Drawn line')}
               <InfoTip>
                 {type === 'obstacle'
                   ? tr(
-                      "What the line you drew around the obstacle stands for. Hard edge: no part of the mower goes past it. Mower's middle: as with a recorded obstacle, the mower keeps its middle outside the line, its body may reach a little past it. It applies once the map is saved.",
+                      "What the line you drew around the obstacle stands for. Hard edge: no part of the mower goes past it. Mower center: as with a recorded obstacle, the mower keeps its middle outside the line, its body may reach a little past it. It applies once the map is saved.",
                     )
                   : tr(
-                      "What the line you drew stands for. Hard edge: no part of the mower goes past it, a strip along it stays unmowed. Mower's middle: the mower drives with its middle on the line and mows up to it, its body reaches past it. It applies once the map is saved.",
+                      "What the line you drew stands for. Hard edge: no part of the mower goes past it, a strip along it stays unmowed. Mower center: the mower drives with its middle on the line and mows up to it, its body reaches past it. It applies once the map is saved.",
                     )}
               </InfoTip>
             </span>
@@ -243,7 +266,7 @@ export default function AreaCard({
                 {tr('Hard edge')}
               </button>
               <button type="button" aria-pressed={centre} onClick={() => update({drawn_edge: 'centre'})}>
-                {tr("Mower's middle")}
+                {tr('Mower center')}
               </button>
             </div>
             <span className={styles.dim} data-edge-note>
@@ -310,6 +333,7 @@ export default function AreaCard({
 
 // what can be done with the shape of the selected area, deleting it last
 export function AreaTools({
+  unsettled,
   confirmDelete,
   onSplit,
   onMerge,
@@ -319,6 +343,8 @@ export function AreaTools({
   onDelete,
   onDeleteBlur,
 }: {
+  // how it came about isn't settled yet (FrameAsk): what mixes its outline with others or parts it waits
+  unsettled: boolean;
   confirmDelete: boolean;
   onSplit: () => void;
   onMerge: () => void;
@@ -349,20 +375,21 @@ export function AreaTools({
           {tr('Recorded outlines have a point every few cm. This removes the ones that barely change the shape, the slider sets how far the outline may move.')}
         </InfoTip>
       </h2>
+      {unsettled && <p className={styles.dim}>{tr("You can't split, merge, subtract or align this area until you've answered how it was created.")}</p>}
       <div className={styles.toolbar}>
-        <button className={tool} onClick={onSplit}>
+        <button className={tool} disabled={unsettled} onClick={onSplit}>
           <ScissorsIcon size={16} />
           {tr('Split area')}
         </button>
-        <button className={tool} onClick={onMerge}>
+        <button className={tool} disabled={unsettled} onClick={onMerge}>
           <MergeIcon size={16} />
           {tr('Merge')}
         </button>
-        <button className={tool} onClick={onSubtract}>
+        <button className={tool} disabled={unsettled} onClick={onSubtract}>
           <SubtractIcon size={16} />
           {tr('Subtract')}
         </button>
-        <button className={tool} onClick={onSnap}>
+        <button className={tool} disabled={unsettled} onClick={onSnap}>
           <MagnetIcon size={16} />
           {tr('Align')}
         </button>

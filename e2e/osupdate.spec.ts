@@ -1,4 +1,5 @@
-import {demoFlag, demoFlagNow, demoWith, expect, SIM, test} from './app';
+import type {Page} from '@playwright/test';
+import {cutOff, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
 
 // MowBite OS's own updates in the settings: the demo is an OpenMower and has none until a test switches them on
 test.describe('updates of MowBite OS', () => {
@@ -38,12 +39,12 @@ test.describe('updates of MowBite OS', () => {
     await demoFlag(page, 'mowbiteDemoUpdatePath', 'compose');
     await page.goto('/settings/#update');
     const count = page.locator('#update [data-count]');
-    const box = count.getByRole('checkbox', {name: 'Count this mower'});
+    const box = count.getByRole('switch', {name: 'Count this mower'});
     await expect(box).toBeChecked();
     await expect(count).toContainText('but no IP address.');
     await expect(page.locator('#update [data-part="updater"]')).toBeVisible();
-    await expect(page.locator('#update').getByRole('checkbox', {name: 'Count this mower'})).toHaveCount(1);
-    await box.uncheck();
+    await expect(page.locator('#update').getByRole('switch', {name: 'Count this mower'})).toHaveCount(1);
+    await box.click();
     await expect(box).not.toBeChecked();
     await expect(count).not.toContainText('Not saved');
   });
@@ -70,7 +71,7 @@ test.describe('updates of MowBite OS', () => {
     await expect(os).toContainText('Update available');
     await expect(group.locator('[data-part="planner"]')).toContainText('Up to date');
 
-    await group.getByLabel('Update automatically at night').check();
+    await group.getByRole('switch', {name: 'Update automatically at night'}).click();
     await expect(group.getByLabel('From')).toHaveValue('02:00');
     await expect(group).toContainText('Next in line: MowBite OS.');
 
@@ -161,7 +162,209 @@ test.describe('updates of MowBite OS', () => {
     await expect(os).not.toContainText('the mower went back');
     await os.getByRole('button', {name: 'Install anyway'}).click();
     await expect(os.getByRole('heading')).toContainText('anyway?');
+    await os.getByRole('button', {name: "What's new"}).click();
+    await expect(os.locator('[data-news]')).toContainText('Rain is detected faster.');
     await os.getByRole('button', {name: 'Cancel'}).click();
     await expect(os.getByRole('button', {name: 'Install anyway'})).toBeVisible();
+  });
+
+  // api 120
+  test.describe('what is new in an update', () => {
+    const open = async (page: Page, flag?: string) => {
+      await demoWith(page, 'Updates');
+      if (flag) await demoFlag(page, 'mowbiteDemoUpdateNews', flag);
+      await page.goto('/settings/#update');
+      const os = page.locator('#update [data-part="os"]');
+      await expect(os).toContainText('Update available');
+      return {os, row: os.getByRole('button', {name: "What's new"}), news: os.locator('[data-news]')};
+    };
+
+    test('folded over the button, release by release with one point a line, only where there is something to tell', async ({page}) => {
+      const {os, row, news} = await open(page);
+      await expect(os.getByRole('button')).toHaveText(["What's new", 'Update', 'Details and the previous version']);
+      await expect(row).toHaveAttribute('aria-expanded', 'false');
+      await expect(news).toHaveCount(0);
+      await expect(page.getByRole('button', {name: "What's new"})).toHaveCount(1);
+      await row.click();
+      await expect(row).toHaveAttribute('aria-expanded', 'true');
+      await expect(news.getByRole('listitem')).toHaveText(['The mower leaves the dock more smoothly.', 'Rain is detected faster.', 'The camera drops out less often.']);
+      await expect(news.locator('b')).toHaveText([/^Version from /, /^Version from /]);
+      // it has what came: folded and opened again it isn't asked anew
+      await demoFlagNow(page, 'mowbiteDemoUpdateNews', 'silent');
+      await row.click();
+      await expect(news).toHaveCount(0);
+      await row.click();
+      await expect(news.getByRole('listitem')).toHaveCount(3);
+    });
+
+    test('asked for only once it is opened, and gone when nothing came', async ({page}) => {
+      const {os, row, news} = await open(page);
+      await demoFlagNow(page, 'mowbiteDemoUpdateNews', 'empty');
+      await row.click();
+      await expect(row).toHaveCount(0);
+      await expect(news).toHaveCount(0);
+      await expect(os.getByRole('button', {name: 'Update', exact: true})).toBeEnabled();
+    });
+
+    test('no answer: said, and asked again the next time it is opened', async ({page}) => {
+      await page.clock.install();
+      const {row, news} = await open(page, 'silent');
+      await row.click();
+      await expect(news).toHaveText('loading…');
+      await page.clock.fastForward(11_000);
+      await expect(news).toHaveText('The mower did not answer.');
+      await demoFlagNow(page, 'mowbiteDemoUpdateNews', null);
+      await row.click();
+      await row.click();
+      await expect(news).toContainText('Rain is detected faster.');
+    });
+
+    test('another release found while it is open: asked again', async ({page}) => {
+      const {row, news} = await open(page, 'newer');
+      await row.click();
+      await expect(news.getByRole('listitem')).toHaveCount(3);
+      await page.locator('#update').getByRole('button', {name: 'Check for updates'}).click();
+      await expect(news.getByRole('listitem').first()).toHaveText('The mower stops less often in narrow spots.');
+      await expect(news.getByRole('listitem')).toHaveCount(4);
+    });
+
+    test('not on a mower that cannot tell, the update as before', async ({page}) => {
+      const {os} = await open(page, 'none');
+      await expect(os.getByRole('button')).toHaveText(['Update', 'Details and the previous version']);
+    });
+
+    for (const lang of ['en', 'de'])
+      test(`fits on a small phone (${lang})`, async ({page, isMobile}) => {
+        test.skip(!isMobile, 'on a phone');
+        await page.setViewportSize({width: 340, height: 740});
+        await page.addInitScript((l) => localStorage.setItem('lang', l), lang);
+        await demoWith(page, 'Updates');
+        await page.goto('/settings/#update');
+        const os = page.locator('#update [data-part="os"]');
+        await os.getByRole('button', {name: lang === 'de' ? 'Was ist neu' : "What's new"}).click();
+        await expect(os.locator('[data-news]')).toContainText(lang === 'de' ? 'Regen wird schneller erkannt.' : 'Rain is detected faster.');
+        expect(await cutOff(os)).toEqual([]);
+      });
+  });
+
+  // api 115
+  test.describe('the kernel of a Tron', () => {
+    const open = async (page: Page, flag: true | 'fellback' = true) => {
+      await demoWith(page, 'Updates');
+      await demoFlag(page, 'mowbiteDemoKernel', flag);
+      await page.goto('/settings/#update');
+      return page.locator('#update [data-part="kernel"]');
+    };
+
+    test('asked before it is installed, a countdown while the mower is gone, also on the dashboard, then back by hand', async ({page}) => {
+      await demoFlag(page, 'mowbiteDemoKernelGone', true);
+      const card = await open(page);
+      await expect(card).toContainText('6.12.69-12-mowbite');
+      await expect(page.locator('#update')).toContainText('2 updates available');
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      await expect(card.getByRole('heading')).toHaveText('Install MowBite Kernel 6.12.71-14-mowbite?');
+      await expect(card).toContainText('is back in about 60 s');
+      await expect(card).toContainText("This removes the manufacturer's kernel as a fallback.");
+      // nothing begins before the answer
+      await expect(page.locator('[data-update]')).toHaveCount(0);
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      const gone = page.locator('[data-kernel-restart="soon"]:visible');
+      await expect(gone).toContainText('The mower restarts with the new kernel.');
+      await expect(gone).toContainText(/Back in about \d+ s/);
+      await tab(page, '/').click();
+      await expect(gone).toContainText('The mower restarts with the new kernel.');
+      await expect(page.locator('[data-kernel-hold]')).toHaveCount(0);
+      await demoFlagNow(page, 'mowbiteDemoKernelGone', false);
+      await expect(page.locator('[data-kernel-restart]')).toHaveCount(0);
+
+      await tab(page, '/settings').click();
+      await page.locator('#update summary').first().click();
+      await expect(card).toContainText('Just updated');
+      await expect(card).toContainText('6.12.71-14-mowbite');
+      await card.getByRole('button', {name: 'Details and the previous version'}).click();
+      await card.getByRole('button', {name: 'Back to the previous version'}).click();
+      await expect(card.getByRole('heading')).toHaveText('Back to MowBite Kernel 6.12.69-12-mowbite?');
+      await expect(card).not.toContainText("manufacturer's kernel");
+      await card.getByRole('button', {name: 'Back to 6.12.69-12-mowbite'}).click();
+      await expect(page.locator('#update')).toContainText('MowBite Kernel went back to the previous version.');
+    });
+
+    test('one that did not stay: said with why, and asked about before it is tried again', async ({page}) => {
+      await demoFlag(page, 'mowbiteDemoUpdateFails', true);
+      const card = await open(page);
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      await expect(page.locator('#update')).toContainText('MowBite Kernel: update rolled back');
+      await expect(card).toContainText('Kernel went back');
+      await expect(card).toContainText("The mower didn't run properly with the new kernel, so it went back to the previous kernel.");
+      await expect(card).toContainText('The mower has already rolled back from this version once.');
+      await card.getByRole('button', {name: 'Install anyway'}).click();
+      await expect(card.getByRole('heading')).toHaveText('Install MowBite Kernel 6.12.71-14-mowbite anyway?');
+    });
+
+    test('one that did not stay outside of an update is held back the same', async ({page}) => {
+      const card = await open(page, 'fellback');
+      await expect(card).toContainText('Kernel went back');
+      await expect(card).toContainText('Rolled back');
+      await expect(page.locator('#update')).toContainText('1 update available');
+      await expect(card.getByRole('button', {name: 'Install anyway'})).toBeVisible();
+      await expect(card.getByRole('button', {name: 'Update', exact: true})).toHaveCount(0);
+    });
+
+    test('held for one that is not confirmed: said without an update, and in its check on the dashboard with how long', async ({page}) => {
+      await demoFlag(page, 'mowbiteDemoKernelHold', true);
+      const card = await open(page);
+      const hold = page.locator('[data-kernel-hold]:visible');
+      await expect(hold).toContainText('The new kernel is still being checked.');
+      await expect(hold).not.toContainText('This takes up to');
+      await expect(hold).toContainText('If this notice is still shown after 10 minutes, turn the mower off and on again.');
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      // the steps of the update say it there
+      await expect(page.locator('[data-update="kernel"]')).toContainText('That takes 10 minutes at most.');
+      await expect(hold).toHaveCount(0);
+      await tab(page, '/').click();
+      await expect(hold).toContainText('This takes up to 10 minutes.');
+      await expect(hold).not.toContainText('turn the mower off');
+      await expect(hold).toContainText('it will not drive or mow');
+      await demoFlagNow(page, 'mowbiteDemoKernelHold', false);
+      await expect(page.locator('[data-kernel-hold]')).toHaveCount(0);
+    });
+
+    test('held after its update failed: said that it goes back and restarts by itself, on the dashboard too', async ({page}) => {
+      await demoFlag(page, 'mowbiteDemoKernelHold', 'failed');
+      const card = await open(page);
+      const hold = page.locator('[data-kernel-hold]:visible');
+      await expect(page.locator('#update')).toContainText('MowBite Kernel: update failed');
+      await expect(card).toBeVisible();
+      for (const at of ['/settings', '/']) {
+        await tab(page, at).click();
+        await expect(hold).toContainText('The mower goes back to the previous kernel.');
+        await expect(hold).toContainText("The kernel update failed. Until the previous kernel is running again, the mower won't drive or mow. It restarts by itself for that.");
+        await expect(hold).not.toContainText('still being checked');
+      }
+    });
+
+    test('waits for the battery and for an open mow, without a way around it', async ({page}) => {
+      await demoFlag(page, 'mowbiteDemoUpdateGate', 'BATTERY_LOW');
+      const card = await open(page);
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      await card.getByRole('button', {name: 'Update', exact: true}).click();
+      const run = page.locator('[data-update="kernel"]');
+      await expect(run).toContainText('Battery at 34 %, the update needs 50 %.');
+      await expect(run).toContainText('The update waits until the battery has charged enough.');
+      await demoFlagNow(page, 'mowbiteDemoUpdateGate', 'JOB_OPEN');
+      await expect(run).toContainText('The update continues once the mow is finished or discarded.');
+      await expect(run.getByRole('button', {name: "Don't wait for the mow"})).toHaveCount(0);
+      await run.getByRole('button', {name: 'Cancel'}).click();
+      await expect(page.locator('#update')).toContainText('update of MowBite Kernel canceled.');
+    });
+
+    test('no card on a mower that takes none', async ({page}) => {
+      await demoWith(page, 'Updates');
+      await page.goto('/settings/#update');
+      await expect(page.locator('#update [data-part="os"]')).toBeVisible();
+      await expect(page.locator('#update [data-part="kernel"]')).toHaveCount(0);
+    });
   });
 });

@@ -1,4 +1,6 @@
+import {HomeOnlyNote} from '@/components/HomeOnly';
 import {ChevronIcon, PencilIcon, RouteIcon} from '@/components/icons';
+import {useAway} from '@/hooks/useAway';
 import {polygonArea} from '@/lib/geometry';
 import {fmt, tr} from '@/lib/i18n';
 import {isPin} from '@/lib/mowerBody';
@@ -18,6 +20,7 @@ export function NewArea({
   unsaved: boolean;
   onDraw: () => void;
 }) {
+  const away = !!useAway();
   return (
     <section className={styles.areasCard}>
       <div className={styles.cardHead}>
@@ -38,8 +41,8 @@ export function NewArea({
           <PencilIcon size={16} />
           {tr('Draw')}
         </button>
-        {unsaved ? (
-          <span className={[styles.pillButton, styles.tool, styles.disabledLink].join(' ')} title={tr('Save or undo your changes first')}>
+        {away || unsaved ? (
+          <span className={[styles.pillButton, styles.tool, styles.disabledLink].join(' ')} aria-disabled title={away ? undefined : tr('Save or undo your changes first')}>
             <RouteIcon size={16} />
             {tr('Record')}
           </span>
@@ -50,6 +53,7 @@ export function NewArea({
           </Link>
         )}
       </div>
+      {away && <HomeOnlyNote buttons={[tr('Record')]} />}
     </section>
   );
 }

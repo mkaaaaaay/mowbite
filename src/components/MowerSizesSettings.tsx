@@ -2,6 +2,7 @@
 
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -13,7 +14,6 @@ import {
   sizesBody,
   withModelOutline,
   type MowerSizes,
-  type Outline,
 } from '@/lib/mowerBody';
 import {PARAM} from '@/lib/openmower';
 import {saveSettings, settingsStore, type Settings} from '@/lib/settings';

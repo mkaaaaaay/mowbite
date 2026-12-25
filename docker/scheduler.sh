@@ -101,13 +101,38 @@ paused_today() { paused_on "$(TZ="$tz" date +%F)"; }
 # the run going on is the one begun at $1 (run.state): the next plan or a start by hand begin another
 run_is() { read -r _b _ 2>/dev/null < "$RUN" && [ "$_b" = "$1" ]; }
 
+# the areas as the mower gets to them and the job's end. OpenMower before 1.3.0 sends no events (its version doesn't
+# name them): there from its state, the area by its number among the mowing areas. a lower one than before is a new job
+area_events() {
+  if mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_VERSION" -C 1 -W 5 2>/dev/null | grep -q '"events"'; then
+    timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_EVENTS"
+    return
+  fi
+  timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_ROBOT_STATE" | awk '
+    BEGIN { was = last = -1 }
+    {
+      n = -1
+      if (/"current_state": *"(MOWING|PAUSED)"/ && match($0, /"current_area": *[0-9]+/)) {
+        n = substr($0, RSTART, RLENGTH)
+        sub(/.*: */, "", n)
+        n += 0
+      }
+      if (n == was) next
+      was = n
+      if (n < 0) next
+      print n < last ? "{\"type\":\"JOB_RESET\"}" : "{\"type\":\"AREA\",\"area_index\":" n "}"
+      fflush()
+      last = n
+    }'
+}
+
 # during a run this script started ($2: when it began): skip every area the plan doesn't pick ($1: all or a list) and the
 # ones paused for today (read again at every area, a pause set while it runs counts too), until the job is done (also
 # across breaks for charging and a restart of OpenMower) or another run begins. a run sent home at its end time keeps
 # its job open, without stopping then this would go on skipping the areas of the next plan or of a start by hand
 SKIP_FOR=${SKIP_FOR:-86400}
 skip_others() {
-  timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_EVENTS" | while read -r e; do
+  area_events | while read -r e; do
     run_is "$2" || break
     type=$(field "$e" type)
     case "$type" in
@@ -125,6 +150,8 @@ skip_others() {
         # sent while it does would hit the next area instead
         areas=$(map_now)
         [ -n "$areas" ] || areas=$(map_now)
+        i=$(field "$e" area_index)
+        [ -z "$i" ] || a=$(printf '%s\n' "$areas" | grep '"type":"mow"' | sed -n "$((i + 1))s/^\"id\":\"\([^\"]*\)\".*/\1/p")
         props=$(printf '%s\n' "$areas" | grep "^\"id\":\"$a\"," | head -n1)
         # skipped when the plan doesn't pick it (all or a list) or it's paused for today
         keep=1
@@ -1131,8 +1158,11 @@ while :; do
       if held; then
         [ -n "$hwaited" ] || { slog waiting_hold; hwaited=1; }
       # (the mower may have been sent out meanwhile: the line of that run isn't touched then)
-      elif NOT_READY=$(not_ready); [ -n "$NOT_READY" ]; then
+      elif NOT_READY=$(not_ready); [ "$NOT_READY" = offline ]; then
+        : # (waits like above, it's said once it's too late)
+      elif [ -n "$NOT_READY" ]; then
         start_skipped 3
+        until=0
       else
         began=$(date +%s)
         # the end time of the start, not the next one from now (it may have waited for the battery). kept before the

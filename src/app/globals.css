@@ -53,6 +53,9 @@
   --tint-good: color-mix(in srgb, var(--success) 14%, transparent);
   --tint-warn: color-mix(in srgb, var(--warning) 15%, transparent);
   --tint-bad: color-mix(in srgb, var(--error) 13%, transparent);
+  /* the size of a switch (Switch), a bigger one sets its own around it */
+  --switch-width: 42px;
+  --switch-height: 24px;
 }
 
 @media (min-width: 900px) {
@@ -138,8 +141,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* every fold the same: no triangle of the browser, a ▾ after its title that turns over while it's open (folds with a
-   layout of their own put it on the right). :where, so their own rules win */
+/* every fold the same: no triangle of the browser, a fine arrow after its title that turns over while it's open (folds
+   with a layout of their own put it on the right). a button that folds something open has it by data-fold, with
+   aria-expanded. :where, so their own rules win */
 :where(summary) {
   list-style: none;
   cursor: pointer;
@@ -149,20 +153,27 @@ body {
   display: none;
 }
 
-:where(summary)::after {
-  content: '▾';
+:where(summary, [data-fold])::after {
+  content: '';
   display: inline-block;
-  margin-left: 6px;
-  color: var(--text-secondary);
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: 0 3px 0 6px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg);
   transition: transform 0.2s ease;
 }
 
-:where(details[open] > summary)::after {
-  transform: rotate(180deg);
+:where(details[open] > summary, [data-fold][aria-expanded='true'])::after {
+  transform: translateY(3px) rotate(225deg);
 }
 
-/* one checkbox everywhere: the same size, and it doesn't shrink beside a label of two lines */
-input[type='checkbox'] {
+/* one checkbox everywhere: the same size, and it doesn't shrink beside a label of two lines. :where, so a module's own size
+   wins in whatever order the build joins the files */
+:where(input[type='checkbox']) {
   flex: none;
   width: 16px;
   height: 16px;
@@ -356,21 +367,17 @@ textarea {
   opacity: 1;
 }
 
-/* map colors, overridden from the settings page */
+/* what the obstacle sensors saw on the map, the map's other colors (--c-…) come from COLORS in lib/settings. how strong
+   a lawn and the strip the blade cut are drawn */
 :root {
-  --c-mower: #ff1fa3;
-  --c-dock: #2196f3;
-  --c-track: #ff1fa3;
-  --c-transit: #ff1fa3;
-  --c-mow: #4caf50;
-  --c-nav: #29b6f6;
-  --c-obstacle: #ef5350;
-  --c-decor: #a1887f;
-  --c-draft: #888888;
-  --c-selected: #ff1fa3;
-  --c-vertex: #2196f3;
-  --c-stripes: #ff1fa3;
   --c-seen: #ff8a00;
+  --lawn-opacity: 0.56;
+  --swath-opacity: 0.42;
+}
+
+/* old values, without a connection or a fresh state */
+:root {
+  --stale-opacity: 0.45;
 }
 
 /* a locked button: sunk in and edged in dashes instead of dimmed, its words stay readable in every theme */
@@ -378,6 +385,30 @@ textarea {
   --locked-edge: dashed;
   --locked-ground: var(--well);
   --locked-ink: var(--text-secondary);
+}
+
+/* the main button of a page or a question (data-primary on it): its colours in one place, its size and shape are its
+   module's. as specific as it takes to win over a card's own buttons */
+:where([data-primary]) {
+  font-weight: 600;
+}
+
+:root [data-primary] {
+  box-shadow: var(--btn-glass);
+}
+
+:root [data-primary]:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+:root [data-primary]:disabled {
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
 }
 
 /* the stop button (RemoteStop): bottom right above the tab bar on a phone, in the corner on a wide screen. a layer over

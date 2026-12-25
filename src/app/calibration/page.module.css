@@ -106,8 +106,9 @@
   cursor: default;
 }
 
-.main .primary,
-.sheet .primary {
+/* starts a mow or a drive, tinted like the dashboard's */
+.main .start,
+.sheet .start {
   border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: color-mix(in srgb, var(--accent) 35%, transparent);
   box-shadow: var(--btn-3d);
@@ -134,7 +135,8 @@
   flex: 1;
 }
 
-.buttons > .primary {
+.buttons > .start,
+.buttons > [data-primary] {
   flex: 1.6;
 }
 
@@ -635,7 +637,7 @@
 }
 
 @media (max-width: 899px) {
-  .hideOnPhone {
+  .main > .hideOnPhone {
     display: none;
   }
 

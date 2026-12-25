@@ -59,7 +59,7 @@ test.describe('support package', () => {
     test.setTimeout(120_000);
     await demoFlag(page, 'mowbiteDemoHang', '/cgi-bin/sensors');
     await page.goto('/settings/#support');
-    await page.getByRole('button', {name: 'Make a support package'}).click();
+    await page.getByRole('button', {name: 'Create a support package'}).click();
     const sheet = page.getByRole('dialog', {name: 'Support package'});
     await expect(sheet.getByRole('radio', {name: 'The last 24 hours'})).toBeChecked();
     await expect(sheet.locator('[data-source="events"]')).toContainText('Events: done');
@@ -76,7 +76,7 @@ test.describe('support package', () => {
     test.setTimeout(120_000);
     await demoWith(page, 'Os', 'Geometry', 'Updates', 'Incidents', 'Stops', 'Obstacles', 'Cameras');
     await page.goto('/settings/#support');
-    await page.getByRole('button', {name: 'Make a support package'}).click();
+    await page.getByRole('button', {name: 'Create a support package'}).click();
     const sheet = page.getByRole('dialog', {name: 'Support package'});
     await expect(sheet.locator('[data-save]')).toBeEnabled({timeout: 60_000});
     for (const part of ['versions.json', 'settings.json', 'stops.json', 'obstacles.json']) await expect(sheet.locator(`[data-part="${part}"]`)).toBeVisible();

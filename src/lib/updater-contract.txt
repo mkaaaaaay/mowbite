@@ -4,6 +4,7 @@ answer cache
 answer conf
 answer container
 answer containers
+answer count
 answer data
 answer days
 answer gate
@@ -59,6 +60,7 @@ env STATE_DIR
 env TEST_LABEL
 env UPDATER_CALIB_WAIT
 env UPDATER_CONTAINER
+env UPDATER_COUNT_URL
 env UPDATER_HOLD_WAIT
 env UPDATER_OS_CALM
 env UPDATER_OS_WAIT
@@ -68,15 +70,23 @@ form status <part> updated <unix s> <a release's tag or the commit>, of a build
 form status <part>_available yes|no|failed|unknown <its release's tag or its branch>, of a build
 form status <part>_release <its tag, v0.2.0>, none for its branch
 form status <part>_stable yes|no, also of the planner's build
+form status count os
+form status freed img:<id> refused <unix> gone|not_docked|registry|github|keep
+form status freed img:<id>|all|cache done <unix> <MB free before> <after>
+form status mode refused <unix s> stopped|os_host|no_params|missing_mower_logic|not_a_block_mower_logic (else another why of calib.sh, _ for its spaces)
+form status mode written|same <unix s>
+form status mode_value 0|1|2|none|other|-, automatic_mode as the file has it: none when it hasn't, - when the file can't be read
 form status nokeep_openmower rm|drop|new|back <new tag> <the one before by digest> <its tag> <the new one's digest, or -> [<its image id, or -> <why back>]
 form status openmower_missing <tries> <next try, unix s, or -> <new|back, what it downloads> <the new version> <the one before by its digest> <the tag it ran under> <its stack's folder, or ->
+form status openmower_needs <digest> <id of the image that runs> yes|no
 form status openmower_nokeep no prev|env|registry|holders|room <MB needed> <MB there>|box <container>|base <part>|github <part>
 form status openmower_nokeep yes <MB downloaded> <parts built again, commas, or -> <tags back afterwards, commas, or -> <tags gone for good, commas, or ->
-form status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|busy|back|interrupted
-form status os switched <unix s> import|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map|old [lost]
+form status os error offer|schedule <unix s>|not_docked|battery <min %>|firmware|hold|keep|pull|files|import|stop|broker|registry|room <MB needed> <MB there>|busy|back|interrupted|alarm|held <unix s>|emergency <unix s>|silent
+form status os switched <unix s> import [nomap|part|unknown]|kept|rolled_back pull|files|import|start|health|halt|info|state|emergency|back <unix s> map [lost]|old [unsafe|datum|empty|silent]
 form status os_data <the folder of OpenMower's data kept before>
 form status os_deletes <the images deleted with OpenMower with drop, a tag or a short id each>
 form status os_drop <OpenMower by its digest> <its tag> <the images deleted> ...
+form status os_emergency <unix s since when it stands unbroken> <OS_STUCK>
 form status os_env <datum lat> <long> <height> <OpenMower's ros folder> <its params folder> <platform> <model>
 form status os_image <image> <its id, or -> <MB free it needs> import|kept
 form status os_models <the keys of models.txt that fit this mower, commas, or ->
@@ -84,15 +94,15 @@ form status os_ran <container>:<its restart policy>:running|stopped ...
 form status os_release <its name, os-<commit>> <its image, OS_REPO:<tag>@sha256:<digest>> <its platforms, commas>
 form status os_safety check_failed
 form status os_sounds quiet
-form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|room|model <MB needed> <MB there>
+form status os_switch no image|registry|data|datum|import|files|openmower|nokeep|pending|stack|prev|firmware|model|room <MB needed> <MB there>
 form status os_switch on <since, unix s>
 form status os_switch yes <MB downloaded> keep|drop import|kept
-form status sound error <unix s> hold|not_docked|not_running
+form status sound error <unix s> hold|not_docked|not_running|paused|automatic|params
 form status sound refused <unix s> stopped|os_host|no_sound|language|no_params|missing_ll/services|not_a_block_<path> (else another why of calib.sh, _ for its spaces)
 form status sound waiting|written <unix s>
 form status sound_languages <the codes of OpenMower's sounds_<code>.yaml> ...
 form status sound_values enabled:<true|false> volume:<-1 to 100> language:<code>, each as the file has it, - when it hasn't, other when apps can't take it
-form status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe]]
+form status switch_os openmower export|stop|om|data|start [map [lost]|old [unsafe|datum|empty|silent]]
 form status switch_os os back rolled_back|error <why>
 form status switch_os os pull|stop|drop|start|wait
 form status updater_release <its tag, v1.2.0>, none for a build of main
@@ -114,17 +124,20 @@ request data=*
 request free=cache | free=all
 request free=img:*
 request logs=* | restart=*
+request mode
 request nokeep=*
 request now
 request now=* | back=*
 request room
 request self
 request sound
+request switch=anyway
 request switch=openmower
 request switch=os
 setting <part>
 setting <part>_auto
 setting at
+setting count
 setting days
 setting openmower
 setting os
@@ -159,12 +172,16 @@ status candidates
 status changed_<part>
 status checked
 status clock
+status count
 status data_put
 status disk_free
 status embed
+status freed
 status gone_<part>
 status gone_openmower
 status looking
+status mode
+status mode_value
 status mowbite_name
 status mowbite_version
 status mower
@@ -182,6 +199,7 @@ status openmower_gate
 status openmower_line
 status openmower_missing
 status openmower_name
+status openmower_needs
 status openmower_nokeep
 status openmower_prev
 status openmower_running
@@ -190,6 +208,7 @@ status openmowerapp_name
 status os_data
 status os_deletes
 status os_drop
+status os_emergency
 status os_env
 status os_image
 status os_models

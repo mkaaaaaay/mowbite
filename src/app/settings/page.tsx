@@ -2,27 +2,34 @@
 
 import {GardenDownload, SupportButton} from '@/components/SupportPackage';
 import {TitleMark} from '@/components/Logo';
+import {SwitchLine} from '@/components/Switch';
 import {TitleRow} from '@/components/TopWeather';
 import {flushSettings, forgetOwnSettings, saveSettings, settingsStore, sharedSettings, type OtherMower, type Settings} from '@/lib/settings';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import styles from './page.module.css';
 import {dec, setLangChoice, tr, useLang, useLangChoice} from '@/lib/i18n';
 import {setThemeChoice, useThemeChoice} from '@/lib/theme';
-import {addressPortBad, appMowers, appPort, CONTAINER_PORT, DEMO_ID, forgetMowerKeys, isDemo, pageFromMower, parseAddress, portOf, sameMowBite, saveAppMowers, selectedMower, selectMower, WS_PORT} from '@/lib/mowers';
+import {addressPortBad, appPort, CONTAINER_PORT, DEMO_ID, enterAway, forgetMowerKeys, isDemo, pageFromMower, parseAddress, portOf, sameMowBite, saveAppMowers, selectedMower, selectMower, WS_PORT} from '@/lib/mowers';
 import {forgetMqtt5} from '@/lib/mqttClient';
-import {isApp} from '@/lib/native';
 import {leaveFirst} from '@/lib/leaving';
 import {setSwipeEnabled, useSwipeEnabled} from '@/lib/swipe';
 import {OpenMowerNote, ParamGroupRows, summary, useCanSetParams} from '@/components/MowerParamSettings';
 import {AutoUpdate, DockgeUpdateGuide, UpdaterPageNextToOs} from '@/components/AutoUpdate';
 import {HardwareOff, OsRestart, TrialConfirm, UsbMode} from '@/components/HostOs';
+import {useAppMowers} from '@/hooks/useAppMowers';
+import {useIsApp} from '@/hooks/useIsApp';
+import {useRemoteOffered} from '@/hooks/useRemoteOffered';
+import {AwayAddressField} from '@/components/AwayAddress';
+import {HomeOnly} from '@/components/HomeOnly';
 import {HostSsh} from '@/components/HostSsh';
 import {CellularHint, CellularSettings} from '@/components/CellularSettings';
 import {HostWifi} from '@/components/HostWifi';
 import {HotspotHint, HotspotSettings} from '@/components/HotspotSettings';
+import {RemoteHint, RemoteSettings} from '@/components/RemoteAccess';
 import {useHostOffers, useHostSsh, useHostWifiSsid, useHotspot} from '@/lib/hostOs';
 import {DATA_METHODS, MowerData} from '@/components/MowerData';
 import {OpenMowerBack} from '@/components/OpenMowerBack';
+import {KernelHold, KernelRestart} from '@/components/KernelRestart';
 import {OsByHand, OsCount, OsKernel, OsUpdate} from '@/components/OsUpdate';
 import {AppVersion, LegalFooter, UpdateSettings} from '@/components/Updates';
 import {slic3rPlans, useAskPlanner, usePlannerSettings, usePlannerWaiting} from '@/lib/mowerBody';
@@ -44,6 +51,7 @@ import {ObstacleSettings} from '@/components/ObstacleSettings';
 import {useObstacleHead} from '@/hooks/useObstacles';
 import {sensitivityActing} from '@/lib/obstacles';
 import {GroupOpen} from '@/hooks/useGroupOpen';
+import {useExpertTabs} from '@/hooks/useExpertTabs';
 import {useMowerSounds} from '@/hooks/useMowerSounds';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {HOTSPOT_API, RPC} from '@/lib/openmower';
@@ -55,11 +63,41 @@ import {DockLearned} from '@/components/DockLearned';
 import {DockingTestStart} from '@/components/DockingTest';
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {posixTz} from '@/lib/schedule';
-import {groupFields, PARAM_GROUPS, paramName} from '@/lib/mowerParams';
+import {groupFields, PARAM_GROUPS, paramName, type ParamGroup} from '@/lib/mowerParams';
 import {APP_VERSION} from '@/lib/updates';
 import {answerError} from '@/lib/rpcText';
 import {loginShown, useAuth} from '@/lib/auth/ui';
 import {ConfirmBar, LoginLine, LoginSettings} from '@/components/LoginSettings';
+import {SettingsSearch} from '@/components/SettingsSearch';
+import {
+  BellIcon,
+  BladeIcon,
+  CameraIcon,
+  ChecklistIcon,
+  ConeIcon,
+  FileIcon,
+  GlobeIcon,
+  GuideIcon,
+  HomeIcon,
+  JournalIcon,
+  LeftoversIcon,
+  LockIcon,
+  MastIcon,
+  MowerIcon,
+  PackageIcon,
+  PaletteIcon,
+  PhoneIcon,
+  RainIcon,
+  RulerIcon,
+  SatelliteIcon,
+  SignalIcon,
+  SpeakerIcon,
+  StorageIcon,
+  TerminalIcon,
+  UpdateIcon,
+  WifiIcon,
+  BulbIcon,
+} from '@/components/icons';
 
 const noop = () => () => {};
 
@@ -95,6 +133,48 @@ function linkedTab(): Tab | null {
   return target ? (target.closest('#panel-app') ? 'app' : 'mower') : null;
 }
 
+// the icon of each of OpenMower's groups of settings
+const PARAM_ICONS: Partial<Record<ParamGroup, React.ReactNode>> = {
+  auto: <RainIcon />,
+  gps: <SatelliteIcon />,
+  docking: <HomeIcon />,
+  motor: <BladeIcon />,
+  journal: <JournalIcon />,
+};
+
+// other words the search finds a group by, each language its own list (not shown on the page)
+const SEARCH_WORDS: Record<string, string> = {
+  setup: 'commissioning, wizard, test, first start, setup',
+  login: 'password, sign in, account, access, security, log in, logout',
+  mower: 'size, cutting width, wheelbase, offset, dimensions',
+  docktest: 'charging station, dock, camera',
+  lights: 'LED, lamp, headlight, night',
+  sounds: 'speaker, loudness, voice, mute, quiet, volume, sound, audio, talk',
+  wifi: 'WLAN, wireless, network, router, SSID, Wi-Fi, internet',
+  cellular: 'SIM, eSIM, LTE, 4G, cellular, modem, SMS, 5G, mobile data',
+  hotspot: 'hotspot, repeater, range, booster, extender, access point',
+  remote: 'Tailscale, VPN, away, internet',
+  ssh: 'console, terminal, root, shell',
+  ntrip: 'RTK, caster, base station, corrections',
+  gps: 'position, satellites, fix, accuracy, signal, GNSS, location',
+  obstacles: 'obstacle detection, collision, bumper, sensitivity, avoidance',
+  auto: 'rain sensor, weather, wet, schedule',
+  docking: 'charging station, charging, return home, battery, dock',
+  motor: 'blade, RPM, temperature, cutting height, speed',
+  journal: 'log, history, statistics, hours, stats',
+  leftovers: 'unmowed, gaps, missed spots, leftover, skipped',
+  update: 'update, version, firmware, upgrade',
+  data: 'storage, delete, tracks, events, clear',
+  support: 'bug report, logs, diagnostics, debug',
+  garden: 'map, backup, export, import, areas, boundaries',
+  expert: 'log, errors, warnings, coordinates, raw values',
+  notify: 'push, alert, alarm, warning',
+  look: 'language, theme, dark mode, colors, light mode, appearance',
+  updates: 'version, about, info, license, privacy',
+  guides: 'help, tutorial, introduction, guide, manual, FAQ',
+  mowers: 'add, switch, multiple, IP address, connect',
+};
+
 // open or not while the app runs: every start, all groups are folded again
 const opened = new Map<string, boolean>();
 
@@ -102,27 +182,38 @@ const opened = new Map<string, boolean>();
 // inside. A link to it or to one of its cards (#updates) opens it
 function Group({
   id,
+  icon,
   title,
   hint,
   foldedHint,
+  homeOnly,
   anchors = [],
   children,
 }: {
   id: string;
+  icon: React.ReactNode;
   title: string;
   hint?: React.ReactNode;
   // the hint only while folded: the group says the same at its top
   foldedHint?: boolean;
+  // from away it's shown but locked
+  homeOnly?: boolean;
   anchors?: string[];
   children: React.ReactNode;
 }) {
   const linked = [id, ...anchors].includes(useHash());
-  // a link to it opens it, also when it was folded by hand before
+  // a link to it opens it, also when it was folded by hand before or since
   const [toggled, setToggled] = useState<boolean | null>(() => (linked ? null : (opened.get(id) ?? null)));
+  const [wasLinked, setWasLinked] = useState(linked);
+  if (linked !== wasLinked) {
+    setWasLinked(linked);
+    if (linked) setToggled(null);
+  }
   const open = toggled ?? linked;
   return (
     <details
       id={id}
+      data-words={SEARCH_WORDS[id] && tr(SEARCH_WORDS[id])}
       className={styles.group}
       open={open}
       onToggle={(e) => {
@@ -133,13 +224,18 @@ function Group({
       }}
     >
       <summary>
-        <span className={styles.groupTitle}>
-          {title}
-          {hint && !(foldedHint && open) && <small>{hint}</small>}
+        <span className={styles.groupHead}>
+          <span className={styles.groupIcon} data-icon>
+            {icon}
+          </span>
+          <span className={styles.groupTitle} data-title>
+            {title}
+            {hint && !(foldedHint && open) && <small>{hint}</small>}
+          </span>
         </span>
       </summary>
       <div className={styles.groupBody}>
-        <GroupOpen value={open}>{children}</GroupOpen>
+        <GroupOpen value={open}>{homeOnly ? <HomeOnly>{children}</HomeOnly> : children}</GroupOpen>
       </div>
     </details>
   );
@@ -152,16 +248,11 @@ function MowersSection({settings}: {settings: Settings}) {
   const [wsPort, setWsPort] = useState(String(WS_PORT));
   const [error, setError] = useState<string | null>(null);
   // the android app keeps its list on the phone, a mower keeps it in its shared settings
-  const app = useSyncExternalStore(noop, isApp, () => false);
-  const [phoneList, setPhoneList] = useState<OtherMower[]>(() => appMowers());
+  const app = useIsApp();
+  const phoneList = useAppMowers();
   const demo = useSyncExternalStore(noop, isDemo, () => false);
   const others = app ? phoneList : (settings.mowers ?? []);
-  const store = (list: OtherMower[]) => {
-    if (app) {
-      saveAppMowers(list);
-      setPhoneList(list);
-    } else saveSettings({...settingsStore.snapshot(), mowers: list});
-  };
+  const store = (list: OtherMower[]) => (app ? saveAppMowers(list) : saveSettings({...settingsStore.snapshot(), mowers: list}));
   // remove needs a second tap, id of the mower it's armed for
   const [sure, setSure] = useState<string | null>(null);
   // the mower looked at taken out: something unsaved asks before the list changes, its last save goes out, then the app
@@ -234,20 +325,23 @@ function MowersSection({settings}: {settings: Settings}) {
 
       {others.length > 0 && <span className={styles.subTitle}>{app ? tr('Your mowers') : tr('Other mowers')}</span>}
       {others.map((m) => (
-        <div key={m.id} className={styles.mowerRow}>
-          <span>
-            <strong>{m.name || m.host}</strong>{' '}
-            <span className={styles.dim}>
-              {m.host}:{appPort(m)}
+        <div key={m.id} className={styles.mowerEntry}>
+          <div className={styles.mowerRow}>
+            <span>
+              <strong>{m.name || m.host}</strong>{' '}
+              <span className={styles.dim}>
+                {m.host}:{appPort(m)}
+              </span>
             </span>
-          </span>
-          <button
-            className={styles.linkButton}
-            onClick={() => (sure === m.id ? void remove(m) : setSure(m.id))}
-            onBlur={() => setSure(null)}
-          >
-            {sure === m.id ? tr('Really remove?') : tr('Remove')}
-          </button>
+            <button
+              className={styles.linkButton}
+              onClick={() => (sure === m.id ? void remove(m) : setSure(m.id))}
+              onBlur={() => setSure(null)}
+            >
+              {sure === m.id ? tr('Really remove?') : tr('Remove')}
+            </button>
+          </div>
+          {app && <AwayAddressField mower={m} onChange={(away) => enterAway(m.id, away)} />}
         </div>
       ))}
 
@@ -308,6 +402,7 @@ export default function SettingsPage() {
   const hash = useHash();
   const linked = useSyncExternalStore(subscribeHash, linkedTab, () => null);
   const stored = useSyncExternalStore(noop, storedTab, () => 'mower');
+  const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState<{tab: Tab; hash: string} | null>(null);
   const tab = picked?.hash === hash ? picked.tab : (linked ?? stored);
   // then to the part itself once it shows (some only once the mower told what it has)
@@ -360,20 +455,27 @@ export default function SettingsPage() {
   // the calibration isn't there on MowBite OS, nor is the way to its guide
   const os = useMowbiteOs();
   const calibrate = calibrationWay(methods, os);
+  // the log, the position and the raw sensors, on a mower with at least one of them
+  const expert = !!useExpertTabs()?.length;
   // OpenMower's own settings, on one that takes them
   const can = useCanSetParams();
   // MowBite OS updates itself through its host: its own view, and the page from the mower is one of its parts there
   const osUpdates = osUpdatesOffered(methods);
   // the page from a MowBite OS mower comes with the OS: no card of the app's own, its version beside the OS's updates
   const appByOs = (osUpdates || os) && pageFromMower();
+  // the updater not set up: its card shows the steps for it
+  const [updaterUnset, setUpdaterUnset] = useState(false);
   // the WLAN, set through MowBite OS's host
   const wifi = useHostOffers(RPC.hostWifiSet);
   const wifiSsid = useHostWifiSsid();
   // the modem and its eSIM profiles, on a mower that has one
   const cellular = useHostOffers(RPC.hostCellularGet);
   // the mower as a Wi-Fi extender, where it offers it
-  const hotspotOs = useOsApi() >= HOTSPOT_API;
+  const api = useOsApi();
+  const hotspotOs = api >= HOTSPOT_API;
   const hotspot = !!useHotspot() && hotspotOs;
+  // the way to it from away
+  const remote = useRemoteOffered();
   // root's login over ssh, where the host manages it
   const ssh = useHostSsh();
   // MowBite OS's login, on one that has it
@@ -388,7 +490,7 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-free-text>
       <main className={styles.main}>
         <TitleRow>
           <h1>
@@ -398,7 +500,9 @@ export default function SettingsPage() {
         </TitleRow>
         {demo && <p className={styles.dim}>{tr("These are the demo's settings, they're gone once you leave it. The ones only for this device stay.")}</p>}
 
-        <div className={styles.tabs} role="tablist">
+        <SettingsSearch onSearching={setSearching} styles={styles} />
+
+        <div className={styles.tabs} role="tablist" hidden={searching}>
           {tabs.map(([k, label]) => (
             <button
               key={k}
@@ -421,25 +525,25 @@ export default function SettingsPage() {
         <ConfirmBar />
 
         {/* both there, the one not shown hidden: a link finds its part in either, nothing loads again on a switch */}
-        <div className={styles.tabPanel} role="tabpanel" id="panel-mower" aria-labelledby="tab-mower" hidden={tab !== 'mower'}>
+        <div className={styles.tabPanel} role="tabpanel" id="panel-mower" aria-labelledby="tab-mower" hidden={tab !== 'mower' || searching}>
             {!demo && <p className={styles.dim}>{tr('Saved on the mower, it applies to everyone who uses it.')}</p>}
-            {(sizes || lights || mowerSounds || wifi || cellular || hotspot || ssh || ntrip || obstacles || setup || dockTest || login) && (
+            {(sizes || lights || mowerSounds || wifi || cellular || hotspot || remote || ssh || ntrip || obstacles || setup || dockTest || login) && (
               <section className={styles.section}>
                 <h2 className={styles.sectionTitle}>{tr('The mower itself')}</h2>
                 {setup && (
-                  <Group id="setup" title={tr('Setup')} hint={tr('Check the mower step by step')}>
+                  <Group id="setup" icon={<ChecklistIcon />} title={tr('Setup')} hint={tr('Check the mower step by step')}>
                     <Link href="/setup" className={styles.pillButton}>
                       {tr('To the setup')}
                     </Link>
                   </Group>
                 )}
                 {login && (
-                  <Group id="login" title={tr('Login')} hint={<LoginLine />}>
+                  <Group id="login" homeOnly icon={<LockIcon open={false} />} title={tr('Login')} hint={<LoginLine />}>
                     <LoginSettings styles={styles} />
                   </Group>
                 )}
                 {sizes && (
-                  <Group id="mower" title={calibrate ? tr('Dimensions and calibration') : tr('Mower dimensions')} hint={tr('Body, blade and antenna')} anchors={['sizes']}>
+                  <Group id="mower" icon={<RulerIcon />} title={calibrate ? tr('Dimensions and calibration') : tr('Mower dimensions')} hint={tr('Body, blade and antenna')} anchors={['sizes']}>
                     {/* set once: with the MowBite Planner kept by it, without it in the app, on MowBite OS by the OS */}
                     <div id="sizes">
                       {planner || geometry ? (
@@ -454,18 +558,19 @@ export default function SettingsPage() {
                   </Group>
                 )}
                 {dockTest && (
-                  <Group id="docktest" title={tr('Test docking by camera')} hint={tr('Without map or GPS')}>
+                  <Group id="docktest" homeOnly icon={<CameraIcon />} title={tr('Test docking by camera')} hint={tr('Without map or GPS')}>
                     <DockingTestStart styles={styles} />
                   </Group>
                 )}
                 {lights && (
-                  <Group id="lights" title={tr('Lights')} hint={<QuietHint kind="light" plain={tr('Color and effect by state')} />}>
+                  <Group id="lights" icon={<BulbIcon />} title={tr('Lights')} hint={<QuietHint kind="light" plain={tr('Color and effect by state')} />}>
                     <LightSettings styles={styles} />
                   </Group>
                 )}
                 {mowerSounds && (
                   <Group
                     id="sounds"
+                    icon={<SpeakerIcon />}
                     title={tr('Sounds')}
                     hint={
                       mowerSounds.kind === 'os' ? <SoundHint /> : soundHint(mowerSounds.running)
@@ -475,32 +580,37 @@ export default function SettingsPage() {
                   </Group>
                 )}
                 {wifi && (
-                  <Group id="wifi" title={tr('Wi-Fi')} hint={wifiSsid ?? tr('The network the mower is on')}>
+                  <Group id="wifi" homeOnly icon={<WifiIcon />} title={tr('Wi-Fi')} hint={wifiSsid ?? tr('The network the mower is on')}>
                     <HostWifi styles={styles} />
                   </Group>
                 )}
                 {cellular && (
-                  <Group id="cellular" title={tr('Mobile data')} hint={<CellularHint />}>
+                  <Group id="cellular" icon={<SignalIcon />} title={tr('Mobile data')} hint={<CellularHint />}>
                     <CellularSettings styles={styles} />
                   </Group>
                 )}
                 {hotspot && (
-                  <Group id="hotspot" title={tr('Wi-Fi extender')} hint={<HotspotHint />} foldedHint>
+                  <Group id="hotspot" homeOnly icon={<WifiIcon out />} title={tr('Wi-Fi extender')} hint={<HotspotHint />} foldedHint>
                     <HotspotSettings styles={styles} />
                   </Group>
                 )}
+                {remote && (
+                  <Group id="remote" icon={<GlobeIcon />} title={tr('Remote access')} hint={<RemoteHint />}>
+                    <RemoteSettings styles={styles} />
+                  </Group>
+                )}
                 {ssh && (
-                  <Group id="ssh" title={tr('SSH access')} hint={ssh.enabled ? tr('On, as root') : tr('Off')}>
+                  <Group id="ssh" homeOnly icon={<TerminalIcon />} title={tr('SSH access')} hint={ssh.enabled ? tr('On, as root') : tr('Off')}>
                     <HostSsh styles={styles} />
                   </Group>
                 )}
                 {ntrip && (
-                  <Group id="ntrip" title={tr('Correction data (NTRIP)')} hint={tr('Access to the service for RTK')}>
+                  <Group id="ntrip" icon={<MastIcon />} title={tr('Correction data (NTRIP)')} hint={tr('Access to the service for RTK')}>
                     <NtripSettings styles={styles} />
                   </Group>
                 )}
                 {obstacles && (
-                  <Group id="obstacles" title={tr('Obstacles')} hint={summary('obstacles', {...params, [paramName('obstacle_sensitivity')]: sensitivityActing(params[paramName('obstacle_sensitivity')], obstacleHead)}, os)}>
+                  <Group id="obstacles" icon={<ConeIcon />} title={tr('Obstacles')} hint={summary('obstacles', {...params, [paramName('obstacle_sensitivity')]: sensitivityActing(params[paramName('obstacle_sensitivity')], obstacleHead)}, os, api)}>
                     <ObstacleSettings styles={styles} />
                   </Group>
                 )}
@@ -512,15 +622,15 @@ export default function SettingsPage() {
                 <h2 className={styles.sectionTitle}>{tr('How it works')}</h2>
                 {can &&
                   // a group without a setting this mower has (the journal outside MowBite OS) stays out
-                  PARAM_GROUPS.filter((g) => g.key !== 'mowing' && groupFields(g.key, params, os).length).map((g) => (
-                    <Group key={g.key} id={g.key} title={tr(g.title)} hint={summary(g.key, params, os)}>
+                  PARAM_GROUPS.filter((g) => g.key !== 'mowing' && groupFields(g.key, params, os, api).length).map((g) => (
+                    <Group key={g.key} id={g.key} icon={PARAM_ICONS[g.key]} title={tr(g.title)} hint={summary(g.key, params, os, api)}>
                       <ParamGroupRows group={g.key} params={params} os={os} />
                       {g.key === 'docking' && <DockLearned styles={styles} />}
                     </Group>
                   ))}
                 {can && <OpenMowerNote styles={styles} params={params} os={os} />}
                 {planner && (
-                  <Group id="leftovers" title={tr('Mow the leftovers')} hint={leftoversAuto ? tr('by itself after mowing') : tr('from the dashboard')}>
+                  <Group id="leftovers" icon={<LeftoversIcon />} title={tr('Mow the leftovers')} hint={leftoversAuto ? tr('by itself after mowing') : tr('from the dashboard')}>
                     <section className={styles.card}>
                       <p className={styles.dim}>
                         {tr(
@@ -532,18 +642,16 @@ export default function SettingsPage() {
                           {/* a planner that sends the mower out for the leftovers itself: its switch, the container's own stays
                               off. one switched on before the planner could stays on until this one is used. one the planner
                               doesn't let be set (MowBite OS decides it) only shows how it is */}
-                          <label className={styles.check}>
-                            <input
-                              type="checkbox"
-                              checked={leftoversAuto}
-                              disabled={slic3rPlans(planner) || plannerLeftovers.settable === false}
-                              onChange={(e) => {
-                                setLeftoversFailed(null);
-                                setLeftoversAuto(e.target.checked).catch((err: unknown) => setLeftoversFailed(answerError(err)));
-                              }}
-                            />
+                          <SwitchLine
+                            checked={leftoversAuto}
+                            disabled={slic3rPlans(planner) || plannerLeftovers.settable === false}
+                            onChange={(on) => {
+                              setLeftoversFailed(null);
+                              setLeftoversAuto(on).catch((err: unknown) => setLeftoversFailed(answerError(err)));
+                            }}
+                          >
                             {tr('Mow the leftovers automatically')}
-                          </label>
+                          </SwitchLine>
                           {leftoversFailed && <p className={styles.error}>{leftoversFailed}</p>}
                           {plannerLeftovers.settable === false && <p className={styles.dim}>{tr("Set by the mower, it can't be changed here.")}</p>}
                           {plannerLeftovers.value !== true && plannerLeftovers.settable !== false && settings.leftovers?.auto && (
@@ -561,16 +669,12 @@ export default function SettingsPage() {
                         </>
                       ) : (
                         <>
-                          <label className={styles.check}>
-                            <input
-                              type="checkbox"
-                              checked={!!settings.leftovers?.auto}
-                              onChange={(e) => {
-                                saveSettings({...settingsStore.snapshot(), leftovers: leftovers({auto: e.target.checked})});
-                              }}
-                            />
+                          <SwitchLine
+                            checked={!!settings.leftovers?.auto}
+                            onChange={(on) => saveSettings({...settingsStore.snapshot(), leftovers: leftovers({auto: on})})}
+                          >
                             {tr('Mow the leftovers by itself after every finished mow')}
-                          </label>
+                          </SwitchLine>
                           <label className={styles.field}>
                             {tr('Only from this much left, in m²')}
                             <input
@@ -597,13 +701,16 @@ export default function SettingsPage() {
 
             <section className={styles.section}>
               <h2 className={styles.sectionTitle}>{tr('Software and data')}</h2>
-              <Group id="update" title={tr('Updates')} hint={osUpdates || os ? 'MowBite OS' : 'MowBite Updater'}>
+              <Group id="update" icon={<UpdateIcon />} title={tr('Updates')} hint={osUpdates || os ? 'MowBite OS' : updaterUnset ? tr('Not set up yet') : 'MowBite Updater'}>
                 <section className={styles.card}>
-                  <h2>{tr('On the mower')}</h2>
+                  {/* (else the updater's view has the heading) */}
+                  {(osUpdates || os) && <h2>{tr('On the mower')}</h2>}
                   <TrialConfirm />
                   <HardwareOff />
                   <OsRestart />
                   <UsbMode />
+                  <KernelRestart />
+                  <KernelHold />
                   {osUpdates ? (
                     <>
                       <OsUpdate />
@@ -612,7 +719,7 @@ export default function SettingsPage() {
                   ) : (
                     <>
                       {os && methods && <OsByHand />}
-                      <AutoUpdate />
+                      <AutoUpdate unset={setUpdaterUnset} />
                       <DockgeUpdateGuide />
                     </>
                   )}
@@ -623,20 +730,20 @@ export default function SettingsPage() {
                 </section>
               </Group>
               {methods && DATA_METHODS.some((m) => methods.has(m)) && (
-                <Group id="data" title={tr('Data on the mower')} hint={tr('Delete tracks and events')}>
+                <Group id="data" icon={<StorageIcon />} title={tr('Data on the mower')} hint={tr('Delete tracks and events')}>
                   <section className={styles.card}>
                     <MowerData methods={methods} />
                   </section>
                 </Group>
               )}
-              <Group id="support" title={tr('Support package')} hint={tr('One file to look into a problem')}>
+              <Group id="support" icon={<PackageIcon />} title={tr('Support package')} hint={tr('One file to look into a problem')}>
                 <section className={styles.card}>
-                  <SupportButton className={styles.pillButton} label={tr('Make a support package')} />
+                  <SupportButton className={styles.pillButton} label={tr('Create a support package')} />
                 </section>
               </Group>
               {/* everything to plan and drive this garden again elsewhere, for sharing: one file */}
               {sizes && (
-                <Group id="garden" title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
+                <Group id="garden" icon={<FileIcon />} title={tr('Garden file')} hint={tr('The map and the settings in one file')}>
                   <section className={styles.card}>
                     <p className={styles.dim}>
                       {tr(
@@ -646,6 +753,19 @@ export default function SettingsPage() {
                     <GardenDownload className={styles.pillButton} />
                   </section>
                 </Group>
+              )}
+              {expert && (
+                <Link id="expert" href="/expert" data-words={tr(SEARCH_WORDS.expert)} data-fold className={styles.groupLink}>
+                  <span className={styles.groupHead}>
+                    <span className={styles.groupIcon} data-icon>
+                      <TerminalIcon />
+                    </span>
+                    <span className={styles.groupTitle} data-title>
+                      {tr('Expert')}
+                      <small>{tr('Mower log, position, and all sensors')}</small>
+                    </span>
+                  </span>
+                </Link>
               )}
             </section>
 
@@ -665,13 +785,13 @@ export default function SettingsPage() {
               </Link>
             </section>
         </div>
-        <div className={styles.tabPanel} role="tabpanel" id="panel-app" aria-labelledby="tab-app" hidden={tab !== 'app'}>
+        <div className={styles.tabPanel} role="tabpanel" id="panel-app" aria-labelledby="tab-app" hidden={tab !== 'app' || searching}>
             {!demo && <p className={styles.dim}>{shared ? tr('Saved on the mower, the same on all your devices.') : tr('Saved on this device only.')}</p>}
-            <Group id="notify" title={tr('Notifications')} hint={tr('On your phone when the mower needs you')}>
+            <Group id="notify" icon={<BellIcon />} title={tr('Notifications')} hint={tr('On your phone when the mower needs you')}>
               <NotifySettings settings={settings} styles={styles} />
             </Group>
 
-            <Group id="look" title={tr('Appearance')} hint={tr('Language, design, map, weather')}>
+            <Group id="look" icon={<PaletteIcon />} title={tr('Appearance')} hint={tr('Language, design, map, weather')}>
               <section className={styles.card}>
                 <h2>{tr('Language and design')}</h2>
                 <span className={styles.subTitle}>{tr('Language')}</span>
@@ -711,45 +831,27 @@ export default function SettingsPage() {
 
               <section className={styles.card}>
                 <h2>{tr('Display')}</h2>
-                <label className={styles.check}>
-                  <input
-                    type="checkbox"
-                    checked={settings.dashboard?.map === 'always'}
-                    onChange={(e) => {
-                      const cur = settingsStore.snapshot();
-                      saveSettings({...cur, dashboard: {...cur.dashboard, map: e.target.checked ? 'always' : 'auto'}});
-                    }}
-                  />
+                <SwitchLine
+                  checked={settings.dashboard?.map === 'always'}
+                  onChange={(on) => {
+                    const cur = settingsStore.snapshot();
+                    saveSettings({...cur, dashboard: {...cur.dashboard, map: on ? 'always' : 'auto'}});
+                  }}
+                >
                   {tr('Always show the map on the dashboard, not only while the mower drives')}
-                </label>
-                <label className={styles.check}>
-                  <input
-                    type="checkbox"
-                    checked={settings.grass !== false}
-                    onChange={(e) => saveSettings({...settingsStore.snapshot(), grass: e.target.checked})}
-                  />
+                </SwitchLine>
+                <SwitchLine checked={settings.grass !== false} onChange={(on) => saveSettings({...settingsStore.snapshot(), grass: on})}>
                   {tr('Grass along the bottom of the screen')}
-                </label>
-                <label className={styles.check}>
-                  <input
-                    type="checkbox"
-                    checked={settings.leaves !== false}
-                    onChange={(e) => saveSettings({...settingsStore.snapshot(), leaves: e.target.checked})}
-                  />
+                </SwitchLine>
+                <SwitchLine checked={settings.leaves !== false} onChange={(on) => saveSettings({...settingsStore.snapshot(), leaves: on})}>
                   {tr('Falling leaves in autumn, snow in winter')}
-                </label>
-                <label className={styles.check}>
-                  <input type="checkbox" checked={swipe} onChange={(e) => setSwipeEnabled(e.target.checked)} />
+                </SwitchLine>
+                <SwitchLine checked={swipe} onChange={setSwipeEnabled}>
                   {tr('Swipe left and right between the pages (on this device)')}
-                </label>
-                <label className={styles.check}>
-                  <input
-                    type="checkbox"
-                    checked={!!settings.weather}
-                    onChange={(e) => saveSettings({...settingsStore.snapshot(), weather: e.target.checked})}
-                  />
+                </SwitchLine>
+                <SwitchLine checked={!!settings.weather} onChange={(on) => saveSettings({...settingsStore.snapshot(), weather: on})}>
                   {tr('Show the weather for the garden')}
-                </label>
+                </SwitchLine>
                 <p className={styles.dim}>
                   {tr(
                     "Shows the current weather on the dashboard and whether rain is coming. The data comes from Open-Meteo, so the garden's position is sent there, rounded to about a kilometer.",
@@ -764,12 +866,12 @@ export default function SettingsPage() {
             </Group>
 
             {!appByOs && (
-              <Group id="updates" title={tr('This app')} hint={`MowBite ${APP_VERSION}`}>
+              <Group id="updates" icon={<PhoneIcon />} title={tr('This app')} hint={`MowBite ${APP_VERSION}`}>
                 <UpdateSettings cardClass={styles.card} />
               </Group>
             )}
 
-            <Group id="guides" title={tr('Guides')} hint={tr('Step by step with moving pictures')}>
+            <Group id="guides" icon={<GuideIcon />} title={tr('Guides')} hint={tr('Step by step with moving pictures')}>
               <section className={styles.card}>
                 <div className={styles.guides}>
                   <Link href="/guide" className={styles.pillButton}>
@@ -800,7 +902,7 @@ export default function SettingsPage() {
               </section>
             </Group>
 
-            <Group id="mowers" title={tr('Your mowers')} hint={tr('Add one, switch between them')}>
+            <Group id="mowers" icon={<MowerIcon />} title={tr('Your mowers')} hint={tr('Add one, switch between them')}>
               <MowersSection settings={settings} />
             </Group>
 

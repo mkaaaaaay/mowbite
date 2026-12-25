@@ -23,9 +23,10 @@ export const RECORDED_LOOP_WARNING = {
 // a plan's warning for an area planned without it
 export const IGNORED = 'recorded_loop ignored: ';
 
+export const NO_SIZES = 'The mower dimensions are missing. Enter them under "Mower dimensions".';
 // the planner's reasons by how they begin, the same in planner.settings (ignored) and in a plan's warnings
 const REASONS: [string, string][] = [
-  ['no mower size set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
+  ['no mower size set', NO_SIZES],
   ['edges hard', '"Lines of the map" is set to "The wall itself". It only works with "Driven along the edge".'],
   ['blade_offset set', "The blade doesn't sit in the middle of the mower."],
   ['fill_pattern concentric', 'Not with the pattern "Rings".'],

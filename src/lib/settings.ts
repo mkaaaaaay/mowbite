@@ -3,16 +3,18 @@
 // before the request comes back, and per mower under its id.
 
 import type {GardenLife} from '@/components/gardenLife';
+import type {AwayAddress} from './away';
 import {mergeChanges} from './mergeChanges';
 import {apiBase, APP_MOWER_SCRIPT, isDemo, leaveRemoved, mowerFetch, readStored, selectedMower, selectedMowerId, writeStored} from './mowers';
 import {isApp} from './native';
 
+// from: a color picked for that one counts for this one too while it has none of its own
 export const COLORS = [
   {key: 'mower', label: 'Mower', value: '#ff1fa3'},
   {key: 'dock', label: 'Docking station', value: '#2196f3'},
-  {key: 'track', label: 'Track', value: '#ff1fa3'},
-  {key: 'transit', label: 'Driving without the blade', value: '#ff1fa3'},
-  {key: 'mow', label: 'Mowing area', value: '#4caf50'},
+  {key: 'track', label: 'Track', value: '#f6ffe6'},
+  {key: 'transit', label: 'Driving without the blade', value: '#f6ffe6'},
+  {key: 'mow', label: 'Mowing area', value: '#67e087'},
   {key: 'unmowed', label: 'Mowing area, not mowed', value: '#ffb300'},
   {key: 'nav', label: 'Navigation area', value: '#29b6f6'},
   {key: 'obstacle', label: 'Obstacle', value: '#ef5350'},
@@ -20,13 +22,19 @@ export const COLORS = [
   {key: 'draft', label: 'Draft', value: '#888888'},
   {key: 'selected', label: 'Selected area', value: '#ff1fa3'},
   {key: 'vertex', label: 'Outline points', value: '#2196f3'},
-  {key: 'stripes', label: 'Mowing plan', value: '#ff1fa3'},
+  {key: 'stripes', label: 'Mowing plan', value: '#f6ffe6'},
   {key: 'body', label: 'Mower outline', value: '#ff1fa3'},
-  {key: 'swath', label: 'Cut width', value: '#ffffff'},
+  {key: 'swath', label: 'Cut width', value: '#e0ffb0', from: 'track'},
   {key: 'edge', label: 'Real edges', value: '#c5e1a5'},
 ] as const;
 
 export type ColorKey = (typeof COLORS)[number]['key'];
+type MapColor = {key: ColorKey; value: string; from?: ColorKey};
+
+// a map color with the ones the user picked, and what it is without its own one
+export const inheritedColor = ({value, from}: MapColor, own: Settings['colors'] = {}): string => (from && own[from]) ?? value;
+export const colorOf = (c: MapColor, own: Settings['colors'] = {}): string => own[c.key] ?? inheritedColor(c, own);
+export const defaultColor = (key: ColorKey): string => COLORS.find((c) => c.key === key)!.value;
 
 // another mower running MowBite, the app can switch to it
 export interface OtherMower {
@@ -36,6 +44,10 @@ export interface OtherMower {
   appPort?: number; // MowBite's, without one mowers' appPort has it
   wsPort?: number; // OpenMower's mqtt websocket, 9001
   prefix?: string;
+  // for away from home (lib/away)
+  away?: AwayAddress;
+  // one the app had entered there itself and the owner took out, it isn't entered again
+  noAway?: string;
 }
 
 export interface Settings {
@@ -121,9 +133,9 @@ function load(): Settings {
   return current;
 }
 
-export function applyColors(colors: Settings['colors'] = {}) {
+export function applyColors(colors?: Settings['colors']) {
   const root = document.documentElement.style;
-  for (const c of COLORS) root.setProperty(`--c-${c.key}`, colors[c.key] ?? c.value);
+  for (const c of COLORS) root.setProperty(`--c-${c.key}`, colorOf(c, colors));
 }
 
 // what this page changed of a part goes on top of what's kept there now, another tab's save meanwhile stays
@@ -429,10 +441,9 @@ export function dropLooks(ids: readonly string[]) {
   if (next !== now) saveSettings(next);
 }
 
-// inline in <head>: sets the color variables before anything is drawn, so saved colors don't flash. in the app they're the
-// mower's own (load), its bridge is there before this runs. (built when asked, mowers and settings import each other)
-export const colorBootScript = () => `try{var s=JSON.parse(localStorage.getItem('${STORAGE_KEY}')||'null');\
+// inline in <head>: sets the color variables (colorOf) before anything is drawn, so saved colors don't flash. in the app
+// they're the mower's own (load), its bridge is there before this runs. (built when asked, mowers and settings import each other)
+export const colorBootScript = () => `var c={},d=${JSON.stringify(COLORS)};try{var s=JSON.parse(localStorage.getItem('${STORAGE_KEY}')||'null');\
 if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){${APP_MOWER_SCRIPT}\
-s=JSON.parse(localStorage.getItem('${ownKey('')}'+m)||'null')||s}var c=(s&&s.colors)||{},d=${JSON.stringify(
-  Object.fromEntries(COLORS.map((c) => [c.key, c.value])),
-)};for(var k in d)document.documentElement.style.setProperty('--c-'+k,c[k]||d[k])}catch(e){}`;
+s=JSON.parse(localStorage.getItem('${ownKey('')}'+m)||'null')||s}c=(s&&s.colors)||{}}catch(e){}\
+d.forEach(function(x){document.documentElement.style.setProperty('--c-'+x.key,c[x.key]||c[x.from]||x.value)});`;

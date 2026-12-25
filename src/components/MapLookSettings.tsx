@@ -3,7 +3,7 @@
 import {DOCK_ICONS, dockIcon, drawDock, drawMower, MOWER_ICONS, mowerIcon} from '@/components/mapIcons';
 import {tr} from '@/lib/i18n';
 import {isTileUrl} from '@/lib/imagery';
-import {COLORS, saveSettings, settingsStore, type ColorKey, type Settings} from '@/lib/settings';
+import {colorOf, COLORS, inheritedColor, saveSettings, settingsStore, type Settings} from '@/lib/settings';
 import {lifeOf, type GardenLife} from './gardenLife';
 import {LookSwatch} from './gardenLook';
 import {useEffect, useSyncExternalStore} from 'react';
@@ -79,7 +79,7 @@ function SizeSlider({value, onChange}: {value: number; onChange: (v: number) => 
 function IconPreview({icons}: {icons: NonNullable<Settings['icons']>}) {
   return (
     <svg viewBox="0 0 220 76" className={styles.lawn}>
-      <rect x="0" y="0" width="220" height="76" fill="var(--c-mow)" opacity="0.18" />
+      <rect x="0" y="0" width="220" height="76" fill="var(--c-mow)" style={{opacity: 'var(--lawn-opacity)'}} />
       <path d="M48 40 C 90 70, 120 10, 160 36" className={styles.lawnTrack} />
       <g transform={`translate(48 40) scale(${10 * (icons.dockSize ?? 1)})`}>{drawDock(dockIcon(icons.dock))}</g>
       <g transform={`translate(160 36) rotate(${mowerIcon(icons.mower).upright ? 0 : -20}) scale(${10 * (icons.mowerSize ?? 1)})`}>
@@ -97,12 +97,12 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
   const imageryUrl = settings.imagery?.url;
 
   // always start from the latest saved state, two quick changes shouldn't overwrite each other
-  const setColor = (key: ColorKey, value: string | undefined) => {
+  const setColor = (c: (typeof COLORS)[number], value: string | undefined) => {
     const cur = settingsStore.snapshot();
     const next = {...cur.colors};
-    // the default picked again is no change
-    if (value === undefined || value.toLowerCase() === COLORS.find((c) => c.key === key)?.value) delete next[key];
-    else next[key] = value;
+    // the one it has anyway picked again is no change
+    if (value === undefined || value.toLowerCase() === inheritedColor(c, next).toLowerCase()) delete next[c.key];
+    else next[c.key] = value;
     saveSettings({...cur, colors: next});
   };
   const setImagery = (field: 'url' | 'attribution' | 'esriKey', value: string) => {
@@ -199,15 +199,15 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         </p>
         <div className={styles.colors}>
           {COLORS.map((c) => {
-            const value = colors[c.key] ?? c.value;
-            const changed = value.toLowerCase() !== c.value;
+            const value = colorOf(c, colors);
+            const changed = value.toLowerCase() !== inheritedColor(c, colors).toLowerCase();
             return (
               <div key={c.key} className={styles.colorRow}>
-                <input type="color" value={value} onChange={(e) => setColor(c.key, e.target.value)} aria-label={tr(c.label)} />
+                <input type="color" value={value} onChange={(e) => setColor(c, e.target.value)} aria-label={tr(c.label)} />
                 <span className={styles.colorName}>
                   {tr(c.label)}
                   {changed && (
-                    <button className={styles.linkButton} onClick={() => setColor(c.key, undefined)}>
+                    <button className={styles.linkButton} onClick={() => setColor(c, undefined)}>
                       {tr('default')}
                     </button>
                   )}

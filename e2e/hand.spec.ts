@@ -317,7 +317,7 @@ test.describe('mowing by hand on its own page', () => {
 
   test("the question says a blade another phone switched on and switches it off", async ({page}) => {
     await mower(page);
-    await demoFlag(page, 'mowbiteDemoHandLease', 3600);
+    await demoFlagNow(page, 'mowbiteDemoHandLease', 3600);
     await demoCall(page, 'manual_mowing.start', {});
     await state(page).toBe('MANUAL_MOWING');
     await demoDrive(page, [[-0.5, 0, 2]]);

@@ -3,5 +3,7 @@
 
 type Flags = Record<string, unknown>;
 export const demoFlags = (): Flags => (typeof window === 'undefined' ? {} : (window as unknown as Flags));
-export type DemoPart = 'Lights' | 'Sounds' | 'Cameras' | 'Undo' | 'Geometry' | 'Updates' | 'Incidents' | 'Ntrip' | 'Host' | 'Erase' | 'DockTest' | 'Calibration' | 'Os' | 'Planner' | 'Setup' | 'Assign' | 'Obstacles' | 'Stops' | 'NoQuiet' | 'Login' | 'Talk' | 'Count';
+export type DemoPart = 'Lights' | 'Sounds' | 'Cameras' | 'Undo' | 'Geometry' | 'Updates' | 'Incidents' | 'Ntrip' | 'Host' | 'Erase' | 'DockTest' | 'Calibration' | 'Os' | 'Planner' | 'Setup' | 'Assign' | 'Obstacles' | 'Stops' | 'NoQuiet' | 'Login' | 'Talk' | 'Count' | 'Frame' | 'Backups' | 'Expert';
 export const demoOn = (part: DemoPart) => !!demoFlags()[`mowbiteDemo${part}`];
+// the demo mower's id with its login set, here for lib/mqttClient, which loads the demo itself only when it's picked
+export const DEMO_MOWER_ID = 'demoLoginMowerId000001';

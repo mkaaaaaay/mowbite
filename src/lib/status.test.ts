@@ -1,7 +1,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import {clock} from './dates';
+import type {ChargeConfirmed} from './events';
 import {setLangChoice} from './i18n';
-import {chargeOf, chargeStateText, dockText, gpsQuality, inCalibration, plainIdle, staleText, statusText} from './status';
+import {chargeOf, chargeStateText, dockText, gpsQuality, headline, inCalibration, plainIdle, planningLanes, staleText, standsCalmly, stateHead, type Charge} from './status';
 
 describe('gpsQuality', () => {
   it('tells fix, float and too inaccurate by the accuracy, against the mower limit', () => {
@@ -33,6 +34,21 @@ describe('gpsQuality', () => {
   });
 });
 
+describe('standsCalmly', () => {
+  const idle = {current_state: 'IDLE', emergency: 0};
+  it('idle with nothing announced', () => {
+    expect(standsCalmly(idle)).toBe(true);
+    expect(standsCalmly({...idle, announced: null})).toBe(true);
+  });
+  it('not while a drive is announced, whoever announced it, nor in an emergency or a drive', () => {
+    for (const by of ['schedule', 'continue', 'home', 'remote']) expect(standsCalmly({...idle, announced: {by, command: 'mowing.start', seconds_left: 10}})).toBe(false);
+    for (const odd of [{}, 0, false, '', 'soon']) expect(standsCalmly({...idle, announced: odd})).toBe(false);
+    expect(standsCalmly({...idle, emergency: 1})).toBe(false);
+    expect(standsCalmly({...idle, current_sub_state: 'DRIVING'})).toBe(false);
+    expect(standsCalmly({...idle, current_state: 'PAUSED'})).toBe(false);
+  });
+});
+
 describe('plainIdle', () => {
   it("is idle with nothing of MowBite OS's own running under it", () => {
     expect(plainIdle({current_state: 'IDLE'})).toBe(true);
@@ -42,31 +58,66 @@ describe('plainIdle', () => {
   });
 });
 
-describe('statusText', () => {
-  const docked = {current_state: 'IDLE', emergency: 0, is_charging: 0};
-  it("says in the dock as the dashboard does, with MowBite OS's word on charging", () => {
-    expect(statusText(docked, true, 'charging')).toBe('Charging in the dock');
-    expect(statusText(docked, true, 'done')).toBe('Charged, in the dock');
-    expect(statusText(docked, true, 'charging', false)).toBe('In the dock, not charging');
-    expect(statusText(docked, true, 'charging', null)).toBe('In the dock');
-    expect(statusText(docked, true, 'charging', true)).toBe('Charging in the dock');
+describe('headline', () => {
+  const at = (state: object, charger = false, area?: string) => headline({current_state: 'IDLE', emergency: 0, ...state}, false, charger, 'unknown', area).title;
+  it('has the words and the colour of the header for a state without its own', () => {
+    expect(headline({current_state: 'MANUAL_MOWING', emergency: 0}, false, false, 'unknown', undefined)).toEqual({title: 'Mowing by hand', tone: 'live'});
   });
-  it("says MowBite OS's calibration drive, idle by its state", () => {
-    const driving = {current_state: 'IDLE', current_sub_state: 'CALIBRATING', emergency: 0, is_charging: 0};
-    expect(inCalibration(driving)).toBe(true);
+  it('names the area while it mows, not while the planner works out its lanes', () => {
+    expect(at({current_state: 'MOWING'}, false, 'Front')).toBe('Mowing Front');
+    expect(at({current_state: 'MOWING'})).toBe('Mowing');
+    expect(at({current_state: 'MOWING', current_sub_state: 'PLANNING'}, false, 'Front')).toBe('The planner is working out the lanes');
+  });
+  it('says what goes on in the dock, over all an emergency stop', () => {
+    expect([at({current_state: 'PAUSED'}), at({current_state: 'PAUSED'}, true)]).toEqual(['Paused', 'Paused, in the dock']);
+    expect([at({current_state: 'AREA_RECORDING'}), at({current_state: 'AREA_RECORDING'}, true)]).toEqual(['Recording an area', 'Recording mode, in the dock']);
+    expect(at({current_state: 'PAUSED', emergency: 1}, true)).toBe('Emergency stop');
+  });
+});
+
+describe('stateHead', () => {
+  const at = (current_state: string, current_sub_state?: string) => stateHead({current_state, current_sub_state, emergency: 0}, false, 'unknown');
+  it.each([
+    ['IDLE', undefined, 'Waiting on the lawn', 'warn'],
+    ['IDLE', 'SETUP', 'Setup step running', 'live'],
+    ['IDLE', 'CALIBRATING', 'Calibration drive running', 'live'],
+    ['IDLE', 'ALIGNING', 'Finding its heading', 'live'],
+    ['MOWING', undefined, 'Mowing', 'live'],
+    ['MOWING', '', 'Mowing', 'live'],
+    ['MOWING', 'SOMETHING', 'Mowing', 'live'],
+    ['MOWING', 'PLANNING', 'The planner is working out the lanes', 'live'],
+    ['DOCKING', undefined, 'Heading home', 'live'],
+    ['UNDOCKING', undefined, 'Leaving the dock', 'live'],
+    ['AREA_RECORDING', undefined, 'Recording an area', 'live'],
+    ['MANUAL_MOWING', undefined, 'Mowing by hand', 'live'],
+    ['PAUSED', undefined, 'Paused', 'warn'],
+    ['PAUSED', 'PLANNING', 'Paused', 'warn'],
+    ['SETUP', undefined, 'setup', 'warn'],
+    ['SETUP', 'PLATFORM', 'Choose the mower', 'warn'],
+    ['SOMETHING_NEW', undefined, 'something new', 'neutral'],
+  ])('says %s %s in words and a colour', (state, sub, title, tone) => {
+    expect(at(state, sub)).toEqual({title, tone});
+  });
+
+  it("says in the dock as the dashboard does, with MowBite OS's word on charging, over all an emergency stop", () => {
+    const dock = (charge: Charge, confirmed?: ChargeConfirmed, emergency = 0) => stateHead({current_state: 'IDLE', emergency}, true, charge, confirmed);
+    expect(dock('charging')).toEqual({title: 'Charging in the dock', tone: 'good'});
+    expect(dock('done')).toEqual({title: 'Charged, in the dock', tone: 'good'});
+    expect(dock('charging', false)).toEqual({title: 'In the dock, not charging', tone: 'warn'});
+    expect(dock('charging', null)).toEqual({title: 'In the dock', tone: 'good'});
+    expect(dock('charging', true)).toEqual({title: 'Charging in the dock', tone: 'good'});
+    expect(dock('fault', true, 1)).toEqual({title: 'Emergency', tone: 'error'});
+  });
+
+  it("knows MowBite OS's calibration drive and the wait for the lanes by their state", () => {
+    expect(inCalibration({current_state: 'IDLE', current_sub_state: 'CALIBRATING'})).toBe(true);
     expect(inCalibration({current_state: 'IDLE', current_sub_state: ''})).toBe(false);
-    expect(statusText(driving, false, 'unknown')).toBe('Calibration drive running');
-  });
-  it('says MowBite OS drives straight ahead to find its heading', () => {
-    expect(statusText({current_state: 'IDLE', current_sub_state: 'ALIGNING', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Finding its heading');
-  });
-  it('says a MowBite OS that runs as no mower yet waits for the choice', () => {
-    expect(statusText({current_state: 'SETUP', current_sub_state: 'PLATFORM', emergency: 0, is_charging: 0}, false, 'unknown')).toBe('Choose the mower');
+    expect(planningLanes({current_state: 'PAUSED', current_sub_state: 'PLANNING'})).toBe(false);
   });
 });
 
 describe('dockText by the charger', () => {
-  const dock = (state: string, confirmed?: boolean | null) => dockText(chargeOf(state, 0, 50), confirmed);
+  const dock = (state: string, confirmed?: boolean | 'slow' | null) => dockText(chargeOf(state, 0, 50), confirmed);
   it('says a fault with a warning, not charging and unknown plainly, the other states of the firmware as charging', () => {
     for (const s of ['Fault', 'Error (Fault)', 'Comms Error', 'Charger Not Found', 'Charger Comms Error'])
       expect(dock(s)).toEqual({text: 'In the dock, charging error', warn: true});
@@ -87,12 +138,14 @@ describe('dockText by the charger', () => {
     expect(dock('Fault', true)).toEqual({text: 'In the dock, charging error', warn: true});
     expect(dock('Not Charging', false)).toEqual({text: 'In the dock, not charging', warn: true});
     expect(dock('Fast Charge (CC)', null)).toEqual({text: 'In the dock', warn: false});
+    // a small current only so far, no warning
+    expect(dock('Fast Charge', 'slow')).toEqual({text: 'Charging slowly in the dock', warn: false});
   });
 });
 
 describe('staleText', () => {
   it('says why what is shown is old, with the time of the last state', () => {
-    const link = {state: null, connected: true, stale: true, lastAt: 1793754213000, resuming: false, silent: false};
+    const link = {state: null, connected: true, stale: true, lastAt: 1793754213000, resuming: false, silent: false, unreachable: false};
     const t = clock(1793754213, true);
     expect(staleText({...link, connected: false})).toBe(`Connection lost, last data at ${t}`);
     expect(staleText({...link, silent: true})).toBe(`mower_logic hasn't sent its state since ${t}, the rest of OpenMower answers`);

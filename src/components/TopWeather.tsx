@@ -4,8 +4,14 @@ import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
 import {useWeather} from '@/hooks/useWeather';
 import {clock} from '@/lib/dates';
 import {fmt, tr} from '@/lib/i18n';
+import {holdMessages} from '@/lib/mqttClient';
 import {settingsStore} from '@/lib/settings';
+import {parentTab} from '@/lib/tabs';
+import Link from 'next/link';
+import {usePathname} from 'next/navigation';
 import {useMemo, useSyncExternalStore} from 'react';
+import {BackIcon} from './icons';
+import StatusBadge from './StatusBadge';
 import styles from './TopWeather.module.css';
 import WeatherIcon, {WEATHER_LABELS, weatherKind} from './WeatherIcon';
 
@@ -38,12 +44,52 @@ export default function TopWeather({away}: {away?: boolean}) {
   );
 }
 
-// a page's title with the weather on its right
-export function TitleRow({className, children}: {className?: string; children: React.ReactNode}) {
+// the arrow by the title of a page without a tab of its own, to the tab it belongs to (lib/tabs). a link like the tab
+// itself: what asks before a page is left asks here too
+function BackToTab() {
+  const tab = parentTab(usePathname());
+  if (!tab) return null;
   return (
-    <div className={[styles.row, className].filter(Boolean).join(' ')}>
-      {children}
-      <TopWeather />
+    <Link href={tab} className={styles.back} aria-label={tr('Back')} onNavigate={() => holdMessages()}>
+      <BackIcon size={22} />
+    </Link>
+  );
+}
+
+// a page's title with the mower's state next to it (StatusBadge) and the weather on its right. back: with the arrow to
+// its tab, the weather only where it fits beside the rest. more: what else stands by the title
+export function TitleRow({
+  className,
+  back,
+  reason,
+  still,
+  more,
+  children,
+}: {
+  className?: string;
+  back?: boolean;
+  reason?: boolean;
+  still?: boolean;
+  more?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={[styles.row, back ? styles.sub : '', className].filter(Boolean).join(' ')}>
+      {back && <BackToTab />}
+      <div className={styles.title}>
+        {children}
+        <StatusBadge reason={reason} still={still} />
+        {more}
+      </div>
+      {back ? (
+        <div className={styles.rest}>
+          <div>
+            <TopWeather />
+          </div>
+        </div>
+      ) : (
+        <TopWeather />
+      )}
     </div>
   );
 }
