@@ -1,13 +1,16 @@
 'use client';
 
-import {memo, useEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
+import {Fragment, isValidElement, memo, useEffect, useRef, useSyncExternalStore, type ReactNode} from 'react';
 import type {MapArea, Point} from '@/hooks/useMowerMap';
 import {containsPoint, polygonArea} from '@/lib/geometry';
-import {joinedOutlines, realEdges, standing, type MowerBody} from '@/lib/mowerBody';
+import {isPin, joinedOutlines, pinAt, realEdges, standing, type MowerBody} from '@/lib/mowerBody';
 import {autoMowAngle} from '@/lib/mowStripes';
 import {seasonOf, sunPosition, type Season} from '@/lib/sun';
+import {isSnow} from '@/lib/weatherCodes';
 import {drawThing, fillOf, fitKey, GardenDefs, gardenThings, inSquare, type Fit, type GardenThing as Thing, type Look, type Place} from './gardenLook';
 import {PICTURES} from './gardenPictures';
+import {WeatherPattern, type LawnWeather} from './gardenWeather';
+import {SCALING} from './mapIcons';
 import styles from './MapView.module.css';
 
 // what makes the garden map style come alive, each part switched on on its own in the map settings (all off by default):
@@ -247,27 +250,9 @@ export function LifeDefs({uid, m}: {uid: string; m: number}) {
             stroke={i % 2 ? '#335f29' : '#4e8a3d'}
             strokeWidth={0.012 * m}
             strokeLinecap="round"
-            style={{vectorEffect: 'none'}}
+            style={SCALING}
           />
         ))}
-      </pattern>
-      <pattern id={`${uid}frost`} patternUnits="userSpaceOnUse" width={0.4 * m} height={0.4 * m}>
-        <rect width={0.4 * m} height={0.4 * m} fill="rgba(235,245,255,.28)" />
-        {[
-          [0.05, 0.08],
-          [0.22, 0.04],
-          [0.33, 0.2],
-          [0.12, 0.27],
-          [0.28, 0.35],
-          [0.02, 0.36],
-        ].map(([x, y], i) => (
-          <circle key={i} cx={x * m} cy={y * m} r={0.014 * m} fill="rgba(255,255,255,.85)" />
-        ))}
-      </pattern>
-      <pattern id={`${uid}wet`} patternUnits="userSpaceOnUse" width={1.2 * m} height={1.2 * m} patternTransform="rotate(-30)">
-        <rect width={1.2 * m} height={1.2 * m} fill="rgba(70,110,170,.12)" />
-        <rect y={0.2 * m} width={1.2 * m} height={0.05 * m} fill="rgba(255,255,255,.12)" />
-        <rect y={0.75 * m} width={1.2 * m} height={0.03 * m} fill="rgba(255,255,255,.08)" />
       </pattern>
       <radialGradient id={`${uid}pool`}>
         <stop offset="0" stopColor="#000" />
@@ -314,6 +299,7 @@ const lawnDCache = new WeakMap<object, {key: string; value: string}>();
 const edgeCache = new WeakMap<object, {key: string; value: string}>();
 const edgePathsCache = new WeakMap<object, {key: string; value: EdgePaths}>();
 const lawnLineCache = new WeakMap<object, {key: string; value: string}>();
+const pointsCache = new WeakMap<object, {key: string; value: string}>();
 const sprinkleCache = new WeakMap<object, {key: string; value: Sprinkle[]}>();
 const jobCache = new WeakMap<object, {key: string; value: {there: string; back: string} | null}>();
 const pieceCache = new WeakMap<object, {key: string; value: {there: string; back: string}}>();
@@ -351,7 +337,7 @@ export function realEdgeLine(areas: MapArea[], body: MowerBody, fit: Fit, obstac
 // the real edges as MapView draws them: the lawns' line and the obstacles', and the lawn between the lines and the real
 // edges, outside the mowing areas (under the areas) and in the obstacles (over them). obstacles false: without theirs.
 // the same object again for the same areas, body and fit
-type EdgePaths = {line: string; lawnLine: string; obstacleLine: string; grassOutside: string; grassObstacles: string};
+export type EdgePaths = {line: string; lawnLine: string; obstacleLine: string; grassOutside: string; grassObstacles: string};
 export function edgePaths(areas: MapArea[], body: MowerBody, fit: Fit, obstacles = true): EdgePaths {
   return cached(edgePathsCache, areas, `${fitKey(fit)}|${obstacles}|${JSON.stringify(body)}`, () => {
     const at = svgAt(fit);
@@ -638,11 +624,14 @@ export interface LifeInput {
   lookClosed?: Record<string, boolean>;
   lookGrounds?: Record<string, string>;
   body?: MowerBody | null;
+  // how wide the blade cuts, m
+  blade?: number;
   fit: Fit;
   uid: string;
   now?: number;
   datum?: {lat: number; lon: number} | null;
-  weather?: {code: number; temp: number; raining: boolean} | null;
+  // snowDepth: lying snow in m
+  weather?: {code: number; temp: number; raining: boolean; snowing?: boolean; snowDepth?: number} | null;
   rain?: boolean;
   mower?: {x: number; y: number} | null;
   jobs?: LifeJob[] | null;
@@ -660,6 +649,9 @@ export interface LifeScene {
   long: boolean;
   defs: ReactNode;
   lawn: ReactNode;
+  // what the weather leaves on the lawn, and its layer: one at a time
+  weather: LawnWeather | null;
+  weatherLayer: ReactNode;
   things: ReactNode;
   stones: ReactNode;
   sky: ReactNode;
@@ -668,13 +660,23 @@ export interface LifeScene {
   covers: Cover[];
 }
 
+// in the grass mask 45 % white on black, over a lawn's own 45 % it stays that
+const FADED = '#737373';
 const FAR = {x: -10 * 400, y: -10 * 400, width: 21 * 400, height: 21 * 400};
 
+// what lies on the lawn: snow while it falls or lies there, else wet in the rain, else frost from 0° down. without the
+// weather only the rain sensor and a cold time (a winter's low sun)
+export function lawnWeather(weather: LifeInput['weather'], rain: boolean, cold: () => boolean): LawnWeather | null {
+  if (weather && (weather.snowing || isSnow(weather.code) || (weather.snowDepth ?? 0) >= 0.01)) return 'snow';
+  if (rain || weather?.raining) return 'wet';
+  return (weather ? weather.temp <= 0 : cold()) ? 'frost' : null;
+}
+
 // the garden's life in MapView's layers, null with none of it switched on. over the areas and their fills in this order:
-// lawn (the cuts, frost and snow, leaves or daisies, cut to the lawns), the real lawn in the obstacles, things (each with
-// its shadow, here instead of with its area), stones (the mowing edge along the lawns, their real edges' line is left out
-// then) and sky
-// (wet and the light over all of it), then the plan, the dock, the track and the mower
+// lawn (the cuts, leaves or daisies, cut to the lawns), the real lawn in the obstacles, weatherLayer (snow, rain or frost on
+// all that's grass), stones (the mowing edge along the lawns, their real edges' line is left out then), things (each with
+// its shadow, here instead of with its area) and sky (the light over all of it), then the plan, the dock, the track and
+// the mower
 export function lifeScene(s: LifeInput): LifeScene | null {
   const parts = lifeOf(s.garden);
   if (!parts.sun && !parts.season && !parts.edge && !parts.growth) return null;
@@ -726,16 +728,16 @@ export function lifeScene(s: LifeInput): LifeScene | null {
     }
   }
 
-  // the season on the lawn with the weather: frost in winter unless it's warmer than 3°, snow while it snows (wmo codes),
-  // wet in the rain. without the weather a winter's frost only while the sun is low or down
-  const weather = s.weather;
-  const snowing = !!weather && ((weather.code >= 71 && weather.code <= 77) || weather.code === 85 || weather.code === 86);
-  const frosty = season === 'winter' && (weather ? weather.temp <= 3 : (sun ?? sunPosition(place.lat, place.lon, new Date(now))).elevation < 12);
-  const wet = parts.season && (!!s.rain || !!weather?.raining);
+  const lying = parts.season
+    ? lawnWeather(s.weather, !!s.rain, () => season === 'winter' && (sun ?? sunPosition(place.lat, place.lon, new Date(now))).elevation < 12)
+    : null;
   const lawnSprinkles = parts.season ? cached(sprinkleCache, s.areas, season, () => sprinkles(lawns, obstacles, season)) : [];
   const light = sun ? lightOf(sun.elevation) : null;
   const castShadow = shadowOf(sun);
   const mower = s.mower ? square(s.mower) : null;
+  // how far the light round the mower reaches
+  const pool = 3.5 * m;
+  const lightMask = light?.dark && mower ? `url(#${uid}night)` : undefined;
 
   // the stones only along the lawns (the obstacles keep their line), none where two lawns meet, nor where a way, an
   // obstacle or an area not mowed lies against them or over them
@@ -759,9 +761,25 @@ export function lifeScene(s: LifeInput): LifeScene | null {
     angleOffset: s.angleOffset,
     angleAbsolute: s.angleAbsolute,
   });
+  const visible = bySize.filter((a) => !hidden.has(a.properties.type ?? ''));
+  // where grass is, for the cuts and the weather: the areas in the order they're drawn, white the ones filled with lawn or
+  // meadow (one switched off as faded as in MapView.module.css), black the ways and paving over them, and the lawn up to the real edges (where these are shown)
+  const grass = edgeLine === null || !s.body ? null : edgePaths(s.areas, s.body, fit, !hidden.has('obstacle'));
+  const isGrass = (a: MapArea) => {
+    const fill = fillOf(a, garden);
+    return fill === 'meadow' || (a.properties.type === 'mow' && fill !== null);
+  };
+  // what stands on a lawn switched off (the topmost one under its middle): the grass round it is as faded as the lawn
+  const faded = visible.filter((a) => {
+    if (!standing(a) || isPin(a)) return false;
+    const {x, y} = pinAt(a);
+    return visible.findLast((l) => l.properties.type === 'mow' && containsPoint(l.outline, x, y))?.properties.active === false;
+  });
+  const pointsText = (a: MapArea) => cached(pointsCache, a, fitKey(fit), () => a.outline.map(at).join(' '));
+  // a pattern's smallest size: in a big garden its drops would only be dots
+  const weatherM = Math.max(m, 15);
   // the things reaching over the others and the mower, of the areas shown
-  const shown = bySize
-    .filter((a) => !hidden.has(a.properties.type ?? ''))
+  const shown = visible
     .map((a) => garden.things.get(a.id))
     .filter((t): t is Thing => !!t && t.places.some((pl) => pl.over));
 
@@ -774,13 +792,36 @@ export function lifeScene(s: LifeInput): LifeScene | null {
         <clipPath id={`${uid}lawnClip`}>
           <path d={lawnD} clipRule="evenodd" />
         </clipPath>
+        <mask id={`${uid}grass`} maskUnits="userSpaceOnUse" {...FAR}>
+          {grass?.grassOutside && <path d={grass.grassOutside} fill="#fff" />}
+          {visible
+            .filter((a) => !isPin(a))
+            .map((a) => {
+              const points = pointsText(a);
+              return isGrass(a) ? (
+                <polygon key={a.id} points={points} fill={faded.includes(a) ? FADED : '#fff'} fillOpacity={a.properties.active === false ? 0.45 : undefined} />
+              ) : (
+                <polygon key={a.id} points={points} fill="#000" stroke="#000" />
+              );
+            })}
+          {grass?.grassObstacles && <path d={grass.grassObstacles} fill="#fff" />}
+          {grass?.grassObstacles && faded.length > 0 && <path d={grass.grassObstacles} fill={FADED} clipPath={`url(#${uid}faded)`} />}
+        </mask>
+        {faded.length > 0 && (
+          <clipPath id={`${uid}faded`}>
+            {faded.map((a) => (
+              <polygon key={a.id} points={pointsText(a)} />
+            ))}
+          </clipPath>
+        )}
+        {lying && <WeatherPattern uid={uid} kind={lying} m={weatherM} />}
       </defs>
     ),
     lawn: (
-      <g className={styles.gardenLife} clipPath={`url(#${uid}lawnClip)`}>
+      <g className={styles.gardenLife} clipPath={`url(#${uid}lawnClip)`} mask={`url(#${uid}grass)`}>
         {/* where the mower cut lately, fading as it grows back, and where it cuts now */}
         {(past.length > 0 || live.length > 0) && (
-          <g className={styles.cuts} strokeWidth={(s.body?.blade || 0.18) * m}>
+          <g className={styles.cuts} strokeWidth={(s.blade ?? 0.18) * m}>
             {past.map((c) => (
               <g key={c.id} opacity={c.opacity}>
                 <path className={styles.cutThere} d={c.there} />
@@ -795,22 +836,48 @@ export function lifeScene(s: LifeInput): LifeScene | null {
             ))}
           </g>
         )}
-        {parts.season && (frosty || snowing) && <path d={lawnD} fillRule="evenodd" fill={`url(#${uid}frost)`} />}
-        {parts.season && snowing && <path d={lawnD} fillRule="evenodd" fill="rgba(255,255,255,.5)" />}
         {lawnSprinkles.map((sp, i) => drawSprinkle({...sp, ...square(sp)}, m, season, i))}
       </g>
     ),
-    things: bySize
-      .filter((a) => !hidden.has(a.properties.type ?? ''))
-      .map((a) => {
-        const thing = garden.things.get(a.id);
-        if (!thing) return null;
-        const shade = castShadow ? thingShadow(thing.look, biggest(thing.places), castShadow, m) : null;
-        return <GardenThing key={'t' + a.id} uid={uid} thing={thing} off={a.properties.active === false} shade={shade} part="ground" />;
-      }),
-    canopies: shown.map((thing) => (
-      <GardenThing key={'c' + thing.id} uid={uid} thing={thing} off={s.areas.find((a) => a.id === thing.id)?.properties.active === false} part="over" />
-    )),
+    weather: lying,
+    weatherLayer: lying && (
+      <g className={styles.gardenLife} mask={`url(#${uid}grass)`}>
+        <rect {...FAR} fill={`url(#${uid}weather)`} />
+        {/* the snow's edge along the lawns, the mask leaves its inner half */}
+        {lying === 'snow' && (
+          <path
+            d={edgeLine ?? lawnLine(lawns, s.areas, fit)}
+            fill="none"
+            stroke="#93aecb"
+            strokeOpacity="0.75"
+            strokeWidth={0.14 * weatherM}
+            style={SCALING}
+          />
+        )}
+      </g>
+    ),
+    things: visible.map((a) => {
+      const thing = garden.things.get(a.id);
+      if (!thing) return null;
+      const shade = castShadow ? thingShadow(thing.look, biggest(thing.places), castShadow, m) : null;
+      return <GardenThing key={'t' + a.id} uid={uid} thing={thing} off={a.properties.active === false} shade={shade} part="ground" />;
+    }),
+    canopies: shown.map((thing) => {
+      const crown = <GardenThing uid={uid} thing={thing} off={s.areas.find((a) => a.id === thing.id)?.properties.active === false} part="over" />;
+      // the crowns lie over the sky's light: once more in its color, so they get dark with the garden. the light round the
+      // mower only on the ones it reaches, the others aren't painted again with every position
+      const lit = mower && thing.places.some((pl) => pl.over && Math.hypot(pl.cx - mower.x, pl.cy - mower.y) < pool + Math.hypot(pl.w, pl.h));
+      return (
+        <Fragment key={'c' + thing.id}>
+          {crown}
+          {light && (
+            <g className={styles.crownLight} color={light.color} opacity={light.opacity} mask={lit ? lightMask : undefined}>
+              {crown}
+            </g>
+          )}
+        </Fragment>
+      );
+    }),
     covers: coversOf(shown),
     stones: stonesD ? (
       <>
@@ -829,22 +896,24 @@ export function lifeScene(s: LifeInput): LifeScene | null {
     ) : null,
     sky: (
       <>
-        {wet && <rect className={styles.gardenLight} {...FAR} fill={`url(#${uid}wet)`} />}
         {light && (
           <>
             {light.dark && mower && (
               <mask id={`${uid}night`} maskUnits="userSpaceOnUse" {...FAR}>
                 <rect {...FAR} fill="#fff" />
-                <circle cx={mower.x} cy={mower.y} r={3.5 * m} fill={`url(#${uid}pool)`} />
+                <circle cx={mower.x} cy={mower.y} r={pool} fill={`url(#${uid}pool)`} />
               </mask>
             )}
-            <rect className={styles.gardenLight} {...FAR} fill={light.color} opacity={light.opacity} mask={light.dark && mower ? `url(#${uid}night)` : undefined} />
+            <rect className={styles.gardenLight} {...FAR} fill={light.color} opacity={light.opacity} mask={lightMask} />
           </>
         )}
       </>
     ),
   };
 }
+
+// the pictures of a list without the one under this key (the garden's life lists them keyed by their area)
+export const withoutKey = (nodes: ReactNode, key: string) => (Array.isArray(nodes) ? nodes.filter((n) => !(isValidElement(n) && n.key === key)) : nodes);
 
 // ---- the garden without its life as MapView draws it, for the home assistant card (mowbite-art.js gardenAreas)
 

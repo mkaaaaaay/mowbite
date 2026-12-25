@@ -4,7 +4,7 @@ import {useGroupOpen} from '@/hooks/useGroupOpen';
 import {useDocked} from '@/hooks/useMowerState';
 import {useSure} from '@/hooks/useSure';
 import {useUpdaterStatus} from '@/hooks/useUpdaterStatus';
-import {requestSound, stateLine} from '@/lib/autoUpdate';
+import {notTaken, requestSound, stateLine} from '@/lib/autoUpdate';
 import {tr, useLang} from '@/lib/i18n';
 import {
   OWN_FILE,
@@ -91,7 +91,7 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
       setSent({before, lines});
       again();
     } catch {
-      setError(tr("Not saved: the updater didn't accept the change. If MowBite or the updater on the mower is older than this app, update it first."));
+      setError(notTaken());
     } finally {
       setBusy(false);
     }

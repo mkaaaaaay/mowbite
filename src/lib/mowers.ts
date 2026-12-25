@@ -1,3 +1,4 @@
+import {awayStore, NotFromAway, whenReached, type AwayAddress} from './away';
 import {leaveFirst} from './leaving';
 import type {SetupWifiGesture} from './mowerOs';
 import {isApp} from './native';
@@ -40,17 +41,35 @@ export function portOf(text: string): number | null {
 export const addressPortBad = (input: string) => !!ADDRESS.exec(input.trim())?.[2] && parseAddress(input)?.port === null;
 
 export function appMowers(): OtherMower[] {
+  return parseMowers(storedMowers());
+}
+export function parseMowers(text: string): OtherMower[] {
   try {
-    return JSON.parse(localStorage.getItem(APP_KEY) ?? '[]');
+    return JSON.parse(text);
   } catch {
     return [];
   }
+}
+
+// the list as it's stored, told to who shows it when it changes here (hooks/useAppMowers)
+const listeners = new Set<() => void>();
+export function storedMowers(): string {
+  try {
+    return localStorage.getItem(APP_KEY) ?? '[]';
+  } catch {
+    return '[]';
+  }
+}
+export function onAppMowers(l: () => void): () => void {
+  listeners.add(l);
+  return () => void listeners.delete(l);
 }
 
 export function saveAppMowers(list: OtherMower[]) {
   try {
     localStorage.setItem(APP_KEY, JSON.stringify(list));
   } catch {}
+  listeners.forEach((l) => l());
 }
 
 // the mowers there are to switch to: the phone's list in the app, the shared one on a mower
@@ -224,7 +243,8 @@ export function mowerByAddress(api: string, list: OtherMower[]): OtherMower | un
   return onHost.find((m) => appPort(m) === port) ?? (onHost.length === 1 ? onHost[0] : undefined);
 }
 
-// where the selected mower's MowBite answers (sensor history, backups, schedule)
+// where the selected mower's MowBite answers at home (sensor history, backups, schedule), what's kept for it goes by this
+// from away too: mowerFetch takes the address
 export function apiBase(): string {
   if (typeof window === 'undefined') return '';
   const m = selectedMower();
@@ -237,5 +257,22 @@ export const pageFromMower = () => !isApp() && !apiBase();
 // a request to the selected mower's MowBite, the demo mower answers it itself
 export async function mowerFetch(url: string, init?: RequestInit): Promise<Response> {
   if (isDemo()) return (await import('./demo/api')).demoFetch(url, init);
-  return fetch(url, init);
+  const m = selectedMower();
+  if (!m?.away) return fetch(url, init);
+  // with a second address it's first known over which one the mower answers. there nothing is changed on one that isn't
+  // known to be the one entered, and nothing read of one that isn't told yet
+  await whenReached();
+  const away = awayStore.get();
+  if (!away) return fetch(url, init);
+  if (away.who !== 'known' && (away.who !== 'look' || (init?.method ?? 'GET') !== 'GET')) throw new NotFromAway();
+  const base = apiBase();
+  return fetch(url.startsWith(base) ? mowerBase({...m, host: away.address.host}) + url.slice(base.length) : url, init);
+}
+
+// the second address of a mower in the app's list entered, changed or taken out (undefined): the one looked at takes it with the
+// next try to connect. out: the owner took it out, not the app
+export function enterAway(id: string, away: AwayAddress | undefined, out = !away) {
+  const change = (m: OtherMower): OtherMower => ({...m, away, noAway: !out ? undefined : m.away?.auto ? m.away.host : m.noAway});
+  saveAppMowers(appMowers().map((m) => (m.id === id ? change(m) : m)));
+  if (viewed?.id === id) viewed = change(viewed);
 }

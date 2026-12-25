@@ -207,6 +207,25 @@ describe('the demo mower', () => {
     expect(await d.rpc<unknown[]>(RPC.jobs)).toHaveLength(5);
   });
 
+  it('stays where it is when its undocking is stopped, the job waits', async () => {
+    const d = world();
+    const stopped = d.state();
+    d.act(ACTION.goHome);
+    d.pass(120);
+    d.act(ACTION.startMowing);
+    d.pass(2, 1);
+    d.act(ACTION.abortUndocking);
+    const {pose} = d.state();
+    expect(d.state()).toMatchObject({current_state: 'IDLE', is_charging: 0});
+    d.pass(60);
+    expect(d.state()).toMatchObject({current_state: 'IDLE', pose: {x: pose.x, y: pose.y}});
+    const today = await d.rpc<{type: string}[]>(RPC.events, {date: '20260615'});
+    expect(today.at(-1)).toMatchObject({type: 'STATE', state: 'IDLE'});
+    d.act(ACTION.startMowing);
+    d.pass(120);
+    expect(d.state()).toMatchObject({current_state: 'MOWING', current_area: stopped.current_area});
+  });
+
   it('skips the area on the way back to where the job stopped', () => {
     const d = world();
     const stopped = d.state();

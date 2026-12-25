@@ -2,6 +2,7 @@
 
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -13,7 +14,6 @@ import {
   sizesBody,
   withModelOutline,
   type MowerSizes,
-  type Outline,
 } from '@/lib/mowerBody';
 import {PARAM} from '@/lib/openmower';
 import {saveSettings, settingsStore, type Settings} from '@/lib/settings';
@@ -184,7 +184,7 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} onClick={toRectangle}>
+          <button className={styles.linkButton} data-flat onClick={toRectangle}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -194,6 +194,7 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             onClick={() => {
               setOutline(offered.outline ?? null);
               save(offered.outline ?? null);

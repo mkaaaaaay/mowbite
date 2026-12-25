@@ -1,6 +1,6 @@
 import type {DemoLogin} from '@/lib/demo/auth';
 import type {Page} from '@playwright/test';
-import {demoDocked, demoEmergency, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoEmergency, demoFlag, demoFlagNow, demoWith, expect, settings, SIM, tab, test} from './app';
 
 // MowBite OS's login (FP56) on the demo mower with window.mowbiteDemoLogin (lib/demo/auth): 'set' starts with this password
 const PASSWORD = 'demo password';
@@ -17,13 +17,6 @@ async function mower<K extends keyof DemoLogin>(page: Page, what: K, ...args: Pa
   ) as Promise<ReturnType<DemoLogin[K]>>;
 }
 const layer = (page: Page) => page.locator('[data-login-layer]');
-// to a group of the settings within the app: loading a page anew starts the demo mower over, its accounts gone
-async function settings(page: Page, group: string) {
-  await tab(page, '/settings').click();
-  await expect(page.getByRole('heading', {level: 1, name: 'Settings'})).toBeVisible();
-  await page.evaluate((h) => (window.location.hash = h), group);
-  await expect(page.locator(`details#${group}`)).toHaveAttribute('open', '');
-}
 const sheet = (page: Page, name: string) => page.getByRole('dialog', {name});
 
 async function signIn(page: Page, password = PASSWORD, name?: string) {
@@ -47,8 +40,27 @@ async function confirmWith(page: Page, purpose: string, password = PASSWORD) {
   await s.getByRole('button', {name: 'Confirm'}).click();
 }
 
+// the password's five minutes ended by hand
+const lock = (page: Page) => page.getByRole('status').filter({hasText: 'Password confirmed'}).getByRole('button', {name: 'Lock'}).click();
+
 test.describe("MowBite OS's login", () => {
   test.skip(SIM, 'the demo mower only');
+
+  test('offered in the setup while it is off, until skipped', async ({page}) => {
+    await demoWith(page, 'Os', 'Login', 'Setup');
+    await page.goto('/setup/');
+    const note = sheet(page, 'Login recommended');
+    await note.getByRole('button', {name: 'Later'}).click();
+    const line = page.locator('[data-own="login"]');
+    await expect(line).toContainText('Turn on login?');
+    await expect(line.getByRole('link')).toHaveAttribute('href', /\/settings\/?#login$/);
+    await page.screenshot({path: test.info().outputPath('setup-login.png'), fullPage: true});
+    await line.getByRole('button', {name: 'Skip'}).click();
+    await expect(line).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole('region', {name: 'Setup'})).toBeVisible();
+    await expect(line).toHaveCount(0);
+  });
 
   test('the note once, then turning the login on at the mower and signed in', async ({page}) => {
     await demoWith(page, 'Os', 'Login');
@@ -311,7 +323,7 @@ test.describe("MowBite OS's login", () => {
     await expect(l).toContainText('The mower carries on as before, without a login.');
     await expect(l).toContainText('MowBite OS needs an update first. Update it in Settings › Software and data › Updates, then turn the login on.');
     await expect(l).not.toContainText('Details:');
-    await expect(l).not.toContainText('make a support package');
+    await expect(l).not.toContainText('create a support package');
     await expect(l.getByRole('button', {name: 'Try again'})).toHaveCount(0);
     expect((await mower(page, 'inspect')).state).toBe('open');
     await l.getByRole('button', {name: 'Cancel'}).click();
@@ -505,7 +517,7 @@ test.describe("MowBite OS's login", () => {
     await row.getByRole('button', {name: 'Tap again to remove'}).click({delay: 700});
     await expect(sms).toHaveAttribute('data-sms', '0');
     // locked: held back again
-    await page.getByRole('status').filter({hasText: 'Password confirmed'}).getByRole('button', {name: 'Lock'}).click();
+    await lock(page);
     await expect(sms).toContainText('Numbers set up: 0');
   });
 
@@ -515,14 +527,100 @@ test.describe("MowBite OS's login", () => {
     const group = page.locator('#notify');
     await expect(group).toContainText('The login is on. To see the topic and phones or to change something, the app asks for the password once.');
     await expect(group).toContainText('Topic · set');
-    await expect(group.getByRole('textbox', {name: 'Topic'})).toHaveCount(0);
+    const topic = group.locator('[data-topic]');
+    await expect(topic).toHaveCount(0);
     await group.getByRole('button', {name: 'Show/Change'}).click();
     await confirmWith(page, 'To see the topic.');
-    await expect(group.getByRole('textbox', {name: 'Topic'})).toHaveValue('mowbite-demo-k3v8q2');
-    // locked: held back again
-    await page.getByRole('status').filter({hasText: 'Password confirmed'}).getByRole('button', {name: 'Lock'}).click();
+    await expect(topic).toHaveText('mowbite-demo-k3v8q2');
+    const advanced = page.locator('#notify-more');
+    await advanced.locator('> summary').click();
+    await expect(advanced.getByLabel('Topic', {exact: true})).toHaveValue('mowbite-demo-k3v8q2');
+    // locked: held back again, its server and token too
+    await lock(page);
     await expect(group).toContainText('Topic · set');
-    await expect(group.getByRole('textbox', {name: 'Topic'})).toHaveCount(0);
+    await expect(topic).toHaveCount(0);
+    for (const field of ['Topic', 'ntfy server', 'Access token (optional)']) await expect(advanced.getByLabel(field, {exact: true})).toHaveCount(0);
+    await expect(advanced.getByLabel('Name in the messages')).toBeVisible();
+  });
+
+  test('push messages switched on: the topic held back stays, a new one comes only after the password', async ({page}) => {
+    await signedIn(page);
+    await settings(page, 'notify');
+    const group = page.locator('#notify');
+    const power = group.getByRole('switch', {name: 'Send push messages'});
+    const topic = group.locator('[data-topic]');
+    await expect(power).toBeChecked();
+    await power.click();
+    await confirmWith(page, 'To change push messages.');
+    await expect(power).not.toBeChecked();
+    await lock(page);
+    await power.click();
+    await confirmWith(page, 'To change push messages.');
+    await expect(topic).toHaveText('mowbite-demo-k3v8q2');
+    // without one: nowhere to send to, off
+    await page.locator('#notify-more > summary').click();
+    const field = page.locator('#notify-more').getByLabel('Topic', {exact: true});
+    await field.fill('');
+    await field.press('Enter');
+    await expect(group).toContainText('Saved. No topic, no messages.');
+    await expect(power).not.toBeChecked();
+    await lock(page);
+    await power.click();
+    await sheet(page, 'Confirm password').getByRole('button', {name: 'Cancel'}).click();
+    await expect(group.getByRole('alert')).toHaveText('Canceled');
+    await expect(power).not.toBeChecked();
+    await power.click();
+    await confirmWith(page, 'To change push messages.');
+    await expect(topic).toHaveText(/^mowbite-[a-z0-9]{18}$/);
+    await expect(power).toBeChecked();
+  });
+
+  test('a name for the push messages typed as the page or its fold goes: nobody asks for the password then', async ({page}) => {
+    await signedIn(page);
+    const name = page.locator('#notify-more').getByLabel('Name in the messages');
+    const line = page.locator('#notify-more > summary');
+    const open = async () => {
+      await settings(page, 'notify');
+      await expect(line).toBeVisible();
+      if (!(await name.isVisible())) await line.click();
+    };
+    const notAsked = async () => {
+      await page.waitForTimeout(500);
+      await expect(sheet(page, 'Confirm password')).toHaveCount(0);
+    };
+    await open();
+    const before = await name.inputValue();
+    await name.fill('Bob');
+    await line.click();
+    await expect(line).toContainText('The password is needed again for this.');
+    await notAsked();
+    await line.click();
+    await expect(name).toHaveValue('Bob');
+    await name.fill('Eve');
+    await tab(page, '/schedule').click();
+    await notAsked();
+    await open();
+    await expect(name).toHaveValue(before);
+    await name.fill('Bob');
+    await page.evaluate(() => window.history.go(-2));
+    await expect(line).toHaveCount(0);
+    await notAsked();
+    await open();
+    await expect(name).toHaveValue(before);
+    // confirmed already, it is saved
+    await page.locator('#notify').getByRole('button', {name: 'Show/Change'}).first().click();
+    await confirmWith(page, 'To see the topic.');
+    await expect(sheet(page, 'Confirm password')).toHaveCount(0);
+    // back before a slow mower answered: the page waits for what was saved
+    await page.evaluate(() => {
+      const was = window.setTimeout;
+      window.setTimeout = ((f: () => void, ms = 0) => was(f, ms + 700)) as typeof window.setTimeout;
+    });
+    await name.fill('Bob');
+    await page.evaluate(() => window.history.go(-2));
+    await expect(line).toHaveCount(0);
+    await open();
+    await expect(name).toHaveValue('Bob');
   });
 
   test('a new password at the mower, Home Assistant signed out with it after the password once more', async ({page}) => {
@@ -534,7 +632,7 @@ test.describe("MowBite OS's login", () => {
     await confirmWith(page, 'To create an access for Home Assistant.');
     await sheet(page, 'Create access for Home Assistant').getByRole('button', {name: 'Create'}).click();
     await sheet(page, 'Access for Home Assistant').getByRole('button', {name: 'Done'}).click();
-    await page.getByRole('status').filter({hasText: 'Password confirmed'}).getByRole('button', {name: 'Lock'}).click();
+    await lock(page);
     await group.getByRole('button', {name: 'Forgot the password?'}).click();
     const l = layer(page);
     await l.getByRole('button', {name: 'Next'}).click();

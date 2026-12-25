@@ -36,7 +36,6 @@
 }
 
 .more summary {
-  cursor: pointer;
   font-size: 13px;
   color: var(--text-secondary);
   margin: 4px 0 8px;

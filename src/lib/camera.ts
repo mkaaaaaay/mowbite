@@ -3,6 +3,7 @@ import {tr} from './i18n';
 import {isDemo} from './mowers';
 import {RPC} from './openmower';
 import {callRpc} from './rpc';
+import {upperFirst} from './text';
 
 // the cameras of a mower with MowBite OS (camera.*, masterplan 3.9): a list with whether each one can show a picture
 // now and why not, and a stream of one for a single connection. at most two watch at a time over all cameras, the
@@ -54,7 +55,7 @@ export const SETTLE_MS = 300;
 // a stream turned down because two watch already is asked for once more after this, quietly
 export const BUSY_RETRY_MS = 1500;
 
-const POSITIONS: Record<CameraPosition, string> = {
+export const POSITIONS: Record<CameraPosition, string> = {
   front: 'Front camera',
   left: 'Left side camera',
   right: 'Right side camera',
@@ -109,8 +110,7 @@ export const streamChanged = (before: Camera, after: Camera) =>
 
 // why it shows no picture, in words on their own line
 export function cameraReason(reason?: string, message?: string): string {
-  const text = reasonText({id: '', t: 0, type: 'CAMERA_REFUSED', reason: reason || 'NO_SIGNAL', ...(message ? {message} : {})});
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return upperFirst(reasonText({id: '', t: 0, type: 'CAMERA_REFUSED', reason: reason || 'NO_SIGNAL', ...(message ? {message} : {})}));
 }
 
 // the first the mower offers that this app plays: webrtc needs RTCPeerConnection (in browsers and the app's webview)

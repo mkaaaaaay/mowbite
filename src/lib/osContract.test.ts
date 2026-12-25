@@ -8,7 +8,7 @@ import {MANUAL} from './manualMowing';
 import {onOs, PARAM_FIELDS, paramField} from './mowerParams';
 import {defaultNotify, NOTIFY_EVENTS, toOs} from './notify';
 import {COMMAND, DOCK_TEST_RUNS, RPC, TOPIC} from './openmower';
-import {DOCK_CAUSES, DOCK_DETAILS, DOCK_TEST_CAUSES, EMERGENCY_BITS, GUIDED, EMERGENCY_HIDE, EMERGENCY_TEXT, EVENTS, NOT_DRIVEN, REASONS, pick} from './reasonTexts';
+import {DOCK_CAUSES, DOCK_DETAILS, DOCK_TEST_CAUSES, EMERGENCY_BITS, GUIDED, EMERGENCY_HIDE, EMERGENCY_TEXT, EVENTS, HOTSPOT_HELD, LEFT_OUT, NOT_DRIVEN, REASONS, REMOTE_HELD, SETTING_CHANGES, UNATTENDED, pick} from './reasonTexts';
 import {READY_TEXT, scheduleLogText} from './schedule';
 import {ORIGIN_TEXT} from './osUpdate';
 import {MAX_NOTE, PIECE_BYTES} from './incidentLimits';
@@ -18,14 +18,15 @@ import {SHAPE_KINDS, SHAPE_LIMITS} from './robotShape';
 import {IMAGE_BYTES, KEEP_LIMIT_MS, KEEP_MS, OPEN_SCREENS, ROLE_NAMES, SAFETY_WHY, SKIP_TEXT} from './setup';
 import {PARTS} from './stats';
 import {ACTIVITIES} from './stops';
+import {waitingText} from './waiting';
 
 // MowBite OS's interface (system.api) as its owner has it, copied from the commit below. a newer one: copy it from
 // there over os-api.schema.json and put its commit and checksum here, the tests then say which words are missing
 const PINNED = {
   repo: 'mkaaaaaay/mowbite-os',
-  path: 'src/mowbite_api/api.schema.json',
-  commit: '1891702ce34e68abf3beffc8f8799023c1b57008',
-  sha256: 'f3b14db5de0ec005e95adc9e51a9d2be0ebe9cfdeac74c149cb194a6dc971a90',
+  path: 'src/mowbite_api/schema/api-132.schema.json',
+  commit: '767405e61e19e56f9cc1ad943d67b62f930c989d',
+  sha256: 'ceb1f61144a60c3bfbd8a87d29abba09f952fb64fe58478dd5dd6ec15f8018a7',
 };
 const raw = readFileSync(join(__dirname, 'os-api.schema.json'));
 // a reason's rating, when: another one for these values of the event's fields
@@ -47,7 +48,6 @@ const api = JSON.parse(raw.toString()) as {
 // the OS's methods the app doesn't offer (yet), each with why. a new method in the contract stays red until the app
 // calls it or it is put here
 const NOT_OFFERED: Record<string, string> = {
-  'sensors.list': 'the sensors come over MQTT (sensor_infos/json)',
   'rpc.ping': 'rpc.methods already tells whether it answers',
   'system.api': "the app has its copy of the contract here and reads the api's number from system.info",
   'system.hold': "the updater's, it holds restarts while it works",
@@ -55,6 +55,7 @@ const NOT_OFFERED: Record<string, string> = {
   'host.hardware': "the setup program's step hardware asks the host to switch the drivers on; off isn't offered",
   'vision.obstacles.label': 'to come: saying what an entry really is, for checking the model by hand',
   'sound.login_tone': "mowbite-host's, it plays the login's tones on the OS's speaker",
+  'host.remote_get': 'mowbite/host/remote keeps the same',
   'host.kernel_probe': "the installer's, it starts the kernel it wrote for a test once",
 };
 // what the app calls on a mower; planner.* is the MowBite Planner's, not the OS's
@@ -66,13 +67,24 @@ const osMethods = Object.keys(api['x-methods']);
 // decided for a later api and in the app already, not in the pinned copy yet: TOO_SHORT (a sound under 0.2 s, the
 // phone says it), the quiet times of the lights and the sounds (api 82, shown only where the lists have them). one the
 // copy has is red until it's taken out here. The hotspot's methods are the OS's decided interface (lib/hotspot)
-const AHEAD: Record<'reasons' | 'events' | 'methods' | 'variants', string[]> = {
+const AHEAD: Record<'reasons' | 'events' | 'methods' | 'variants' | 'words', string[]> = {
   reasons: ['TOO_SHORT'],
   events: [],
   methods: [],
   // a reason's variant for one event, as 'EVENT REASON'
   variants: [],
+  // as 'TYPE REASON', worded anew here first
+  words: ['REMOTE_ACCESS FAILED', 'REMOTE_ACCESS NO_BROKER', 'REMOTE_ACCESS NO_FIREWALL', 'REMOTE_ACCESS NO_TUN', 'DOCKING UNATTENDED'],
 };
+
+// what the contract says of keeping the log, and the app of its support package. [theirs, ours]
+const LOG_WORDS = [
+  ['If it stays so, keep the log for a report.', 'If this continues, create a support package.'],
+  ['Keep the log for a report.', 'Create a support package.'],
+  ['Bleibt es dabei, sichere das Protokoll für eine Meldung.', 'Bleibt es dabei, erstelle ein Support-Paket.'],
+  ['Sichere das Protokoll für eine Meldung.', 'Erstelle ein Support-Paket.'],
+] as const;
+const ours = (text: string) => LOG_WORDS.reduce((t, [theirs, mine]) => t.replace(theirs, mine), text);
 
 // events only OpenMower or the planner send
 const NOT_OS = ['GPS', 'FULLY_CHARGED', 'NAVIGATION_ERROR', 'LEFTOVERS_ARMED'];
@@ -115,6 +127,17 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
       }
   });
 
+  // (a reason of the same name can mean something else in another event)
+  it("has the Wi-Fi extender's and the kernel's words for a reason only there", () => {
+    const ofKernel = new Set(Object.entries(groups).flatMap(([type, reasons]) => (type.startsWith('KERNEL_') ? Object.keys(reasons) : [])));
+    for (const [type, reasons] of Object.entries(groups))
+      for (const reason of Object.keys(reasons)) {
+        const words = pick(REASONS[reason], {type, reason});
+        if (type !== 'HOTSPOT') expect(HOTSPOT_HELD[reason] ?? [], `${type} ${reason}`).not.toContain(words);
+        if (ofKernel.has(reason) && !type.startsWith('KERNEL_')) expect(words?.en, `${type} ${reason}`).not.toMatch(/kernel/);
+      }
+  });
+
   it("has the catalog's words for each cause and detail of the dock camera and the docking test, in german too", () => {
     type Texts = Record<string, Record<'en' | 'de', {name: string; help: string; fix: string}>>;
     for (const type of ['DOCKING_RETRY', 'DOCKING_FAILED']) {
@@ -131,21 +154,65 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
       const details = props.detail['x-texts']!;
       expect(Object.keys(DOCK_DETAILS).sort(), type).toEqual(Object.keys(details).sort());
       for (const [d, t] of Object.entries(details)) {
-        const want = Object.fromEntries((['name', 'help', 'fix'] as const).flatMap((f) => (t.en[f] ? [[f, t.en[f]]] : [])));
+        const want = Object.fromEntries((['name', 'help', 'fix'] as const).flatMap((f) => (t.en[f] ? [[f, ours(t.en[f])]] : [])));
         expect(DOCK_DETAILS[d], d).toEqual(want);
-        for (const f of ['name', 'help', 'fix'] as const) if (t.en[f]) expect(de[t.en[f]], `${d} ${f}`).toBe(t.de[f]);
+        for (const f of ['name', 'help', 'fix'] as const) if (t.en[f]) expect(de[ours(t.en[f])], `${d} ${f}`).toBe(ours(t.de[f]));
       }
     }
   });
 
-  it("says the catalog's help and fix for the refusals of the modem and the eSIM, in german too", () => {
+  it("says the catalog's help and fix for the refusals of the modem and the eSIM and for the kernel, in german too", () => {
     type Texts = Record<'en' | 'de', {help: string; fix: string}>;
-    const said = (t: {help: string; fix: string}) => `${t.help.charAt(0).toLowerCase()}${t.help.slice(1)} ${t.fix}`.replace(/\.$/, '');
-    for (const reason of ['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED']) {
-      const {texts} = groups.UPDATE_REFUSED[reason] as Rating & {texts: Texts};
-      const en = pick(REASONS[reason], {type: 'UPDATE_REFUSED', reason})!.en;
-      expect([en, de[en]], reason).toEqual([said(texts.en), said(texts.de)]);
+    const said = (t: {help: string; fix: string}) => ours(`${t.help.charAt(0).toLowerCase()}${t.help.slice(1)} ${t.fix}`);
+    const told = [
+      ...['MODEM_FAILED', 'ESIM_FAILED', 'NOT_FOUND', 'PROTECTED', 'KERNEL_CONFIRM_NEEDED'].map((r) => ['UPDATE_REFUSED', r]),
+      ['UPDATE', 'KERNEL_WRITE_FAILED'],
+      ...['KERNEL_FALLBACK', 'KERNEL_FELL_BACK'].flatMap((type) => Object.keys(groups[type]).map((r) => [type, r])),
+    ];
+    for (const [type, reason] of told) {
+      const {texts} = groups[type][reason] as Rating & {texts: Texts};
+      const en = pick(REASONS[reason], {type, reason})!.en;
+      expect([en, de[en]], `${type} ${reason}`).toEqual([said(texts.en), said(texts.de)]);
     }
+  });
+
+  it('still says to keep the log, else LOG_WORDS can go', () => {
+    const said = JSON.stringify(groups);
+    for (const [theirs] of LOG_WORDS) expect(said, theirs).toContain(theirs);
+  });
+
+  const sameWords = (type: string, reason: string, words: Record<string, string>) => {
+    const {texts} = groups[type][reason] as Rating & {texts: Record<'en' | 'de', Record<string, string>>};
+    const here = Object.fromEntries(Object.entries(words).map(([f, en]) => [f, [en, de[en]]]));
+    const there = Object.fromEntries(Object.keys(words).map((f) => [f, [texts.en[f], texts.de[f]]]));
+    if (!AHEAD.words.includes(`${type} ${reason}`)) return expect(here, `${type} ${reason}`).toEqual(there);
+    expect(Object.values(here).filter(([, german]) => !german), `${type} ${reason}`).toEqual([]);
+    expect(here, 'take it out of AHEAD').not.toEqual(there);
+  };
+  it("has the catalog's words for each setting an update changed and each piece left out, in german too", () => {
+    for (const [type, said] of Object.entries({SETTING_CHANGED: SETTING_CHANGES, PIECE_LEFT_OUT: LEFT_OUT})) {
+      // (left out by hand needs no more words)
+      expect(Object.keys(said).sort(), type).toEqual(Object.keys(groups[type]).filter((r) => r !== 'MANUAL').sort());
+      for (const [reason, words] of Object.entries(said)) sameWords(type, reason, words);
+    }
+  });
+
+  it("has the catalog's words for each reason the way from away is held or isn't there, in german too", () => {
+    expect(Object.keys(REMOTE_HELD).sort()).toEqual(Object.keys(groups.REMOTE_ACCESS).sort());
+    for (const [reason, words] of Object.entries(REMOTE_HELD)) sameWords('REMOTE_ACCESS', reason, words);
+  });
+
+  it("has the catalog's words for going home with nobody at it, in german too", () => {
+    sameWords('DOCKING', 'UNATTENDED', UNATTENDED);
+  });
+
+  it('says why a start or the way home by itself was called off, for each cause, and what it waits for', () => {
+    type Enums = {properties: Record<string, {enum: string[]}>};
+    for (const type of ['SCHEDULE_START_CANCELED', 'CONTINUE_CANCELED', 'HOME_CANCELED'])
+      for (const source of (api.$defs[`event.${type}`] as Enums).properties.source.enum)
+        expect(pick(EVENTS[type].variants, {source})?.when, `${type} ${source}`).toEqual({source});
+    const waits = (api.$defs.robot_state as {properties: {waiting: Enums}}).properties.waiting.properties.for.enum;
+    for (const what of waits) expect(waitingText({for: what, since: 0, from: 1, until: 2}, true, 0), what).toBeTruthy();
   });
 
   it('says what led the mower in, for each guide', () => {
@@ -172,8 +239,8 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     // answers come under the client's own id and the login's state goes to everyone
     const own: string[] = [TOPIC.rpcResponse, TOPIC.authStatus, TOPIC.authResponse, TOPIC.stopResponse];
     const written: string[] = [TOPIC.action, TOPIC.teleop, TOPIC.rpcRequest, TOPIC.stop, TOPIC.authRequest, TOPIC.authSession];
-    // the planner's recording for a calibration under OpenMower
-    const notOs: string[] = [TOPIC.plannerCalib];
+    // the planner's recording for a calibration and the watch over the blade of mowing by hand, under OpenMower
+    const notOs: string[] = [TOPIC.plannerCalib, TOPIC.bladeKeep, TOPIC.bladeOff];
     const readable = (t: string) => api['x-topics'].some((f) => f === t || (f.endsWith('/#') && t.startsWith(f.slice(0, -1))));
     expect(Object.values(TOPIC).filter((t) => ![...own, ...written, ...notOs].includes(t) && !readable(t))).toEqual([]);
   });
@@ -182,8 +249,12 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     for (const [type, reasons] of Object.entries(groups))
       for (const [reason, rating] of Object.entries(reasons))
         for (const w of rating.when ?? []) {
+          // (the extender's status, no event: one sentence for held and off, lib/hotspotText)
+          if (type === 'HOTSPOT') continue;
           // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the rest are the fields
           const {severity, resume, ...fields} = w;
+          // (only whether it goes on by itself: said by the explanation, events.ts)
+          if (!Object.keys(fields).length) continue;
           const props = (api.$defs[`event.${type}`] as {properties?: Record<string, unknown>} | undefined)?.properties ?? {};
           const e = {type, reason, ...fields};
           for (const k of Object.keys(fields)) expect(props[k], `${type} ${reason} ${k}`).toBeDefined();
@@ -214,7 +285,7 @@ describe(`MowBite OS's interface (${PINNED.repo} ${PINNED.commit.slice(0, 7)}, a
     // the app's unit is what it shows, the mower's value times scale
     const osUnit = (unit = '', scale = 1) => (unit === 'cm' && scale === 100 ? 'm' : unit === '°C' ? 'deg.C' : unit);
     for (const [key, s] of Object.entries(api['x-settings'])) {
-      const f = onOs(paramField(key)!, true);
+      const f = onOs(paramField(key)!, true, api['x-api']);
       const range = f.type === 'choice' ? {min: 0, max: f.choices!.length - 1} : f.type === 'bool' ? {min: 0, max: 1} : {min: f.min, max: f.max};
       expect({...range, def: Number(f.def), unit: osUnit(f.unit, f.scale)}, key).toEqual({min: s.min, max: s.max, def: s.default, unit: s.unit});
     }

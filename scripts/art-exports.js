@@ -2,8 +2,8 @@
 
 // which version of this interface the file has, counted up when a signature changes or something's added (2: the
 // garden's life, 3: the pictures drawn anew with gradients, drawThing takes an id, seed, color and m, placeThings at their
-// real size, new pictures, the whole garden at once in gardenAreas)
-export const ART_API = 3;
+// real size, new pictures, the whole garden at once in gardenAreas, 4: gardenLife's weather)
+export const ART_API = 4;
 const mapIcons = require('@/components/mapIcons');
 const gardenLook = require('@/components/gardenLook');
 const gardenPictures = require('@/components/gardenPictures');
@@ -82,7 +82,8 @@ export const seasonOf = sun.seasonOf;
 // uid, now, datum, weather, rain, mower, jobs, track, edgeLine, hidden, lookVariants, lookSizes, lookTurns, lookClosed, lookGrounds}, see LifeInput in src/components/gardenLife.tsx.
 // defs into the svg's defs, then over the areas in this order: lawn, the real lawn in the obstacles, things (instead of
 // the areas' own), stones (along the lawns, instead of their real edges' line), sky. long: the active lawns are filled with
-// url(#{uid}long). canopies: the crowns and parasols, they go over the mower, and covers the circles {cx, cy, r} where
+// url(#{uid}long). weather: 'snow', 'wet' or 'frost' on the lawn (null without), drawn first in things: on snow the light
+// lines need the app's dark colors ([data-weather] in MapView.module.css). canopies: the crowns and parasols, they go over the mower, and covers the circles {cx, cy, r} where
 // they hide it (the app draws the mower's outline there)
 export function gardenLife(input) {
   const scene = life.lifeScene(input);
@@ -92,7 +93,8 @@ export function gardenLife(input) {
     long: scene.long,
     defs: render(scene.defs),
     lawn: render(scene.lawn),
-    things: render(scene.things),
+    weather: scene.weather,
+    things: render([scene.weatherLayer, scene.things]),
     stones: render(scene.stones),
     sky: render(scene.sky),
     canopies: render(scene.canopies),

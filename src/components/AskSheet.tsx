@@ -8,33 +8,43 @@ import RemoteStop from './RemoteStop';
 import shared from './AutoUpdate.module.css';
 import local from './AskSheet.module.css';
 
-// asked before a setting goes where it needs a second thought: the recorded outline pass on, a protection off
-export function AskSheet({title, lines, yes, onYes, onClose}: {title: string; lines: string[]; yes: string; onYes: () => void; onClose: () => void}) {
+// the sheet over everything a question stands on, with the stop next to it
+export function AskFrame({title, onClose, children}: {title: string; onClose: () => void; children: React.ReactNode}) {
   return createPortal(
     <div className={local.backdrop} onClick={onClose}>
       <section className={local.sheet} role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <h2>{title}</h2>
-        {lines.map((l) => (
-          <p key={l}>{l}</p>
-        ))}
-        <div className={shared.row}>
-          <button
-            className={[shared.control, shared.primary].join(' ')}
-            onClick={() => {
-              onYes();
-              onClose();
-            }}
-          >
-            {yes}
-          </button>
-          <button className={shared.control} onClick={onClose}>
-            {tr('Cancel')}
-          </button>
-        </div>
+        {children}
       </section>
       <RemoteStop />
     </div>,
     document.body,
+  );
+}
+
+// asked before a setting goes where it needs a second thought: the recorded outline pass on, a protection off
+export function AskSheet({title, lines, yes, onYes, onClose}: {title: string; lines: string[]; yes: string; onYes: () => void; onClose: () => void}) {
+  return (
+    <AskFrame title={title} onClose={onClose}>
+      {lines.map((l) => (
+        <p key={l}>{l}</p>
+      ))}
+      <div className={shared.row}>
+        <button
+          className={shared.control}
+          data-primary
+          onClick={() => {
+            onYes();
+            onClose();
+          }}
+        >
+          {yes}
+        </button>
+        <button className={shared.control} onClick={onClose}>
+          {tr('Cancel')}
+        </button>
+      </div>
+    </AskFrame>
   );
 }
 

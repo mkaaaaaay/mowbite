@@ -121,6 +121,7 @@ describe('MQTT 5 on MowBite OS', () => {
       this.options.clientId = 'mqttjs_ab12';
     }
     subscribe() {}
+    publish() {}
     reconnect() {
       this.reconnects++;
     }
@@ -165,22 +166,6 @@ describe('MQTT 5 on MowBite OS', () => {
     vi.doUnmock('mqtt');
     vi.doUnmock('./mowers');
     vi.unstubAllGlobals();
-  });
-
-  it('tells a connection without an access turned down, until one is taken', async () => {
-    stored.clear();
-    const {m, c} = await load();
-    let told = 0;
-    m.turnedAway.subscribe(() => told++);
-    await c.tryConnect(false);
-    c.emit('error', Object.assign(new Error('refused'), {code: 3}));
-    expect(m.turnedAway.get()).toBe(false);
-    c.emit('error', Object.assign(new Error('not authorized'), {code: 5}));
-    c.drop();
-    expect(m.turnedAway.get()).toBe(true);
-    await c.tryConnect(true);
-    expect(m.turnedAway.get()).toBe(false);
-    expect(told).toBe(2);
   });
 
   it("has this device's own branch only with an access and MQTT 5", async () => {

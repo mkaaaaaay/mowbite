@@ -1,4 +1,5 @@
-/* MowBite OS's updates: the cards, boxes and buttons are the ones of the updater's card (AutoUpdate.module.css) */
+/* MowBite OS's updates and what the updater's view (AutoUpdate) takes from them: the cards, boxes and buttons of both are
+   in AutoUpdate.module.css */
 
 /* how many are there, and the button that looks for more */
 .sum {
@@ -26,17 +27,11 @@
   align-items: start;
 }
 
-/* two beside each other where there's room (a computer, a tablet lying), no gap left beside one across both */
+/* two beside each other where there's room (a computer, a tablet lying) */
 @media (min-width: 720px) {
   .parts {
     grid-template-columns: 1fr 1fr;
-    grid-auto-flow: dense;
   }
-}
-
-/* the update going on among the parts (the updater's view): across both columns */
-.wide {
-  grid-column: 1 / -1;
 }
 
 /* a part that can't be changed while another one updates */
@@ -58,15 +53,8 @@
   color: var(--text-secondary);
 }
 
-/* a pick box among the facts, as wide as what it shows */
-.facts select {
-  justify-self: start;
-  width: auto;
-  height: 32px;
-  padding-right: 28px;
-}
-
 .facts b,
+.news b,
 .note b,
 .steps b {
   font-weight: 600;
@@ -90,18 +78,32 @@
 }
 
 .more::after {
-  content: '';
-  width: 7px;
-  height: 7px;
-  margin: 0 4px 3px;
-  border-right: 2px solid currentColor;
-  border-bottom: 2px solid currentColor;
-  transform: rotate(45deg);
+  border-color: currentColor;
 }
 
-.more[aria-expanded='true']::after {
-  margin-bottom: -3px;
-  transform: rotate(225deg);
+/* what an update brings */
+.news {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.news ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.news li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.failed {
+  color: var(--error);
 }
 
 /* a box with its headline, the buttons in it at their own width */

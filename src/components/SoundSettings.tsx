@@ -34,6 +34,8 @@ import local from './LightSettings.module.css';
 
 // one the app doesn't know readable
 const named = (key: string) => (SITUATION_NAMES[key] ? tr(SITUATION_NAMES[key]) : key.replace(/_/g, ' ').toLowerCase());
+// where a sound came from, as file.source names it
+const FROM: Record<string, string> = {vendor: 'from the manufacturer', os: 'from MowBite OS', upload: 'your own'};
 
 // the hint of the group: a speaker not answered or none fitted, else the quiet time
 export function SoundHint() {
@@ -105,7 +107,7 @@ function SpeakerCard({
         {quietLine}
         {shown}
         {giveBack && (
-          <button type="button" className={styles.linkButton} disabled={busy} onClick={() => confirm('off', () => save(false))} data-speaker-off>
+          <button type="button" className={styles.linkButton} data-flat disabled={busy} onClick={() => confirm('off', () => save(false))} data-speaker-off>
             {sure === 'off' ? tr('Really save: no speaker?') : tr('The mower no longer has a speaker')}
           </button>
         )}
@@ -125,7 +127,7 @@ function SpeakerCard({
         )}
         <p className={local.small}>
           {tr('Not sure it works? Play the test tone first.')}{' '}
-          <button type="button" className={styles.linkButton} onClick={test}>
+          <button type="button" className={styles.linkButton} data-flat onClick={test}>
             {tr('Play the test tone')}
           </button>
         </p>
@@ -138,6 +140,7 @@ function SpeakerCard({
           <button
             type="button"
             className={styles.linkButton}
+            data-flat
             disabled={busy}
             onClick={() => {
               setStep('ask');
@@ -337,7 +340,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
           styles={styles}
         />
         {talk !== undefined && <VolumeRange key={talk} label={(n) => tr('Talk volume {n} %', {n})} value={talk} send={(talk) => sendVolumes({talk})} styles={styles} />}
-        <button type="button" className={styles.linkButton} onClick={() => stopSound().catch((e) => setNote({text: answerError(e), error: true}))}>
+        <button type="button" className={styles.linkButton} data-flat onClick={() => stopSound().catch((e) => setNote({text: answerError(e), error: true}))}>
           {tr('Stop the sound')}
         </button>
         {note && !note.situation && <p className={note.error ? styles.error : styles.dim}>{note.text}</p>}
@@ -416,7 +419,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
           <h2>{named(s.name)}</h2>
           <p className={styles.dim}>
             {s.file
-              ? tr('{n} s, {from}', {n: fmt(s.file.seconds, 1), from: s.file.source === 'upload' ? tr('your own') : tr('from the manufacturer')})
+              ? tr('{n} s, {from}', {n: fmt(s.file.seconds, 1), from: tr(FROM[s.file.source] ?? FROM.vendor)})
               : tr('No sound')}
           </p>
           <div className={local.soundButtons}>
@@ -439,7 +442,7 @@ export function SoundSettings({styles}: {styles: Record<string, string>}) {
               </button>
             )}
             {s.file?.source === 'upload' && methods?.has(RPC.soundDelete) && (
-              <button type="button" className={styles.linkButton} disabled={!!busy} onClick={() => confirm(s.name, () => void remove(s.name))}>
+              <button type="button" className={styles.linkButton} data-flat disabled={!!busy} onClick={() => confirm(s.name, () => void remove(s.name))}>
                 {sure === s.name ? tr('Really delete your own sound?') : tr('Original sound')}
               </button>
             )}

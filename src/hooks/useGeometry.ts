@@ -1,6 +1,7 @@
 'use client';
 
-import {dockFootprint, loadGeometry, type Geometry, type Outline} from '@/lib/mowerBody';
+import type {Outline} from '@/lib/geometry';
+import {dockFootprint, loadGeometry, type Geometry} from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';
 import {robotShape, type ShapePart} from '@/lib/robotShape';
 import {useEffect, useState} from 'react';

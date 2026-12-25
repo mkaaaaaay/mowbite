@@ -2,7 +2,9 @@ import type {NtripAccess} from '../ntrip';
 import {NTRIP_PORT, RPC} from '../openmower';
 import {demoFlags} from './flags';
 
-// ntrip.* as MowBite OS answers it, on with window.mowbiteDemoNtrip, only ntrip.get with window.mowbiteDemoNtripReadOnly
+// ntrip.* as MowBite OS answers it, on with window.mowbiteDemoNtrip, only ntrip.get with window.mowbiteDemoNtripReadOnly. The list of
+// a caster (api 129) can be changed with window.mowbiteDemoNtripList: a reason it can't be had for, 'empty', 'misfit' (none the mower
+// can use), 'many' (more than the mower gives) or 'none' for a mower that can't ask for one
 
 interface Stored {
   host: string;
@@ -16,6 +18,29 @@ interface Stored {
 // a refusal as the mower sends it
 class Refused extends Error {
   code = -32600;
+}
+
+const refuse = (reason: string, message: string) => Object.assign(new Error(message), {code: -32000, data: {event: 'NTRIP_REFUSED', reason, message}});
+
+// made up places, the demo's garden is nowhere
+const stream = (name: string, place: string, more: object = {}) => ({name, place, format: 'RTCM 3.2', systems: 'GPS+GLO+GAL+BDS', nearest: false, login: 'basic', fee: false, ...more});
+const STREAMS = [
+  stream('VRS_3_4G', 'Demo state', {nearest: true, fee: true}),
+  stream('NEAR_3_4G', 'Demo state', {nearest: true, systems: 'GPS+GLO+GAL'}),
+  stream('DEMO00', 'Molehill', {distance: 4210, login: 'none'}),
+  stream('DEMO01', 'Clover Valley', {distance: 9960}),
+  stream('DEMO02', 'Daisy Bridge', {distance: 23480, systems: 'GPS+GLO'}),
+  stream('DEMO03', 'Upper Haystack', {distance: 41200, login: 'digest'}),
+  stream('DEMO04', 'Moss End', {distance: 87650}),
+  stream('DEMO05', '', {systems: ''}),
+];
+function streams(host: string, port: number) {
+  const wanted = String(demoFlags().mowbiteDemoNtripList ?? '');
+  if (/^[A-Z_]+$/.test(wanted)) throw refuse(wanted, `${host}:${port}: ${wanted}`);
+  if (wanted === 'empty') return {host, port, total: 0, skipped: 0, mountpoints: []};
+  if (wanted === 'misfit') return {host, port, total: 14, skipped: 13, mountpoints: [STREAMS[5]]};
+  const many = Array.from({length: 192}, (_, i) => stream(`FAR${String(i).padStart(3, '0')}`, 'Far away', {distance: 100_000 + 1000 * i}));
+  return wanted === 'many' ? {host, port, total: 871, skipped: 63, mountpoints: [...STREAMS, ...many]} : {host, port, total: STREAMS.length + 3, skipped: 3, mountpoints: STREAMS};
 }
 
 export function demoNtrip(state: () => string): Record<string, (params: unknown) => unknown> {
@@ -57,5 +82,12 @@ export function demoNtrip(state: () => string): Record<string, (params: unknown)
       stored = null;
       return answer();
     },
+    ...(demoFlags().mowbiteDemoNtripList !== 'none' && {
+      [RPC.ntripMountpoints]: (params: unknown) => {
+        const {host, port = NTRIP_PORT} = (params ?? {}) as Partial<Stored>;
+        if (typeof host !== 'string' || !host) throw new Error('host is required');
+        return streams(host, port);
+      },
+    }),
   };
 }

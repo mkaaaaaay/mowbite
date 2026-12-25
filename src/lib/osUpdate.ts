@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import {numericDay, shortDay} from './dates';
-import {tr} from './i18n';
+import {tr, type Lang} from './i18n';
+import {keptRestart, tellRestart} from './kernelRestart';
 import {knownSystemInfo, isMowbiteOs} from './mowerOs';
 import {onTopic} from './mqttClient';
 import {RPC, TOPIC, UPDATE_GATED} from './openmower';
@@ -33,6 +34,8 @@ export interface Available extends Version {
   blocked: Blocked | null;
   // where it was found: the inbox on the mower or the release index on the net
   from?: 'inbox' | 'net';
+  // update.news has something to tell of it (api 120 on)
+  news?: boolean;
 }
 export interface Component {
   // os, planner, app, host, or one a newer MowBite OS adds
@@ -49,6 +52,27 @@ export interface Component {
   source?: 'own' | 'bundled';
   own_skipped?: {revision: string; reason: string} | null;
 }
+// how long the restart of a kernel takes, in s: it's back, from when the app says it goes back by itself, from when only
+// the battery helps, and how long the new kernel has to come up
+export interface KernelTimes {
+  expected_s: number;
+  guide_after_s: number;
+  battery_after_s: number;
+  check_s: number;
+}
+// the kernel of a Tron (api 115): a row like a part's, its revision the release (uname -r). Only installed from the
+// app, after its question
+export interface Kernel extends Component {
+  // boot: the fixed one the installer wrote, recovery: one the app installed
+  slot: 'boot' | 'recovery';
+  // the maker's kernel is still there to start from, an update takes its place
+  vendor_exit: boolean;
+  // the last one that didn't stay (its release empty when it was lost), until the next that does
+  fallback: {reason: string; release: string; t: number} | null;
+  times: KernelTimes;
+  // right before a restart (lib/kernelRestart)
+  restart: {at: number; slot: 'boot' | 'recovery'} | null;
+}
 export type Phase = 'idle' | 'verifying' | 'unpacking' | 'waiting_gate' | 'switching' | 'checking';
 export type Step = Exclude<Phase, 'idle'>;
 export interface Last {
@@ -57,7 +81,12 @@ export interface Last {
   message: string;
   revision: string | null;
   component: string;
+  // the part's name (api 115 on)
+  name?: string;
   t: number;
+  // with reason BATTERY_LOW
+  battery_percentage?: number;
+  limit?: number;
 }
 export interface Auto {
   enabled: boolean;
@@ -102,10 +131,18 @@ export interface UpdateStatus {
   reason: string | null;
   // with reason SCHEDULED_START: when the plan starts (unix s, api 55 on)
   at?: number | null;
-  // in verifying and unpacking: how far, 0 to 100, and the bytes so far (api 55 on)
+  // in verifying and unpacking: how far, 0 to 100, and the bytes so far (api 55 on). in checking how much of its time is
+  // over (api 138 on), null before the first good answer; how it ended says last alone
   percent?: number | null;
   bytes?: number | null;
+  // with reason BATTERY_LOW: the charge and what the kernel's update asks for, in %
+  battery_percentage?: number;
+  limit?: number;
   components: Component[];
+  // null or absent on a mower that takes no kernel from the app
+  kernel?: Kernel | null;
+  // a Tron held still for a kernel that isn't confirmed, also with phase idle or kernel null (api 116 on)
+  kernel_trial_hold?: boolean;
   auto: Auto;
   last: Last | null;
   // absent on a host that doesn't look on the net
@@ -119,14 +156,34 @@ export const osUpdatesOffered = (methods: Set<string> | null | undefined) => (of
 // what the updater said last and when it came in
 export type Seen = {status: UpdateStatus; at: number};
 let seen: Seen | null = null;
+// how often the mower told it by itself
+let told = 0;
 let listening = false;
 const listeners = new Set<() => void>();
 
-function take(status: unknown) {
+// a kernel has no number, its release is what it's called by
+const named = <V extends Version | null>(v: V): V => v && {...v, version: v.version ?? v.revision};
+// the kernel as the parts are shown: named, and held back too when the mower left it by itself after its update was over
+export function asPart(k: Kernel): Kernel {
+  const {available: a, fallback: f} = k;
+  const left = !!a && !a.blocked && f?.release === a.revision;
+  return {
+    ...k,
+    running: named(k.running),
+    previous: named(k.previous),
+    available: named(left ? {...a, blocked: {reason: 'KERNEL_FELL_BACK', result: 'rolled_back', t: f!.t}} : a),
+  };
+}
+
+// keeps a status, false for anything else
+function take(status: unknown): boolean {
   const s = status as UpdateStatus | null;
-  if (!s || typeof s.phase !== 'string' || !Array.isArray(s.components) || !s.auto) return;
-  seen = {status: s, at: Date.now() / 1000};
+  if (!s || typeof s.phase !== 'string' || !Array.isArray(s.components) || !s.auto) return false;
+  const k = s.kernel;
+  seen = {status: k ? {...s, kernel: asPart(k)} : s, at: Date.now() / 1000};
+  tellRestart(k);
   listeners.forEach((l) => l());
+  return true;
 }
 
 function subscribe(l: () => void) {
@@ -134,7 +191,7 @@ function subscribe(l: () => void) {
     listening = true;
     onTopic(TOPIC.updateStatus, (payload) => {
       try {
-        take(JSON.parse(payload.toString()));
+        if (take(JSON.parse(payload.toString()))) told++;
       } catch {}
     });
   }
@@ -143,13 +200,16 @@ function subscribe(l: () => void) {
 }
 
 export const useUpdateStatus = (): Seen | null => useSyncExternalStore(subscribe, () => seen, () => null);
+export const useKernelRestart = () => useSyncExternalStore(subscribe, keptRestart, () => null);
 
 // every call names the app's version: the automatic update leaves out what needs a newer app than the one seen last.
-// command: sent only while connected, never later after a reconnect (a start or rollback)
+// command: sent only while connected, never later after a reconnect (a start or rollback). What the mower told by itself
+// while the answer was on its way is as new or newer, the answer isn't shown then
 const call = (method: string, params: object = {}, command = false) => {
   const p = {...params, app_version: APP_VERSION};
+  const before = told;
   return (command ? callCommand<UpdateStatus>(method, p, 10000) : callRpc<UpdateStatus>(method, p)).then((s) => {
-    take(s);
+    if (told === before) take(s);
     return s;
   });
 };
@@ -163,14 +223,35 @@ const started = (s: UpdateStatus) => {
 // the update going on was started from this app, not by the automatic one: no newer result has come since
 const startedHere = (s: UpdateStatus) => startedAfter !== undefined && (s.last?.t ?? null) === startedAfter;
 
+// what a release brings, plain text with one thing a line
+export interface News extends Version {
+  notes: Record<Lang, string>;
+}
+export const newsLines = (n: News, lang: Lang): string[] =>
+  n.notes[lang]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+// the releases after the one running up to the one there is for a part (revision), the newest first. null: the mower has another one by
+// now, its status comes
+export async function loadNews(component: string, revision: string): Promise<News[] | null> {
+  const r = await callRpc<{revision: string | null; news: News[]}>(RPC.updateNews, {component, app_version: APP_VERSION});
+  return r.revision === revision ? r.news : null;
+}
+
 export const askUpdateStatus = () => call(RPC.updateStatus);
 export const checkUpdates = () => call(RPC.updateCheck);
-// the newest version of a part, or the one named. reset_jobs (planner only): not waiting for an open mowing job
-export const startUpdate = (component: string, opts: {revision?: string; reset_jobs?: boolean} = {}) =>
+// reset_jobs (planner only): not waiting for an open mowing job. confirm (kernel only, it refuses without): its question
+// was answered here
+export interface UpdateOpts {
+  reset_jobs?: true;
+  confirm?: true;
+}
+// the newest version of a part, or the one named
+export const startUpdate = (component: string, opts: UpdateOpts & {revision?: string} = {}) =>
   call(RPC.updateStart, {component, ...opts}, true).then(started);
 export const abortUpdate = () => call(RPC.updateAbort);
-export const rollBack = (component: string, resetJobs = false) =>
-  call(RPC.updateRollback, {component, ...(resetJobs && {reset_jobs: true})}, true).then(started);
+export const rollBack = (component: string, opts: UpdateOpts = {}) => call(RPC.updateRollback, {component, ...opts}, true).then(started);
 export const setAutoUpdate = (auto: Partial<Auto>) => call(RPC.updateSetAuto, auto);
 // stable releases only or previews too, the mower then looks on the net again
 export const setChannel = (channel: Channel) => call(RPC.updateSetChannel, {channel});
@@ -182,21 +263,35 @@ export function netLook(o: Origin): {text: string; at?: number; bad: boolean} {
   return {text: tr(ORIGIN_TEXT[o.result] ?? ORIGIN_TEXT.failed), at: o.checked_at, bad: !ORIGIN_FINE.has(o.result)};
 }
 
-// the part the update going on is for
-export const updating = (s: UpdateStatus) => (s.phase === 'idle' ? undefined : s.components.find((c) => c.id === s.component));
+// the parts and the kernel, whose row the status keeps apart
+export const partsOf = (s: UpdateStatus): Component[] => (s.kernel ? [...s.components, s.kernel] : s.components);
+const partOf = (s: UpdateStatus, id: string | null) => partsOf(s).find((c) => c.id === id);
 
-// the update going on leads back to the version before, not on to a new one
-export const goingBack = (s: UpdateStatus) => !!s.revision && updating(s)?.previous?.revision === s.revision;
+// the part the update going on is for
+export const updating = (s: UpdateStatus) => (s.phase === 'idle' ? undefined : partOf(s, s.component));
+
+// the fixed kernel runs and has this revision: once the mower went back to it, it names none before it
+const onFixedKernel = (s: UpdateStatus, revision: string | null | undefined) => s.kernel?.slot === 'boot' && s.kernel.running?.revision === revision;
+
+// the update going on leads back to the version before, not on to a new one. without a revision to the one MowBite OS
+// brings along
+export const goingBack = (s: UpdateStatus) =>
+  s.phase !== 'idle' && (!s.revision || updating(s)?.previous?.revision === s.revision || (s.component === 'kernel' && onFixedKernel(s, s.revision)));
 
 // the version the update going on leads to
 export function runTarget(s: UpdateStatus): Version | undefined {
   const c = updating(s);
-  return [c?.available, c?.previous].find((v) => v?.revision === s.revision) ?? undefined;
+  return [c?.available, c?.previous, c?.running].find((v) => v?.revision === s.revision) ?? undefined;
 }
 
 // the last one went back by hand: that ends as installed too, the version left is then the one held back
 export const wentBackByHand = (s: UpdateStatus) =>
-  s.last?.result === 'installed' && s.components.find((c) => c.id === s.last!.component)?.available?.blocked?.reason === 'ROLLED_BACK_BY_HAND';
+  s.last?.result === 'installed' &&
+  (s.last.component === 'kernel' ? onFixedKernel(s, s.last.revision) : partOf(s, s.last.component)?.available?.blocked?.reason === 'ROLLED_BACK_BY_HAND');
+
+// a Tron held still after its kernel update failed: it still has to restart into the previous kernel
+export const kernelReturns = (s: UpdateStatus) =>
+  !!s.kernel_trial_hold && s.phase === 'idle' && s.last?.component === 'kernel' && s.last.result === 'failed';
 
 const IDLE_MS = 10000;
 // the updater is done with what it was at (an accepted abort ends a moment after its answer)
@@ -224,7 +319,7 @@ export async function withoutJobWait(s: UpdateStatus) {
   const back = goingBack(s);
   await abortUpdate();
   await idle();
-  await (back ? rollBack(c.id, true) : startUpdate(c.id, {revision: s.revision, reset_jobs: true}));
+  await (back ? rollBack(c.id, {reset_jobs: true}) : startUpdate(c.id, {revision: s.revision, reset_jobs: true}));
 }
 
 // the steps of the update going on and the one it's at. Going back has nothing to check or unpack

@@ -1,6 +1,7 @@
 'use client';
 
-import type {Area} from '@/app/map/editing';
+import {areaName, type Area} from '@/app/map/editing';
+import Tip from '@/components/Tip';
 import {dayLabel, parseDay} from '@/lib/dates';
 import {tr} from '@/lib/i18n';
 import {localDay} from '@/lib/dates';
@@ -20,16 +21,19 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
   const names = (ids: string[]) =>
     mowAreas
       .filter((a) => ids.includes(a.id))
-      .map((a) => a.properties.name || tr('unnamed'))
+      .map(areaName)
       .join(', ');
   const until = (day: string) => (day === today ? tr('today') : dayLabel(parseDay(day.replaceAll('-', ''))));
   const start = (day: string) => update({...schedule, pause: {until: day, areas: picked.length ? picked : 'all'}});
 
   return (
     <section className={styles.card}>
-      <h2>{tr('Pause')}</h2>
+      <div className={styles.title}>
+        <h2>{tr('Pause')}</h2>
+        <Tip texts={[tr('Skip mowing for a few days, e.g. for a party, new seed or a vacation. Afterwards the schedule runs as usual again.')]} />
+      </div>
       {!schedule.enabled && <p className={styles.dim}>{tr("The schedule is turned off, a pause only matters once it's on.")}</p>}
-      {pause ? (
+      {pause && (
         <div className={styles.row}>
           <strong>
             {pause.areas === 'all'
@@ -40,8 +44,6 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
             {tr('End pause')}
           </button>
         </div>
-      ) : (
-        <p className={styles.dim}>{tr('Skip mowing for a few days, e.g. for a party, new seed or a vacation. Afterwards the schedule runs as usual again.')}</p>
       )}
       {/* while one runs only ending it, so a tap doesn't put a shorter one over it */}
       {!pause && mowAreas.length > 1 && (
@@ -53,7 +55,7 @@ export default function PauseCard({schedule, mowAreas, update}: {schedule: Sched
             const on = picked.includes(a.id);
             return (
               <button key={a.id} className={on ? styles.on : undefined} onClick={() => setPicked(on ? picked.filter((x) => x !== a.id) : [...picked, a.id])}>
-                {a.properties.name || tr('unnamed')}
+                {areaName(a)}
               </button>
             );
           })}

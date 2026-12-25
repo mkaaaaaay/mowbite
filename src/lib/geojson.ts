@@ -82,6 +82,9 @@ function frame(datum: Datum) {
   return {toLocal, toLonLat};
 }
 
+// where a point of the map lies, longitude and latitude
+export const lonLatOf = (p: Point, datum: Datum): [number, number] => frame(datum).toLonLat(p);
+
 export function mapToGeoJson(map: MowerMap, datum: Datum) {
   const {toLonLat} = frame(datum);
   // geojson rings are closed, first point repeated at the end

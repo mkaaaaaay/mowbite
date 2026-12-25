@@ -17,7 +17,7 @@ const mouth = (deg: number) => {
 };
 
 // strokes in the icon's own units, the map and the settings draw lines non-scaling
-const SCALING = {vectorEffect: 'none'} as const;
+export const SCALING = {vectorEffect: 'none'} as const;
 
 // a leg from the hip at 0,0, black trousers and a brown shoe unless told otherwise, swinging while the mower drives,
 // one step cycle per half metre

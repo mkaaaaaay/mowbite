@@ -1,9 +1,10 @@
 'use client';
 
+import {otherFrame, type FrameAnswer, type FrameOpen} from '@/lib/frameOpen';
 import {isObj} from '@/lib/mergeChanges';
 import {topicStore} from '@/lib/mqttClient';
 import {isMowbiteOs, knownSystemInfo} from '@/lib/mowerOs';
-import {callRpc, mapChanged} from '@/lib/rpc';
+import {callRpc, mapChanged, RpcError} from '@/lib/rpc';
 import {sha256Hex} from '@/lib/sha256';
 import {useSyncExternalStore} from 'react';
 import {MAP_CHECK_API, RPC, TOPIC} from '@/lib/openmower';
@@ -57,17 +58,22 @@ export interface MapArea {
     recorded_body?: Record<string, unknown>;
   };
   outline: Point[];
+  // MowBite OS from api 121: not settled yet how it came about (lib/frameOpen)
+  frame_open?: FrameOpen;
 }
 
 export interface DockingStation {
   id: string;
   position: Point;
   heading: number;
+  frame_open?: FrameOpen;
 }
 
 export interface MowerMap {
   areas: MapArea[];
   docking_stations: DockingStation[];
+  // MowBite OS from api 121, only ever passed on: a map without it or with another one is turned down
+  frame?: string;
 }
 
 // kept for the whole run. map/json is retained, it comes again with every reconnect (a phone back from standby): the
@@ -117,20 +123,55 @@ export function whenMowerHas(map: MowerMap, f: () => void, before?: MowerMap | n
   return off;
 }
 
+const shaOf = (text: string) => sha256Hex(new TextEncoder().encode(text));
+// of the map/json text last read, null before the first one
+export const mowerMapSha = async () => (lastPayload === null ? null : shaOf(lastPayload));
+
+// says how an area or a dock came about; once more when another map came meanwhile, the answer stays true
+export async function confirmFrame(id: string, as: FrameAnswer): Promise<void> {
+  const send = async (read: string) => callRpc(RPC.mapFrameConfirm, {id, as, expected_sha256: await shaOf(read)});
+  const read = lastPayload;
+  if (read === null) throw new Error('no map yet');
+  try {
+    await send(read);
+  } catch (e) {
+    if (!mapChanged(e) || lastPayload === null || lastPayload === read) throw e;
+    await send(lastPayload);
+  }
+}
+
 // map.replace takes the same shape as map/json, outlines closed like the mower records them. it can take the mower a
 // while (its planner plans the areas again after a change), so it's waited for a minute. MowBite OS also gets the SHA-256
-// of the map last read and turns the map down (-32001) when another one came meanwhile
-export async function saveMap(map: MowerMap): Promise<unknown> {
+// of the map last read and turns the map down (-32001) when another one came meanwhile. edits: made on the mower's own
+// map, they only go back to one in the same frame
+export async function saveMap(map: MowerMap, {edits = false} = {}): Promise<unknown> {
   const info = knownSystemInfo();
+  const now = store.get();
+  // MowBite OS before api 121 doesn't look at the frame and would take the areas shifted. OpenMower's has always been
+  // the one of api 121, an empty map needs none
+  const empty = !map.areas.length && !map.docking_stations.length;
+  if (!empty && otherFrame(map, now) && (edits || now?.frame !== undefined || isMowbiteOs(info)))
+    throw new RpcError(RPC.replaceMap, -32000, 'map in another frame', {event: 'MAP_REFUSED', reason: 'MAP_FRAME'});
   const read = lastPayload;
   const check = read !== null && isMowbiteOs(info) && (info!.api ?? 0) >= MAP_CHECK_API;
-  const params = check ? [closedRings(map), {expected_sha256: await sha256Hex(new TextEncoder().encode(read))}] : [closedRings(map)];
+  const params = check ? [closedRings(map), {expected_sha256: await shaOf(read)}] : [closedRings(map)];
   try {
     return await callRpc(RPC.replaceMap, params, 60_000);
   } catch (e) {
     if (!(check && mapChanged(e) && (await mowerHasSoon(map)))) throw e;
     // sent again after the connection dropped, the first one stored it already
     return 'stored';
+  }
+}
+
+// a backup MowBite OS keeps put back by itself (lib/osBackups), the map there is goes into the backups first. map: what's in it
+export async function restoreKept(id: string, map: MowerMap): Promise<void> {
+  const expected_sha256 = await mowerMapSha();
+  if (expected_sha256 === null) throw new Error('no map yet');
+  try {
+    await callRpc(RPC.mapBackupRestore, {id, expected_sha256}, 60_000);
+  } catch (e) {
+    if (!(mapChanged(e) && (await mowerHasSoon(map)))) throw e;
   }
 }
 

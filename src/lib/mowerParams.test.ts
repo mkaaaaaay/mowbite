@@ -12,7 +12,7 @@ vi.mock('./rpc', async (orig) => ({
   },
 }));
 import {setParams} from './mowerParams';
-import {choiceQuestion, fitHeight, groupFields, mowsIntoNight, onOs, PARAM_FIELDS, paramConflict, paramError, paramField, paramShown, paramValue, parseKept, parseParam, serializeKept, showParam} from './mowerParams';
+import {choiceNow, choiceQuestion, choiceShown, choiceText, fitHeight, groupFields, mowsIntoNight, onOs, PARAM_FIELDS, paramConflict, paramError, paramField, paramShown, paramValue, parseKept, parseParam, rainText, serializeKept, showParam} from './mowerParams';
 import {OM_WORDS, OS_WORDS} from './platformWords';
 
 describe('the settings of the mower', () => {
@@ -54,11 +54,45 @@ describe('the settings of the mower', () => {
   });
 
   it("leave out OpenMower's own automatic on MowBite OS, it does nothing there", () => {
-    const keys = (os: boolean) => groupFields('auto', {}, os).map((f) => f.key);
+    const keys = (os: boolean) => groupFields('auto', {}, os, 0).map((f) => f.key);
     expect(keys(false)).toContain('automatic_mode');
     expect(keys(true)).not.toContain('automatic_mode');
     expect(keys(true)).toContain('rain_mode');
     expect(paramValue({}, onOs(paramField('rain_mode')!, true))).toBe(1);
+  });
+
+  it('leave out what does nothing on MowBite OS: how far it drives into the dock', () => {
+    const keys = (os: boolean) => groupFields('docking', {}, os, 0).map((f) => f.key);
+    expect([keys(false), keys(true)].map((k) => k.includes('docking_distance'))).toEqual([true, false]);
+  });
+
+  it('offer only the rain choices that differ on MowBite OS, one it has already reads like the one it does', () => {
+    const rain = paramField('rain_mode')!;
+    const offered = (os: boolean, value: number) => [0, 1, 2, 3].filter((i) => choiceShown(onOs(rain, os), i, value));
+    for (const value of [0, 1, 2, 3]) {
+      expect(offered(false, value)).toEqual([0, 1, 2, 3]);
+      expect(offered(true, value)).toEqual([0, 1]);
+      expect(choiceNow(onOs(rain, false), value)).toBe(value);
+      expect(choiceNow(onOs(rain, true), value)).toBe(value && 1);
+    }
+    expect(choiceText(onOs(rain, true), 3)).toBe('Go home');
+    expect(choiceText(onOs(rain, false), 3)).toBe('Pause automatic mode');
+    expect(choiceText(rain, 4)).toBeUndefined();
+    expect([true, false].map((os) => rainText({'/mower_logic/rain_mode': 2}, os, 0))).toEqual(['Go home', 'Go home and wait until dry']);
+    expect([true, false].map((os) => rainText({}, os, 0))).toEqual(['Go home', 'Keep mowing']);
+  });
+
+  it('tell going on once dry from staying home on MowBite OS from api 119 on, the wait after the rain counts there', () => {
+    const rain = onOs(paramField('rain_mode')!, true, 119);
+    for (const value of [0, 1, 2, 3]) expect([0, 1, 2, 3].filter((i) => choiceShown(rain, i, value))).toEqual([0, 1, 3]);
+    expect([0, 1, 2, 3].map((value) => choiceText(rain, value))).toEqual(['Keep mowing', 'Go home, continue once dry', 'Go home, continue once dry', 'Go home and stay there']);
+    expect(rainText({}, true, 119)).toBe('Go home, continue once dry');
+    const keys = (os: boolean, api: number) => groupFields('auto', {}, os, api).map((f) => f.key);
+    expect([keys(true, 118), keys(true, 119), keys(false, 0)].map((k) => k.includes('rain_delay_minutes'))).toEqual([false, true, true]);
+    expect(onOs(paramField('rain_delay_minutes')!, true, 119).help).toMatch(/continues on its own/);
+    // its switch only where the mower lists it
+    expect(keys(true, 119)).not.toContain('auto_continue');
+    expect(groupFields('auto', {'/mower_logic/auto_continue': 0}, true, 119).map((f) => f.key)).toContain('auto_continue');
   });
 
   it('fit the cutting height into what the mower sets, 0 its own', () => {
@@ -152,9 +186,10 @@ describe('mower settings by platform', () => {
       const om = [f.label, f.help, f.confirmOff, ...(f.confirmChoice ?? []).map((c) => c.text), ...(f.choices ?? [])].filter(Boolean).join(' ');
       if (f.group !== 'journal') expect(om, f.key).not.toMatch(OS_WORDS);
       if (f.group === 'mowing' || f.osHidden) continue;
-      const o = onOs(f, true);
-      const os = [o.label, o.help, o.confirmOff, ...(o.confirmChoice ?? []).map((c) => c.text), ...(o.choices ?? [])].filter(Boolean).join(' ');
-      expect(os, f.key).not.toMatch(OM_WORDS);
+      for (const o of [onOs(f, true, 0), onOs(f, true, Infinity)]) {
+        const os = [o.label, o.help, o.confirmOff, ...(o.confirmChoice ?? []).map((c) => c.text), ...(o.choices ?? [])].filter(Boolean).join(' ');
+        expect(os, f.key).not.toMatch(OM_WORDS);
+      }
     }
   });
 });

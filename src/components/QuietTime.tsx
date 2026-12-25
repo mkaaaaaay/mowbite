@@ -162,7 +162,7 @@ export function QuietFields<Q extends QuietTime>({
         onChange={(mode) => set({mode} as Partial<Q>)}
       />
       {sameAs && sameAs.mode !== 'never' && otherHours(sameAs) && (
-        <button type="button" className={`${local.link} ${local.linkAccent}`} onClick={() => set({mode: sameAs.mode, from: sameAs.from, to: sameAs.to} as Partial<Q>)}>
+        <button type="button" className={`${local.link} ${local.linkAccent}`} data-flat="tall" onClick={() => set({mode: sameAs.mode, from: sameAs.from, to: sameAs.to} as Partial<Q>)}>
           {tr('Same times as the lights')}
         </button>
       )}
@@ -211,11 +211,11 @@ export function QuietFields<Q extends QuietTime>({
       {changed && (
         <div className={local.actions}>
           {!problem && (
-            <button type="button" className={local.save} disabled={busy} onClick={() => void submit()}>
+            <button type="button" className={local.save} data-primary disabled={busy} onClick={() => void submit()}>
               {tr('Save')}
             </button>
           )}
-          <button type="button" className={local.link} disabled={busy} onClick={() => set(status.quiet!)}>
+          <button type="button" className={local.link} data-flat="tall" disabled={busy} onClick={() => set(status.quiet!)}>
             {tr('Discard')}
           </button>
         </div>

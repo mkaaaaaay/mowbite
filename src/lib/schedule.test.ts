@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {
   adoptSchedule,
+  askSchedule,
   cachedSchedule,
   changedElsewhere,
   daySun,
@@ -24,6 +25,8 @@ import {
   readyText,
   runStopText,
   reachesDark,
+  removePlan,
+  restorePlan,
   withTimes,
   sameSchedule,
   scheduleSaver,
@@ -882,5 +885,43 @@ describe('saving from the schedule page', () => {
     expect(sameSchedule(shown, mower)).toBe(true);
     expect(sameSchedule(shown, {...mower, minBattery: 60})).toBe(false);
     expect(sameSchedule(shown, {...mower, more: ['robot nx60i']})).toBe(false);
+  });
+});
+
+describe('a start time deleted and put back', () => {
+  const [a, b, c] = [plan([1], '09:00'), {...plan([2, 4], '10:00', ['x']), end: '12:00', fresh: true, angle: 45, more: ['speed=2']}, plan([5], '11:00')];
+  const before = schedule([a, b, c]);
+  const {schedule: rest, removed} = removePlan(before, 1);
+
+  it('comes back as it was, where it was', () => {
+    expect(rest.plans).toEqual([a, c]);
+    expect(restorePlan(rest, removed)).toEqual(before);
+  });
+
+  it('leaves what another phone changed meanwhile', () => {
+    const now = {...rest, enabled: false, minBattery: 20, pause: {until: '2026-12-31', areas: 'all' as const}, plans: [{...a, time: '08:00'}]};
+    expect(restorePlan(now, removed)).toEqual({...now, plans: [{...a, time: '08:00'}, b]});
+  });
+
+  it("isn't put in twice, one of two alike comes back all the same", () => {
+    const there = parseSchedule(serializeSchedule(before));
+    expect(restorePlan(there, removed)).toBe(there);
+    const twins = removePlan(schedule([a, {...a}]), 0);
+    expect(restorePlan(twins.schedule, twins.removed).plans).toEqual([a, a]);
+    expect(restorePlan(schedule([a, a]), twins.removed).plans).toHaveLength(2);
+  });
+
+  it('asks the mower, without an answer it fails instead of giving the last one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('enabled 1\n', {headers: {'content-type': 'text/plain'}})));
+    try {
+      expect((await askSchedule())?.enabled).toBe(true);
+      vi.mocked(fetch).mockResolvedValue(new Response('', {status: 502}));
+      await expect(askSchedule()).rejects.toThrow('502');
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(askSchedule()).rejects.toThrow('Failed to fetch');
+      expect((await loadSchedule(true))?.enabled).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

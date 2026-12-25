@@ -22,12 +22,14 @@ const MODULES = {
   '@/components/gardenPictures': 'src/components/gardenPictures.tsx',
   '@/components/gardenLook': 'src/components/gardenLook.tsx',
   '@/components/gardenLife': 'src/components/gardenLife.tsx',
+  '@/components/gardenWeather': 'src/components/gardenWeather.tsx',
   '@/lib/geometry': 'src/lib/geometry.ts',
   '@/lib/mowStripes': 'src/lib/mowStripes.ts',
   '@/lib/mowerBody': 'src/lib/mowerBody.ts',
   '@/lib/robotShape': 'src/lib/robotShape.ts',
   '@/lib/tronShape': 'src/lib/tronShape.ts',
   '@/lib/sun': 'src/lib/sun.ts',
+  '@/lib/weatherCodes': 'src/lib/weatherCodes.ts',
   // the real edges' polygon clipping (Boost Software License)
   'clipper-lib': 'node_modules/clipper-lib/clipper.js',
 };
@@ -99,8 +101,8 @@ const file = path.join(dir, 'mowbite-art.js');
 fs.writeFileSync(
   file,
   `// mowbite-art.js from MowBite ${version} (GPL-3.0), built by scripts/build-art.mjs from src/components/mapIcons.tsx,
-// gardenPictures.tsx, gardenLook.tsx, gardenLife.tsx, openmowerArt.ts, src/lib/geometry.ts, mowStripes.ts, mowerBody.ts,
-// sun.ts. Don't edit.
+// gardenPictures.tsx, gardenLook.tsx, gardenLife.tsx, gardenWeather.tsx, openmowerArt.ts, src/lib/geometry.ts,
+// mowStripes.ts, mowerBody.ts, sun.ts, weatherCodes.ts. Don't edit.
 /* eslint-disable */
 ${fs.readFileSync(path.join(here, 'art-runtime.js'), 'utf8')}
 ${body}
@@ -129,7 +131,7 @@ function lifeScenes(art, square) {
   const winter = Date.UTC(2026, 11, 20, 21, 0);
   const scenes = [
     art.gardenLife({...base, now: autumn, jobs: [{...job, timestamp: autumn / 1000 - 86400}]}),
-    art.gardenLife({...base, now: winter, jobs: [{...job, timestamp: winter / 1000 - 3 * 86400}], weather: {code: 73, temp: -2, raining: false}, edgeLine: null}),
+    art.gardenLife({...base, now: winter, jobs: [{...job, timestamp: winter / 1000 - 3 * 86400}], weather: {code: 73, temp: -2, raining: true}, edgeLine: null}),
   ];
   const [evening, night] = scenes;
   const has = (svg, what) => {
@@ -140,10 +142,13 @@ function lifeScenes(art, square) {
   has(evening.things, 'thingShadow');
   has(evening.stones, 'stoneTop');
   has(evening.sky, '#ff9a4d');
-  has(night.lawn, 'url(#tfrost)');
+  has(night.defs, 'id="tweather"');
+  has(night.things, 'url(#tweather)');
+  has(night.canopies, 'crownLight');
+  if (night.weather !== 'snow' || evening.weather !== null) throw new Error(`the weather on the lawn is ${evening.weather} and ${night.weather}`);
   has(night.sky, 'url(#tnight)');
   if (!evening.long || art.gardenLife({...base, garden: {}}) !== null) throw new Error("the garden's life is on when it shouldn't be");
-  return scenes.flatMap((s) => [s.defs, s.lawn, s.things, s.stones, s.sky]);
+  return scenes.flatMap((s) => [s.defs, s.lawn, s.things, s.stones, s.sky, s.canopies]);
 }
 
 // every picture drawn once: nothing may throw, and nothing that home assistant strips from its svgs or that shows a bug.

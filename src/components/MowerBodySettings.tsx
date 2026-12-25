@@ -2,6 +2,7 @@
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -29,7 +30,6 @@ import {
   type BodySetting,
   type Geometry,
   type MowerSizes,
-  type Outline,
   type PlannerSetting,
 } from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';
@@ -173,12 +173,12 @@ export function NoSizesWarning() {
               l: Math.round((own.front + own.rear) * 100),
             })}
           </span>
-          <button type="button" disabled={state.busy} onClick={() => void take()}>
+          <button type="button" data-flat disabled={state.busy} onClick={() => void take()}>
             {state.busy ? tr('Saving…') : tr('Give these dimensions to the planner')}
           </button>
         </>
       )}
-      <button type="button" onClick={() => router.push('/settings#sizes')}>
+      <button type="button" data-flat onClick={() => router.push('/settings#sizes')}>
         {own ? tr('Or set them in the settings') : tr('Set them in the settings')}
       </button>
       {state.error && <span>{state.error}</span>}
@@ -455,7 +455,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} disabled={state.busy} onClick={() => void toRectangle()}>
+          <button className={styles.linkButton} data-flat disabled={state.busy} onClick={() => void toRectangle()}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -470,6 +470,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             disabled={state.busy}
             onClick={() => {
               setOutline(offered.outline ?? null);

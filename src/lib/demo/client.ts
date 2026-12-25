@@ -86,14 +86,14 @@ export function demoClient(): MqttClient {
     world = createWorld((topic, text) => deliver(topic, text), {login: auth?.demoLogin});
     // the click tests (e2e/) reach the demo mower with this, like another phone would, and set what goes on around it
     // (the gps's accuracy and the like)
-    const {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, login, inspect} = world;
+    const {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, login, remote, inspect} = world;
     // drop: the connection lost, as when the wifi goes, it doesn't come back
     const drop = () => {
       client.connected = false;
       emit('close');
     };
     if (typeof window !== 'undefined')
-      (window as {mowbiteDemo?: Partial<World> & {drop: () => void}}).mowbiteDemo = {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, drop, login, inspect};
+      (window as {mowbiteDemo?: Partial<World> & {drop: () => void}}).mowbiteDemo = {retained, published, tick, ahead, stick, emergency, refuseReset, cameras, set, drop, login, remote, inspect};
     client.connected = true;
     emit('connect');
   });

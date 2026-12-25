@@ -32,6 +32,7 @@
   font-weight: 800;
   letter-spacing: 0.04em;
   cursor: pointer;
+  touch-action: none;
   filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.3));
 }
 

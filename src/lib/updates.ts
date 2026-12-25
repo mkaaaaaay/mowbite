@@ -31,10 +31,12 @@ export interface Release {
   apk?: string;
 }
 
+export const bareVersion = (v: string) => v.replace(/^v/, '');
+
 // -1 when a is older than b. a pre-release (1.1.0-dev.3) comes before its release (1.1.0)
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string) => {
-    const s = v.replace(/^v/, '');
+    const s = bareVersion(v);
     const dash = s.indexOf('-');
     // all after the first dash, a dev build's suffix too (1.4.0-beta.19-dev.42)
     const pre = dash < 0 ? undefined : s.slice(dash + 1);
@@ -121,7 +123,7 @@ export async function checkNow(): Promise<void> {
     if (!res.ok) throw new Error(String(res.status));
     const r = (await res.json()) as {tag_name: string; html_url: string; assets?: {name: string; browser_download_url: string}[]};
     const latest: Release = {
-      version: r.tag_name.replace(/^v/, ''),
+      version: bareVersion(r.tag_name),
       url: r.html_url,
       apk: r.assets?.find((a) => a.name.endsWith('.apk'))?.browser_download_url,
     };
@@ -210,6 +212,15 @@ export async function cgi(path: string, init: {signal?: AbortSignal; container?:
   const res = await ask(apiBase() + path, {cache: 'no-store', signal: init.signal});
   if (!res?.ok) throw new HttpError(res?.status ?? 404);
   return res;
+}
+
+// MowBite's container counts a mower without the updater itself (/cgi-bin/count), null from one too old for it
+const countOn = async (r: Response) => (await r.text()).trim() !== 'enabled 0';
+export const loadAppCount = () => cgi('/cgi-bin/count').then(countOn, () => null);
+export async function saveAppCount(enabled: boolean): Promise<boolean> {
+  const res = await mowerFetch(apiBase() + '/cgi-bin/count', {method: 'POST', body: `enabled ${enabled ? 1 : 0}`});
+  if (!res?.ok) throw new HttpError(res?.status ?? 404);
+  return countOn(res);
 }
 
 // whether the mower's container has it (containerFeatures.json), false when it can't tell

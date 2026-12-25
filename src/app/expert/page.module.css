@@ -1,0 +1,319 @@
+/* the page's frame and its tabs like the sensors page's */
+.page {
+  composes: page from '../sensors/page.module.css';
+}
+
+.main {
+  composes: main from '../sensors/page.module.css';
+}
+
+.titleRow {
+  composes: titleRow from '../sensors/page.module.css';
+}
+
+.tabs {
+  composes: tabs from '../sensors/page.module.css';
+}
+
+.on {
+  composes: tabOn from '../sensors/page.module.css';
+}
+
+.stale {
+  composes: stale from '../sensors/page.module.css';
+}
+
+.dim {
+  composes: dim from '../sensors/page.module.css';
+  font-size: 12px;
+}
+
+.warn {
+  color: var(--soft-warn);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--card-shadow, none);
+  backdrop-filter: var(--card-blur, none);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.card input,
+.card select {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+}
+
+.card input {
+  width: 100%;
+}
+
+.card select {
+  flex: 1 1 150px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* what the log is narrowed to, plainer than the tabs above */
+.levels {
+  composes: tabs from '../sensors/page.module.css';
+}
+
+.row .levels {
+  margin-bottom: 0;
+}
+
+.row .levels button:not(.on) {
+  background: transparent;
+}
+
+.button {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.08);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+}
+
+.line {
+  border-left: 3px solid var(--soft-warn);
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.bad {
+  border-left-color: var(--soft-bad);
+}
+
+.line button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px 9px 11px;
+  border: none;
+  background: none;
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+}
+
+.lineHead {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.lineHead b {
+  color: var(--soft-warn);
+  font-weight: 600;
+}
+
+.bad .lineHead b {
+  color: var(--soft-bad);
+}
+
+.lineHead span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.said {
+  display: block;
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.way {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--well);
+}
+
+.way svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 300px;
+}
+
+.way polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.way .before {
+  opacity: 0.55;
+}
+
+.grid {
+  fill: none;
+  stroke: var(--foreground);
+  opacity: 0.12;
+}
+
+.mower {
+  fill: #ff2fa0;
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+/* on its own ground, readable over the trail */
+.way > span {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(20, 22, 28, 0.72);
+  color: #eef0f4;
+  font-size: 11px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+}
+
+.facts div {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.sensors {
+  display: flex;
+  flex-direction: column;
+}
+
+.sensors > * {
+  padding: 9px 0;
+  border-top: 1px solid var(--card-border);
+}
+
+.sensors > :first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.sensor {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 12px;
+}
+
+/* the whole row opens it */
+.sensor::after {
+  content: none;
+}
+
+.sensor span,
+.sensor strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.sensor strong {
+  max-width: 50vw;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sensor small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.sensor small + small {
+  text-align: right;
+}
+
+.history {
+  margin-top: 8px;
+}
+
+.history svg {
+  height: 70px;
+}
+
+.history svg polyline {
+  stroke-width: 2;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.range b {
+  color: var(--foreground);
+  font-weight: 600;
+}
