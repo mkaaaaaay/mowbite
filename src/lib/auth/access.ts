@@ -9,6 +9,8 @@ export interface Access {
   device_id: string;
   // when its own mower first turned the key down (ms)
   refused?: number;
+  // its mower showed that it knows the key (auth.mower_proof): from then on the key goes out only after it did so again
+  proves?: boolean;
 }
 // per broker address one access per mower, and the mower the address showed last: a connection takes its access
 interface Kept {
@@ -50,6 +52,8 @@ export const accessStore = {
 let turnedDown: string | null = null;
 // the key the connection open now was taken with, null without one
 let connectedWith: string | null = null;
+// a key the mower at the address couldn't show it knows, until one there does or this device signs in again
+let unproven: string | null = null;
 // mowers whose access went here after it was turned down twice, for the note until the page goes
 const signedOut = new Set<string>();
 // turned down by its mower once, the one more try not yet due
@@ -61,11 +65,20 @@ export const lastMower = (broker: string) => kept(broker).last;
 // the access for calls to this mower: not turned down by it, nor by the broker just now
 export function usableAccess(broker: string, mowerId: string) {
   const a = accessOf(broker, mowerId);
-  return a && a.refused === undefined && a.key !== turnedDown ? a : null;
+  return a && a.refused === undefined && a.key !== turnedDown && a.key !== unproven ? a : null;
 }
 // for the note on the sign-in page: the mower turned this device's key down
 export function refusedBy(broker: string, mowerId: string) {
-  return accessOf(broker, mowerId)?.refused !== undefined || signedOut.has(mowerId);
+  const a = accessOf(broker, mowerId);
+  return (!!a && (a.refused !== undefined || a.key === unproven)) || signedOut.has(mowerId);
+}
+// what the mower at the address answered when asked whether it knows this key
+export function noteProof(broker: string, a: Access, knows: boolean) {
+  if (!knows) unproven = a.key;
+  else if (unproven === a.key) unproven = null;
+  const k = kept(broker);
+  if (knows && !a.proves) keep(broker, {...k, list: k.list.map((x) => (x.key === a.key ? {...x, proves: true} : x))});
+  else changed();
 }
 
 // logged in to a mower: its access, the one a connection to the address takes from now on. another mower's stays
@@ -93,6 +106,25 @@ export const connectedKey = () => connectedWith;
 // how many connections were taken so far, for what's due once on each
 let taken = 0;
 export const connectionNo = () => taken;
+// connected without the key while the mower is asked for its proof: calls wait, on this connection the broker would drop
+// them. what comes of it is another connection with the key, or settled here (settleKey), at the latest after a while
+const KEY_WAIT_MS = 3000;
+let awaited: ReturnType<typeof setTimeout> | null = null;
+const settledHeard = new Set<() => void>();
+export const keyAwaited = () => awaited !== null;
+export function awaitKey(on: boolean) {
+  if (awaited) clearTimeout(awaited);
+  awaited = on ? setTimeout(settleKey, KEY_WAIT_MS) : null;
+}
+export function settleKey() {
+  if (!awaited) return;
+  awaitKey(false);
+  [...settledHeard].forEach((l) => l());
+}
+export function onKeySettled(l: () => void) {
+  settledHeard.add(l);
+  return () => void settledHeard.delete(l);
+}
 // a connection taken, with this key or without one
 export function accessConnected(key: string | null) {
   connectedWith = key;
@@ -120,7 +152,7 @@ export function noteStatus(broker: string, mowerId: string, open: boolean, now =
   else if (a && down && !waiting(a, now)) {
     next = null;
     signedOut.add(mowerId);
-  } else if (a && a.refused !== undefined && !down && connectedWith === a.key) next = {mower_id: a.mower_id, user: a.user, key: a.key, device_id: a.device_id};
+  } else if (a && a.refused !== undefined && !down && connectedWith === a.key) next = {mower_id: a.mower_id, user: a.user, key: a.key, device_id: a.device_id, ...(a.proves && {proves: true})};
   const list = next === a ? k.list : k.list.flatMap((x) => (x !== a ? [x] : next ? [next] : []));
   if (list !== k.list || (list.length && k.last !== mowerId)) keep(broker, {last: mowerId, list});
   else if (was) changed();

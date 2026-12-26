@@ -1,7 +1,7 @@
 import type {ShapePart} from './robotShape';
 
 // The Airseekers Tron from above as MowBite OS gives it (robot_shape of platform_tron/geometry.yaml, measured from photos
-// with a rule, 16.11.), in m of base_link: the demo's shape and the map icon where the mower gives none
+// with a rule, 16.11.), in m of base_link: the demo's shape, the map icon is drawn to it
 export const TRON_SHAPE: ShapePart[] = [
   {id: 'body', kind: 'body', closed: true, points: [
     [0.56, 0], [0.56, 0.06], [0.47, 0.1], [0.392, 0.15], [0.376, 0.203], [0.19, 0.222], [0.122, 0.197], [0.108, 0.16], [0.045, 0.16],

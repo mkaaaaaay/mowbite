@@ -1,7 +1,6 @@
 'use client';
 
 import {useComputedSpeed} from '@/hooks/useComputedSpeed';
-import {useRobotShape} from '@/hooks/useGeometry';
 import {useSensorValue} from '@/hooks/useMowerSensors';
 import {useTrailingPose} from '@/hooks/useTrailingPose';
 import {stillPreferred} from '@/lib/eggs';
@@ -10,15 +9,21 @@ import {createEaser, type Easer, type Pose} from '@/lib/poseEaser';
 import {bladeSpin} from '@/lib/sensorLimits';
 import type {Settings} from '@/lib/settings';
 import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {MapCostume} from './Costumes';
+import {MapHat} from './Costumes';
 import type {Cover} from './gardenLife';
 import {MapGhost} from './Halloween';
-import {drawMower, mowerIcon} from './mapIcons';
+import {driving, speedStep} from './iconArt';
+import {MowerArt, mowerIcon} from './mapIcons';
 import {HEIGHT, MOWER_SIZE, WIDTH, type Fit} from './mapFrame';
+import {charging as chargingSign} from './mapSigns';
 import styles from './MapView.module.css';
 
 // what tells where the mower is at a time: the live poses, a simulated drive played back
 type Glide = Pick<Easer, 'at' | 'still' | 'listen'>;
+
+// an icon moves a little even while the mower stands (it breathes, the sign on the charger pulses), but only for this long
+// (s): the browser draws every frame for that, and a mower charges for hours. at this moment of theirs none of them blinks
+const REST_AFTER = 11;
 
 // the mower. It glides between the poses that come in and moves itself every frame for that without drawing again:
 // its parts are drawn once around its position and the frame loop only moves and turns the groups they sit in. The rest
@@ -34,8 +39,9 @@ export function MowerMarker({
   showIcon,
   emergency,
   blades,
+  charging,
   ghost,
-  costume,
+  hat,
   under,
   covers,
   coverId,
@@ -52,9 +58,11 @@ export function MowerMarker({
   showIcon: boolean;
   emergency?: boolean;
   blades: boolean;
+  charging?: boolean;
   // halloween night: a little ghost follows a moment behind while it drives
   ghost?: boolean;
-  costume?: {hat?: boolean; umbrella?: boolean};
+  // halloween: a witch's hat on its icon
+  hat?: boolean;
   // only its outline where the crowns and parasols over it (circles in svg units) hide it, while it's near one: drawn in
   // the layer over them, the one under them is drawn again every frame without them. coverId starts the ids for that
   under?: boolean;
@@ -68,6 +76,9 @@ export function MowerMarker({
   // the blade turning the way the mow motor does, drawn only with the outline
   const rpm = useSensorValue('om_mow_motor_rpm', (v) => (outline && body?.blade ? Math.round(parseFloat(v ?? '') || 0) : 0));
   const speed = useComputedSpeed(mower);
+  const [step, setStep] = useState(0);
+  const nextStep = speedStep(step, speed);
+  if (nextStep !== step) setStep(nextStep);
   // which way a side view faces. it only turns once the mower clearly heads the other way, so it doesn't flicker while
   // the mower drives up or down the map
   const [facing, setFacing] = useState(1);
@@ -85,7 +96,6 @@ export function MowerMarker({
   const base = icons?.mowerRealSize ? Math.max(realSize, 7 * k) : 8 * k;
   const size = base * (real ? 1 : (icons?.mowerSize ?? 1));
   const icon = mowerIcon(icons?.mower);
-  const robotShape = useRobotShape();
   // a real mower at its real size: on the body, exactly as long and wide as set (a few pixels at least). at the same size
   // on screen it's drawn like the other icons
   const fitted = showIcon && icon.fit && !!body && !!real;
@@ -97,14 +107,13 @@ export function MowerMarker({
   // a side view heading left would stand on its head, mirrored it keeps its feet on the ground. a figure
   // isn't turned with the heading at all, it only looks left or right. css, so it turns around instead of
   // flipping over at once
-  const turn = !icon.side ? undefined : icon.upright ? `scaleX(${facing})` : `scaleY(${facing})`;
+  const turn = !icon.side ? undefined : icon.upright ? `scaleX(${charging ? 1 : facing})` : `scaleY(${facing})`;
   const points = (list: {x: number; y: number}[]) => list.map((c) => local(c).join(',')).join(' ');
   const [bx, by] = shape ? local(shape.blade) : [0, 0];
   const r = body ? (body.blade / 2) * scale : 0;
   // OpenMower's rpm is negative when the motor turns the other way round (randomize_mow_motor_direction), forwards is
   // drawn clockwise
   const spin = bladeSpin(rpm);
-  const still = stillPreferred();
 
   // moved to the eased pose: all of it, the parts that turn with the heading (under the icon and over it), and the
   // ones that stay upright at the turned middle
@@ -160,10 +169,32 @@ export function MowerMarker({
     };
   }, [place, poses, own]);
 
-  const look = {speed, emergency, blades, shape: robotShape, px: (2 * (fitted ? fitX : size)) / k};
+  // its icon at rest a while after the mower, moving again once anything changes. at once for who wants less motion (css
+  // doesn't reach these animations), and while the map is hidden
+  const idle = step === 0 && !blades && !emergency && spin === 0;
+  useEffect(() => {
+    const svg = moveRefs.current[0]?.ownerSVGElement;
+    if (!svg) return;
+    const rest = () => {
+      svg.pauseAnimations();
+      svg.setCurrentTime(REST_AFTER);
+    };
+    if (stillPreferred()) return rest();
+    svg.setCurrentTime(0);
+    svg.unpauseAnimations();
+    const timer = idle ? setTimeout(rest, REST_AFTER * 1000) : undefined;
+    return () => {
+      clearTimeout(timer);
+      svg.pauseAnimations();
+    };
+  }, [idle, charging, icon]);
+
+  const iconSize = fitted ? fitX : size;
+  // (only an outline: without what flies and shines around it)
+  const look = {speed: under ? 0 : step, emergency, blades: blades && !under, charging, px: Math.round((2 * iconSize) / k)};
   const drawIcon = (
     <g className={styles.turn} style={turn ? {transform: turn} : undefined}>
-      {drawMower(icon, look)}
+      <MowerArt icon={icon} {...look} />
     </g>
   );
   // its outline where a crown or a parasol hides it: the body's (a real model's contour with its sizes), without sizes the
@@ -205,7 +236,7 @@ export function MowerMarker({
               {iconOutline &&
                 (fitted ? (
                   <g transform={`translate(${mx} ${my}) scale(${ox} ${oy})`} filter={`url(#${coverId}o)`}>
-                    {icon.draw(look)}
+                    <MowerArt icon={icon} fitted {...look} />
                   </g>
                 ) : (
                   !icon.upright && (
@@ -236,7 +267,7 @@ export function MowerMarker({
               className={styles.mower}
               transform={`translate(${mx} ${my}) scale(${fitX} ${fitY})`}
             >
-              {icon.draw(look)}
+              <MowerArt icon={icon} fitted {...look} />
             </g>
           ) : (
             showIcon &&
@@ -264,7 +295,7 @@ export function MowerMarker({
                 <rect x={-r * 0.92} y={-r * 0.09} width={r * 1.84} height={r * 0.18} rx={r * 0.05} />
                 <rect x={-r * 0.92} y={-r * 0.09} width={r * 0.3} height={r * 0.18} transform={`rotate(-20 ${-r * 0.77} 0)`} />
                 <rect x={r * 0.62} y={-r * 0.09} width={r * 0.3} height={r * 0.18} transform={`rotate(-20 ${r * 0.77} 0)`} />
-                {spin !== 0 && !still && (
+                {spin !== 0 && (
                   <animateTransform
                     attributeName="transform"
                     type="rotate"
@@ -284,16 +315,21 @@ export function MowerMarker({
             </>
           )}
         </g>
-        {showIcon && (costume?.hat || costume?.umbrella) && (
+        {showIcon && charging && !emergency && (
+          <g ref={(el) => void (uprightRefs.current[3] = el)}>
+            <g transform={`scale(${iconSize})`}>{chargingSign(icon.upright)}</g>
+          </g>
+        )}
+        {showIcon && hat && (
           // upright over any icon, also one seen from above, at the size it's drawn
           <g ref={(el) => void (uprightRefs.current[1] = el)}>
-            <g transform={`scale(${fitted ? fitX : size})`} className={styles.costume}>
-              <MapCostume hat={costume.hat} umbrella={costume.umbrella} high={!!icon.side} />
+            <g transform={`scale(${iconSize})`} className={styles.hat}>
+              <MapHat high={!!icon.side} />
             </g>
           </g>
         )}
       </g>
-      {ghost && <MarkerGhost mower={mower} on={speed > 0.05} fit={fit} size={size} />}
+      {ghost && <MarkerGhost mower={mower} on={driving(speed)} fit={fit} size={size} />}
     </>
   );
 }

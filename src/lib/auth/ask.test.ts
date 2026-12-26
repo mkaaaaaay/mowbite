@@ -64,7 +64,7 @@ describe('asking for the password', () => {
   it('with the status of a newer login it says so, no sheet and nothing sent', async () => {
     state = null;
     const {parseStatus} = await import('./login');
-    parseStatus(Buffer.from(JSON.stringify({schema: 2, mower_id: 'm1', state: 'set'})));
+    parseStatus(Buffer.from(JSON.stringify({schema: 2, state: 'set'})));
     const run = vi.fn();
     await withPassword('host.ssh', run).then(
       () => expect.unreachable(),

@@ -31,7 +31,6 @@ const ROWS: Row[] = [
   {role: 'The hedgehog', name: 'as the hedgehog'},
   {role: 'Santa Claus', name: 'seasonal'},
   {role: 'The snowman', name: 'also seasonal'},
-  {role: 'Shrek', name: 'as a John Deere Tango'},
   {role: 'The Punisher', name: 'as an NX60'},
   {role: 'A pumpkin', name: 'once a year'},
   {gap: true},

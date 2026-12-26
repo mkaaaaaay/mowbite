@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: |
           sc="docker run --rm -v $PWD:/mnt:ro -w /mnt koalaman/shellcheck:v0.11.0 -S warning"
-          $sc -s sh -e SC1091,SC2034 docker/*.sh docker/*.cgi test/case.sh
+          $sc -s sh -e SC1091,SC2034 docker/*.sh docker/*.cgi test/case.sh test/blade.sh
           $sc test/run.sh
       # both ways of installing take compose.yaml from main
       - run: docker compose -f compose.yaml config -q

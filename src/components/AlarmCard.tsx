@@ -53,7 +53,7 @@ export function AlarmCard() {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={[styles.box, shared.error, styles.banner].join(' ')} data-alarm={alarm.state} role="alert">
+    <div className={[styles.box, shared.error, shared.banner].join(' ')} data-alarm={alarm.state} role="alert">
       <strong>{taken ? tr('Alarm: mower no longer in its place') : tr('Alarm: mower moved')}</strong>
       <span>
         {alarm.reason

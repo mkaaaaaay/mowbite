@@ -266,12 +266,6 @@
   cursor: default;
 }
 
-.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
 .danger {
   color: var(--error);
 }

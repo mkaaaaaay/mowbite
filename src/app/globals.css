@@ -32,6 +32,13 @@
   --bubble: #f5f6fa;
   --well: rgba(30, 36, 70, 0.05);
   --nav-bg: rgba(255, 255, 255, 0.7);
+  /* the weather's pictures (WeatherIcon) */
+  --weather-sun: #e2a012;
+  --weather-moon: #6573a8;
+  --weather-cloud: #8c9ab0;
+  --weather-cloud-behind: #66748a;
+  --weather-drop: #2e6ad1;
+  --weather-snow: #4f86c6;
   --content-max-width: 500px;
   /* the scale things are laid out on: corners, type, a finger's target, motion. the same in every theme */
   --radius-s: 8px;
@@ -53,6 +60,9 @@
   --tint-good: color-mix(in srgb, var(--success) 14%, transparent);
   --tint-warn: color-mix(in srgb, var(--warning) 15%, transparent);
   --tint-bad: color-mix(in srgb, var(--error) 13%, transparent);
+  /* the size of a switch (Switch), a bigger one sets its own around it */
+  --switch-width: 42px;
+  --switch-height: 24px;
 }
 
 @media (min-width: 900px) {
@@ -87,6 +97,12 @@
     --bubble: #1c1c1f;
     --well: rgba(0, 0, 0, 0.25);
     --nav-bg: rgba(22, 23, 27, 0.88);
+    --weather-sun: #f5c542;
+    --weather-moon: #dfe6ee;
+    --weather-cloud: #c9d1d9;
+    --weather-cloud-behind: #8b949e;
+    --weather-drop: #5b9df0;
+    --weather-snow: #e8eef5;
     color-scheme: dark;
   }
 }
@@ -119,6 +135,12 @@
   --bubble: #1c1c1f;
   --well: rgba(0, 0, 0, 0.25);
   --nav-bg: rgba(22, 23, 27, 0.88);
+  --weather-sun: #f5c542;
+  --weather-moon: #dfe6ee;
+  --weather-cloud: #c9d1d9;
+  --weather-cloud-behind: #8b949e;
+  --weather-drop: #5b9df0;
+  --weather-snow: #e8eef5;
   color-scheme: dark;
 }
 
@@ -138,8 +160,9 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* every fold the same: no triangle of the browser, a ▾ after its title that turns over while it's open (folds with a
-   layout of their own put it on the right). :where, so their own rules win */
+/* every fold the same: no triangle of the browser, a fine arrow after its title that turns over while it's open (folds
+   with a layout of their own put it on the right). a button that folds something open has it by data-fold, with
+   aria-expanded. :where, so their own rules win */
 :where(summary) {
   list-style: none;
   cursor: pointer;
@@ -149,20 +172,27 @@ body {
   display: none;
 }
 
-:where(summary)::after {
-  content: '▾';
+:where(summary, [data-fold])::after {
+  content: '';
   display: inline-block;
-  margin-left: 6px;
-  color: var(--text-secondary);
+  flex: none;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin: 0 3px 0 6px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-3px) rotate(45deg);
   transition: transform 0.2s ease;
 }
 
-:where(details[open] > summary)::after {
-  transform: rotate(180deg);
+:where(details[open] > summary, [data-fold][aria-expanded='true'])::after {
+  transform: translateY(3px) rotate(225deg);
 }
 
-/* one checkbox everywhere: the same size, and it doesn't shrink beside a label of two lines */
-input[type='checkbox'] {
+/* one checkbox everywhere: the same size, and it doesn't shrink beside a label of two lines. :where, so a module's own size
+   wins in whatever order the build joins the files */
+:where(input[type='checkbox']) {
   flex: none;
   width: 16px;
   height: 16px;
@@ -356,21 +386,17 @@ textarea {
   opacity: 1;
 }
 
-/* map colors, overridden from the settings page */
+/* what the obstacle sensors saw on the map, the map's other colors (--c-…) come from COLORS in lib/settings. how strong
+   a lawn and the strip the blade cut are drawn */
 :root {
-  --c-mower: #ff1fa3;
-  --c-dock: #2196f3;
-  --c-track: #ff1fa3;
-  --c-transit: #ff1fa3;
-  --c-mow: #4caf50;
-  --c-nav: #29b6f6;
-  --c-obstacle: #ef5350;
-  --c-decor: #a1887f;
-  --c-draft: #888888;
-  --c-selected: #ff1fa3;
-  --c-vertex: #2196f3;
-  --c-stripes: #ff1fa3;
   --c-seen: #ff8a00;
+  --lawn-opacity: 0.56;
+  --swath-opacity: 0.42;
+}
+
+/* old values, without a connection or a fresh state */
+:root {
+  --stale-opacity: 0.45;
 }
 
 /* a locked button: sunk in and edged in dashes instead of dimmed, its words stay readable in every theme */
@@ -378,6 +404,30 @@ textarea {
   --locked-edge: dashed;
   --locked-ground: var(--well);
   --locked-ink: var(--text-secondary);
+}
+
+/* the main button of a page or a question (data-primary on it): its colours in one place, its size and shape are its
+   module's. as specific as it takes to win over a card's own buttons */
+:where([data-primary]) {
+  font-weight: 600;
+}
+
+:root [data-primary] {
+  box-shadow: var(--btn-glass);
+}
+
+:root [data-primary]:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+:root [data-primary]:disabled {
+  opacity: 1;
+  border-style: var(--locked-edge);
+  background: var(--locked-ground);
+  box-shadow: none;
+  color: var(--locked-ink);
 }
 
 /* the stop button (RemoteStop): bottom right above the tab bar on a phone, in the corner on a wide screen. a layer over
@@ -416,12 +466,61 @@ button,
     box-shadow 0.08s ease-out;
 }
 
-button:active:not(:disabled),
-[class*='pillButton']:active,
-[class*='linkButton']:active {
+button:active:not(:disabled):where(:not([data-flat])),
+[class*='pillButton']:active:where(:not([data-flat])),
+[class*='linkButton']:active:where(:not([data-flat])) {
   transform: translateY(1px) scale(0.96);
   filter: brightness(0.85);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* a button that is only text (data-flat) stays as it is, a soft patch in its colour comes up behind it, like the tabs' at
+   the bottom. tall: its height is mostly room for the finger. row, line: a whole line with things in it, line without room
+   of its own at its sides */
+:where(button[data-flat]) {
+  position: relative;
+  isolation: isolate;
+}
+
+button[data-flat]::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: -8px;
+  right: -8px;
+  height: max(28px, 100%);
+  border-radius: 10px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+
+button[data-flat='tall']::before {
+  height: max(28px, 100% - 12px);
+}
+
+button[data-flat='row']::before,
+button[data-flat='line']::before {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+button[data-flat='row']::before {
+  left: 0;
+  right: 0;
+}
+
+button[data-flat]:active:not(:disabled)::before {
+  opacity: 1;
+  transition-duration: 0.12s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[data-flat]::before {
+    transition: none;
+  }
 }
 
 /* buttons lift a little under the mouse and go down when pressed */
@@ -437,7 +536,7 @@ button:active:not(:disabled),
     transform: translateY(-1px);
   }
 
-  button:not(:disabled):active {
+  button:not(:disabled):active:where(:not([data-flat])) {
     transform: translateY(1px);
     transition-duration: 0.05s;
   }

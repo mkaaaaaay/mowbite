@@ -4,11 +4,12 @@ import {useIdle} from '@/hooks/useMowerState';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useSure} from '@/hooks/useSure';
 import {tr, useLang} from '@/lib/i18n';
-import {deleteNtrip, loadNtrip, loginDropped, ntripForm, ntripProblem, saveNtrip, withoutLogin, type NtripAccess, type NtripForm} from '@/lib/ntrip';
+import {ABOUT_CORRECTIONS, deleteNtrip, loadNtrip, loginDropped, type NtripAccess, ntripForm, type NtripForm, ntripProblem, saveNtrip, withoutLogin} from '@/lib/ntrip';
 import {RPC} from '@/lib/openmower';
 import {answerError} from '@/lib/rpcText';
 import {useEffect, useState} from 'react';
 import local from './LightSettings.module.css';
+import {NtripMountpoints} from './NtripMountpoints';
 
 // the access to the caster, shown without user and password
 export function NtripSettings({styles}: {styles: Record<string, string>}) {
@@ -73,9 +74,7 @@ export function NtripSettings({styles}: {styles: Record<string, string>}) {
   return (
     <section className={styles.card}>
       <p className={styles.dim}>
-        {tr(
-          'For a position to the centimeter the mower needs corrections from a service like SAPOS. The caster is the server of that service, the mountpoint the stream it sends from there. Host, port, mountpoint and login come with your access to the service.',
-        )}
+        {tr(ABOUT_CORRECTIONS)}
       </p>
       {access.error && <p className={styles.error}>{tr('The mower cannot use the stored access: {error}', {error: access.error})}</p>}
       {!access.configured ? (
@@ -107,6 +106,9 @@ export function NtripSettings({styles}: {styles: Record<string, string>}) {
             {tr('Mountpoint')}
             <input value={form.mountpoint} autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => set({mountpoint: e.target.value})} />
           </label>
+          {methods?.has(RPC.ntripMountpoints) && (
+            <NtripMountpoints key={`${form.host}:${form.port}`} form={form} onPick={(mountpoint) => set({mountpoint})} styles={styles} />
+          )}
           <div className={styles.segment}>
             <span>{tr('NTRIP version')}</span>
             {([2, 1] as const).map((v) => (

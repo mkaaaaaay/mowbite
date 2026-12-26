@@ -5,7 +5,7 @@ import {useEffect, useRef, useState} from 'react';
 
 // the updater's status every few seconds while active, more often while the request asked (its line before) has no
 // answer; status null without an updater, loaded once it answered
-export function useUpdaterStatus(key: 'calib' | 'sound', asked: string | null, active = true) {
+export function useUpdaterStatus(key: 'calib' | 'sound' | 'mode', asked: string | null, active = true) {
   const [status, setStatus] = useState<Record<string, string> | null>();
   const [tick, setTick] = useState(0);
   const last = useRef(0);
@@ -16,7 +16,8 @@ export function useUpdaterStatus(key: 'calib' | 'sound', asked: string | null, a
     let stop = false;
     const t = setTimeout(
       () =>
-        void loadUpdate()
+        // (at rest the answer the updates' card got a moment ago will do)
+        void loadUpdate(undefined, fast || !last.current ? 0 : 6000)
           .then((s) => !stop && setStatus(s?.status ?? null))
           .catch(() => {})
           .finally(() => {

@@ -15,7 +15,7 @@
 
 .mowArea {
   fill: var(--c-mow);
-  fill-opacity: 0.35;
+  fill-opacity: var(--lawn-opacity);
   stroke: var(--c-mow);
   stroke-width: 1.5;
   cursor: pointer;
@@ -31,9 +31,9 @@
 
 .obstacleArea {
   fill: var(--c-obstacle);
-  fill-opacity: 0.25;
+  fill-opacity: 0.55;
   stroke: var(--c-obstacle);
-  stroke-width: 1;
+  stroke-width: 1.4;
   cursor: pointer;
 }
 
@@ -149,12 +149,40 @@
 
 .svg.garden .swath {
   stroke: #e9f6c9;
-  stroke-opacity: 0.2;
+  opacity: 0.2;
 }
 
 .svg.garden .swath .swathEnd {
   fill: #e9f6c9;
-  fill-opacity: 0.2;
+}
+
+/* light lines get lost on frost and even more on snow */
+.garden[data-weather='frost'] .stripes,
+.garden[data-weather='frost'] .planTransit,
+.garden[data-weather='frost'] .planTodo:not(.dots) {
+  stroke-opacity: 0.62;
+}
+
+.garden[data-weather='snow'] .stripes,
+.garden[data-weather='snow'] .planTransit,
+.garden[data-weather='snow'] .planTodo:not(.dots) {
+  stroke: #24465f;
+  stroke-opacity: 0.62;
+}
+
+.garden[data-weather='snow'] .realEdge {
+  stroke: #4c6178;
+  stroke-opacity: 0.8;
+}
+
+.garden[data-weather='snow'] .track,
+.garden[data-weather='snow'] .transit {
+  stroke: #3f9a2e;
+  stroke-opacity: 0.85;
+}
+
+.garden[data-weather='snow'] .trackBefore {
+  stroke: #3f9a2e;
 }
 
 .garden .selected {
@@ -242,20 +270,30 @@
 
 /* a thing's shadow after the sun: the thing once more, all dark and see-through */
 .thingShadow {
+  color: #000;
   opacity: 0.22;
+}
+
+/* (and a crown once more in the light's color) */
+.crownLight,
+.thingShadow {
   pointer-events: none;
 }
 
+.crownLight [fill]:not([fill='none']),
+.crownLight [style*='fill'],
 .thingShadow [fill]:not([fill='none']),
 .thingShadow [style*='fill'] {
-  fill: #000 !important;
+  fill: currentColor !important;
 }
 
+.crownLight [stroke]:not([stroke='none']),
 .thingShadow [stroke]:not([stroke='none']) {
-  stroke: #000 !important;
+  stroke: currentColor !important;
 }
 
-/* the soft shadow round a thing's foot isn't part of the shadow the sun casts */
+/* the soft shadow round a thing's foot isn't part of the shadow the sun casts, nor of the crown */
+.crownLight [data-halo],
 .thingShadow [data-halo] {
   display: none;
 }
@@ -298,10 +336,16 @@
 .track {
   fill: none;
   stroke: var(--c-track);
-  stroke-opacity: 0.55;
+  stroke-opacity: 0.82;
   stroke-width: 1.5;
   stroke-linejoin: round;
   stroke-linecap: round;
+}
+
+/* with the strip the blade cut or the coverage under it only its middle */
+.svg:not(.garden) .thin .track {
+  stroke-opacity: 0.7;
+  stroke-width: 1;
 }
 
 /* the mow before, whose leftovers it drives now: faded under the trail */
@@ -358,6 +402,12 @@
   -webkit-user-select: none;
 }
 
+/* the buttons along the left edge, clear of the stop at the bottom right (useToolsLeft): --tools-left is 1 there, what
+   stands around the map in the same box sets it too */
+.wrap[data-tools-left] {
+  --tools-left: 1;
+}
+
 /* the map's frame: the svg is twice its size and slides under it, moved by a finger or gliding along the mower */
 .frame {
   position: relative;
@@ -382,6 +432,11 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.wrap[data-tools-left] .zoomButtons {
+  left: 10px;
+  right: auto;
 }
 
 .zoomButtons button {
@@ -593,7 +648,7 @@
   animation: hint-fade 2.5s ease forwards;
 }
 
-/* one that says more, on more than a line, clear of the buttons down the right */
+/* one that says more, on more than a line, clear of the buttons down the side */
 .hintLong {
   width: max-content;
   max-width: calc(100% - 112px);
@@ -632,14 +687,30 @@
   pointer-events: none;
 }
 
+/* dark in every theme: readable on the light strip, the imagery and the garden too */
 .gridLabel {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: rgba(24, 26, 31, 0.72);
+  color: rgba(255, 255, 255, 0.88);
   font-size: 11px;
-  /* straight on the dark map in every theme, like the attribution */
-  color: rgba(255, 255, 255, 0.6);
+  line-height: 14px;
   pointer-events: none;
+}
+
+/* the bar that aligns the imagery takes its corner */
+.wrap:has(.alignBar) .gridLabel {
+  display: none;
+}
+
+/* a map as small as on the narrowest phones: buttons on the left reach down to it */
+@media (max-width: 345px) {
+  .gridLabel {
+    left: calc(8px + 50px * var(--tools-left, 0));
+  }
 }
 
 /* switched off: still readable, only paler */
@@ -695,6 +766,11 @@
   max-width: calc(100% - 68px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.wrap[data-tools-left] .layers {
+  left: 58px;
+  right: auto;
 }
 
 /* the end of the list: fades out what's still below while it scrolls */
@@ -912,6 +988,13 @@
   font-size: 10px;
   color: rgba(255, 255, 255, 0.75);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+/* clear of the label's place beside buttons on the left (gridLabel) */
+@media (max-width: 345px) {
+  .imageryBar {
+    max-width: calc(100% - 100px - 50px * var(--tools-left, 0));
+  }
 }
 
 /* moving the aerial imagery by hand: how far, the arrows, the step, done, and the imagery's credits */
@@ -1203,7 +1286,7 @@
 .realGrass {
   pointer-events: none;
   fill: var(--c-mow);
-  fill-opacity: 0.35;
+  fill-opacity: var(--lawn-opacity);
   fill-rule: evenodd;
   stroke: none;
 }
@@ -1219,19 +1302,18 @@
   stroke-linejoin: round;
 }
 
-/* the strip the blade cut, as wide as the blade on the map: each lane on its own, so overlaps show darker */
+/* the strip the blade cut, as wide as the blade on the map: see-through as a whole, so bends and turns stay even */
 .swath {
   pointer-events: none;
+  opacity: var(--swath-opacity);
   fill: none;
   stroke: var(--c-swath);
-  stroke-opacity: 0.22;
   stroke-linecap: butt;
   stroke-linejoin: round;
 }
 
 .svg .swath .swathEnd {
   fill: var(--c-swath);
-  fill-opacity: 0.22;
   stroke: none;
 }
 
@@ -1384,8 +1466,8 @@
 /* the numbers of the square tapped, bottom left in the map */
 .coverInfo {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  left: calc(8px + 50px * var(--tools-left, 0));
+  bottom: 8px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1489,57 +1571,31 @@
   }
 }
 
-/* the mower's icon dressed up: nothing of it takes a tap. drawn in the icon's units, its lines scale with it */
-.costume {
+/* the hat on the mower's icon: it takes no tap. drawn in the icon's units, its lines scale with it */
+.hat {
   pointer-events: none;
 }
 
-.costume * {
+.hat * {
   vector-effect: none;
 }
 
-/* rain on the umbrella over the mower's icon: a drop falls and bursts on it (in the icon's units) */
-.drop {
-  stroke: #90caf9;
-  stroke-width: 0.07;
-  stroke-linecap: round;
-  opacity: 0;
-  /* it bursts round its own lower end, not the icon's middle */
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: map-drop 1.3s linear infinite;
-}
-
-@keyframes map-drop {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  12% {
-    opacity: 0.9;
-  }
-  85% {
-    transform: translateY(var(--to));
-    opacity: 0.9;
-  }
-  100% {
-    transform: translateY(var(--to)) scaleX(3);
-    opacity: 0;
-  }
-}
-
 /* gps or wifi coverage while it's on: what it is, its legend and a way to switch it off, at the top left of the map
-   next to the buttons along the right edge. Picked in the layers */
+   next to the buttons along the right edge, at the top right with those on the left. Picked in the layers */
 .coverSwitchWrap {
   position: absolute;
   top: 10px;
-  left: 10px;
-  right: 60px;
+  left: calc(10px + 50px * var(--tools-left, 0));
+  right: calc(60px - 50px * var(--tools-left, 0));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
   z-index: 1;
+}
+
+.wrap[data-tools-left] .coverSwitchWrap {
+  align-items: flex-end;
 }
 
 .coverChip {

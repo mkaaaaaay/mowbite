@@ -1,32 +1,53 @@
+/* now with today's highest over its lowest, under them rain now or coming */
 .weather {
-  display: flex;
-  flex-shrink: 0;
+  display: grid;
+  flex: 0 1 auto;
+  grid-template-columns: 1fr auto auto;
   align-items: center;
-  gap: 6px;
-  transition: opacity 0.3s;
+  gap: 1px 5px;
+  min-width: 0;
 }
 
-/* now, today's highest and lowest, and rain now or coming */
-.weather > div {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.2;
+.weather > svg {
+  justify-self: end;
 }
 
 .weather strong {
-  font-size: 20px;
+  font-size: 22px;
+  line-height: 1.15;
 }
 
-.weather span {
-  color: var(--text-secondary);
+.weather span,
+.weather small {
   font-size: 11px;
   font-weight: 600;
+}
+
+/* a line each */
+.weather span {
+  width: min-content;
+  color: var(--text-secondary);
+  line-height: 1.15;
 }
 
 .weather small {
+  grid-column: 1 / -1;
   color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
+  line-height: 1.2;
+  text-align: right;
+}
+
+/* the whole forecast behind it, nothing shows that. as high as the arrow for the finger, also without rain */
+.weather.tap {
+  align-content: center;
+  min-height: 42px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.3s;
 }
 
 .weather.away {
@@ -40,7 +61,96 @@
   gap: 8px;
 }
 
-.row > :first-child {
+.title {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
   min-width: 0;
+}
+
+/* never cut short, the state next to it is */
+.title h1 {
+  flex: none;
+  max-width: 100%;
+}
+
+/* on a tab the title keeps the room its word needs, the rain's line breaks for it. the state, as long as an area's name,
+   doesn't ask for any: it's cut short or gets a line of its own */
+.row:not(.sub) .title {
+  min-width: min-content;
+}
+
+.row:not(.sub) .title > [data-status] {
+  width: 0;
+}
+
+/* a page under a tab: the arrow, then the title and the state as wide as they are, the weather gets what's left */
+.sub {
+  gap: 12px;
+}
+
+.sub .title {
+  flex: 0 1 auto;
+}
+
+/* a framed arrow (the guide's too) */
+.back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  backdrop-filter: var(--card-blur, none);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+/* the weather whole or not at all: too wide for the room it wraps under what has no width before it, out of sight (clip:
+   the focus on it can't scroll it in). the patch behind it when pressed reaches over the row, what lies there keeps its
+   taps */
+.rest {
+  position: relative;
+  flex: 1 1 0;
+  align-self: stretch;
+}
+
+.rest > div {
+  container: weather / inline-size;
+  position: absolute;
+  inset: -14px -8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: clip;
+  padding: 0 8px;
+  pointer-events: none;
+}
+
+.rest .weather {
+  pointer-events: auto;
+}
+
+.rest .weather small {
+  white-space: nowrap;
+}
+
+/* without the room for the widest line with a time ("Snow from around 00:00") only that line goes */
+@container weather (max-width: 133px) {
+  .rest .weather small[data-time] {
+    display: none;
+  }
+}
+
+.rest > div::before {
+  content: '';
+  height: 100%;
 }

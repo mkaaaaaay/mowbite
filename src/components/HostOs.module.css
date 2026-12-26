@@ -31,8 +31,3 @@
   margin: 1px 0 0;
   accent-color: var(--accent);
 }
-
-/* on the dashboard, its text as large as the banners there */
-.banner {
-  font-size: 14px;
-}

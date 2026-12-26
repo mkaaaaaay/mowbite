@@ -1,11 +1,12 @@
 import type {MapArea} from '@/hooks/useMowerMap';
 import {describe, expect, it} from 'vitest';
-import {containsPoint} from './geometry';
+import {containsPoint, outlineAt} from './geometry';
 import {wheelBoxes} from './robotShape';
 import {TRON_SHAPE, TRON_WHEELS} from './tronShape';
 import {cmMetres} from './i18n';
 import {
   autoOutlineModel,
+  bladeCut,
   bladeSeconds,
   bodyFrom,
   bodyShape,
@@ -15,7 +16,6 @@ import {
   MOWER_MODELS,
   OUTLINE_LEEWAY,
   dockFootprint,
-  outlineAt,
   outlineOf,
   outsideLimits,
   plannerOutline,
@@ -33,8 +33,6 @@ import {
   steadyBody,
   swathAfter,
   swathEnd,
-  swathGroups,
-  swathPieces,
   withModelOutline,
   type MowerBody,
   type PlannerSettings,
@@ -44,6 +42,35 @@ const settings = (values: Record<string, unknown>): PlannerSettings => ({
   settings: Object.fromEntries(
     Object.entries(values).map(([k, value]) => [k, {value, default: null, stored: true, type: 'number', settable: true}]),
   ),
+});
+
+describe('the blade the strip on the map is drawn with', () => {
+  const body: MowerBody = {width: 0.41, front: 0.43, rear: 0.18, blade: 0.18, bladeAhead: 0.185, bladeOffset: 0};
+  const planner = (values: Record<string, unknown>, stored = true): PlannerSettings => {
+    const s = settings({robot_width: null, ...values});
+    for (const k of Object.values(s.settings)) k.stored = stored;
+    return s;
+  };
+
+  it("is the one of the mower's sizes, whatever the planner says", () => {
+    expect(bladeCut(body, planner({mower_width: 0.22}))).toBe(body);
+    expect(bladeCut(body, null)).toBe(body);
+  });
+
+  it("is the planner's where it was set there, without making a body of it", () => {
+    const s = planner({mower_width: 0.22, blade_ahead: 0.1});
+    expect(bodyFrom(s)).toBeNull();
+    expect(bladeCut(null, s)).toEqual({blade: 0.22, bladeAhead: 0.1, bladeOffset: 0});
+    expect(bladeCut({...body, blade: 0}, s)?.blade).toBe(0.22);
+  });
+
+  it("is not known from the planner's default, the lane spacing or nothing", () => {
+    expect(bladeCut(null, planner({mower_width: 0.18}, false))).toBeNull();
+    expect(bladeCut(null, planner({tool_width: 0.13}))).toBeNull();
+    expect(bladeCut(null, planner({mower_width: 0}))).toBeNull();
+    expect(bladeCut(null, null)).toBeNull();
+    expect(bladeCut(undefined, undefined)).toBeNull();
+  });
 });
 
 describe('steadyBody', () => {
@@ -130,7 +157,7 @@ describe('mower sizes in the app', () => {
 });
 
 describe('cut strip', () => {
-  it('follows the blade ahead of the track, one piece per lane', () => {
+  it('follows the blade ahead of the track in one line', () => {
     // there and back on two lanes 0.15 m apart, a turn on the spot at each end
     const track = [
       {x: 0, y: 0},
@@ -138,29 +165,16 @@ describe('cut strip', () => {
       {x: 5, y: 0.15},
       {x: 0, y: 0.15},
     ];
-    const pieces = swathPieces(track, body);
-    const first = pieces[0];
-    expect(first[0].x).toBeCloseTo(0.17);
-    expect(first[0].y).toBeCloseTo(0);
-    expect(first[1].x).toBeCloseTo(5.17);
+    const {strip} = swathAfter(track, body, null);
+    expect(strip[0].x).toBeCloseTo(0.17);
+    expect(strip[0].y).toBeCloseTo(0);
+    expect(strip[1].x).toBeCloseTo(5.17);
     // the lane back starts where the mower faces west, its blade 0.17 m to the west of the track
-    const back = pieces[pieces.length - 1];
-    expect(back[back.length - 1].x).toBeCloseTo(-0.17);
-    expect(back[back.length - 1].y).toBeCloseTo(0.15);
-    // the turns at the ends swing the blade round in their own pieces, so the lanes stay apart
-    expect(pieces.length).toBeGreaterThan(3);
-    for (const p of pieces.slice(1, -1)) {
-      const xs = p.map((q) => q.x);
-      expect(Math.min(...xs)).toBeGreaterThan(4.7);
-    }
-    // each piece goes on where the one before ended, on a straight bit, so their square ends meet without a step
-    for (let i = 1; i < pieces.length; i++) {
-      const before = pieces[i - 1];
-      const [at, next] = pieces[i];
-      const from = before[before.length - 2];
-      expect(at).toEqual(before[before.length - 1]);
-      expect((at.x - from.x) * (next.y - at.y) - (at.y - from.y) * (next.x - at.x)).toBeCloseTo(0, 9);
-    }
+    expect(strip.at(-1)!.x).toBeCloseTo(-0.17);
+    expect(strip.at(-1)!.y).toBeCloseTo(0.15);
+    // in between the blade swings round at the end of the lanes
+    expect(strip.length).toBeGreaterThan(10);
+    expect(Math.min(...strip.slice(1, -1).map((q) => q.x))).toBeGreaterThan(4.7);
   });
 
   it('rounds the ends of a stretch like the blade', () => {
@@ -172,21 +186,20 @@ describe('cut strip', () => {
     expect(half[8].x).toBeCloseTo(1);
   });
 
-  it('keeps a slightly bending lane in one piece and skips tiny steps', () => {
+  it('takes no heading from a tiny first step', () => {
     const track = [
       {x: 0, y: 0},
-      {x: 0.005, y: 0},
+      {x: 0.005, y: -0.005},
       {x: 2, y: 0.1},
       {x: 4, y: 0.3},
     ];
-    const pieces = swathPieces(track, {...body, bladeAhead: 0});
-    expect(pieces).toHaveLength(1);
-    expect(pieces[0][0]).toEqual({x: 0, y: 0});
+    const {strip} = swathAfter(track, body, null);
+    expect(strip[0].y).toBeCloseTo(0.17 * Math.sin(Math.atan2(0.1, 2)), 4);
   });
 
   it('has nothing for a mower standing still', () => {
-    expect(swathPieces([{x: 1, y: 1}], body)).toEqual([]);
-    expect(swathPieces([{x: 1, y: 1}, {x: 1.03, y: 1}], body)).toEqual([]);
+    expect(swathAfter([{x: 1, y: 1}], body, null).strip).toEqual([]);
+    expect(swathAfter([{x: 1, y: 1}, {x: 1.03, y: 1}], body, null).strip).toEqual([]);
   });
 });
 
@@ -194,10 +207,10 @@ describe('cut strip on a wobbly track', () => {
   it('keeps the blade steady along a lane with gps wobble', () => {
     // a lane east with 1 cm wobble every 6 cm
     const track = Array.from({length: 60}, (_, i) => ({x: i * 0.06, y: i % 2 ? 0.01 : -0.01}));
-    const pieces = swathPieces(track, body);
-    expect(pieces).toHaveLength(1);
+    const {strip} = swathAfter(track, body, null);
+    expect(strip.length).toBeGreaterThan(50);
     // the blade 17 cm ahead wobbles little more than the track itself
-    for (const p of pieces[0].slice(6)) expect(Math.abs(p.y)).toBeLessThan(0.025);
+    for (const p of strip.slice(6)) expect(Math.abs(p.y)).toBeLessThan(0.025);
   });
 });
 
@@ -587,16 +600,8 @@ describe('outline on its own', () => {
   });
 });
 
-describe('strip without seams', () => {
+describe('strip in chunks', () => {
   const body = {width: 0.41, front: 0.43, rear: 0.18, blade: 0.18, bladeAhead: 0.185, bladeOffset: 0};
-
-  it('keeps a bend round an obstacle in one group, so it is drawn as one line', () => {
-    // three quarters round, a full circle overlaps itself where it closes and shows that darker
-    const bend = Array.from({length: 48}, (_, i) => ({x: Math.cos((i / 47) * 1.5 * Math.PI), y: Math.sin((i / 47) * 1.5 * Math.PI)}));
-    const pieces = swathPieces(bend, body);
-    expect(pieces.length).toBeGreaterThan(4);
-    expect(new Set(swathGroups(pieces, body.blade)).size).toBe(1);
-  });
 
   it('goes on across the chunks of a trail as if it were one', () => {
     // a lane bending left, cut in two in the bend, the second chunk starting with the last point of the first
@@ -604,52 +609,12 @@ describe('strip without seams', () => {
       ...Array.from({length: 20}, (_, i) => ({x: i * 0.1, y: 0})),
       ...Array.from({length: 20}, (_, i) => ({x: 1.9 + (i + 1) * 0.07, y: (i + 1) * 0.07})),
     ];
-    const whole = swathPieces(track, body).flat();
+    const whole = swathAfter(track, body, null).strip;
     const one = swathAfter(track.slice(0, 24), body, null);
     const two = swathAfter(track.slice(23), body, one.state);
-    const last = one.pieces[one.pieces.length - 1];
-    expect(two.pieces[0][0]).toBe(last[last.length - 1]);
-    const joined = [...one.pieces, ...two.pieces].flat();
-    expect(joined[joined.length - 1].x).toBeCloseTo(whole[whole.length - 1].x, 9);
-    expect(joined[joined.length - 1].y).toBeCloseTo(whole[whole.length - 1].y, 9);
-  });
-
-  it('still puts the lane back after a turn into another group than the lane out', () => {
-    // out along y = 0, a turn on the spot round the end, back 14 cm further over
-    const track = [
-      ...Array.from({length: 31}, (_, i) => ({x: i * 0.1, y: 0})),
-      {x: 3, y: 0.14},
-      ...Array.from({length: 31}, (_, i) => ({x: 3 - i * 0.1, y: 0.14})),
-    ];
-    const pieces = swathPieces(track, body);
-    const g = swathGroups(pieces, body.blade);
-    expect(g[0]).not.toBe(g[g.length - 1]);
-  });
-});
-
-describe('strip in a few paths', () => {
-  const lane = (y: number) => [
-    {x: 0, y},
-    {x: 3, y},
-  ];
-
-  it('puts lanes that overlap into different groups, far apart ones may share', () => {
-    // back and forth 14 cm apart, an 18 cm blade overlaps the lane before
-    const lanes = [0, 1, 2, 3, 4, 5].map((i) => (i % 2 ? lane(i * 0.14).reverse() : lane(i * 0.14)));
-    const g = swathGroups(lanes, 0.18);
-    for (let i = 1; i < g.length; i++) expect(g[i]).not.toBe(g[i - 1]);
-    expect(Math.max(...g)).toBeLessThan(4);
-    // half a meter apart they don't touch
-    expect(swathGroups([lane(0), lane(0.5)], 0.18)).toEqual([0, 0]);
-  });
-
-  it('shares a group only where more pieces overlap than there are groups', () => {
-    const g = swathGroups(
-      Array.from({length: 6}, () => lane(0)),
-      0.18,
-    );
-    expect(g.slice(0, 4)).toEqual([0, 1, 2, 3]);
-    expect(g).toHaveLength(6);
+    expect(two.strip[0]).toBe(one.strip.at(-1));
+    expect(two.strip.at(-1)!.x).toBeCloseTo(whole.at(-1)!.x, 9);
+    expect(two.strip.at(-1)!.y).toBeCloseTo(whole.at(-1)!.y, 9);
   });
 });
 

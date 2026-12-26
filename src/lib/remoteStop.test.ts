@@ -62,7 +62,7 @@ const broker = vi.hoisted(() => {
   };
   return b;
 });
-vi.mock('./mqttClient', () => ({getMqttClient: () => broker, withPrefix: (t: string) => `p/${t}`}));
+vi.mock('./mqttClient', () => ({getMqttClient: () => broker, reconnectHere() {}, withPrefix: (t: string) => `p/${t}`}));
 
 const {sendStop, STOP_ANSWER_MS} = await import('./remoteStop');
 

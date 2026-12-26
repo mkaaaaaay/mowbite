@@ -1,0 +1,11 @@
+.note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+/* takes no room of its own, its card lays out what's in it */
+.area {
+  display: contents;
+}

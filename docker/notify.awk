@@ -232,7 +232,7 @@ function tell(phase, why,   m) {
       if (still_home) send(problem, phase, tx("Charging again", "Lädt wieder"), tx(who() " is charging again.", who() " lädt wieder."), 2, "white_check_mark")
       else send(problem, phase, tx("On its way again", "Wieder unterwegs"), tx(who() " is moving again.", who() " bewegt sich wieder."), 2, "white_check_mark")
     } else if (still_why == "OBSTACLE") {
-      send(problem, phase, tx("Paused: obstacle in the way", "Pausiert: Hindernis im Weg"), tx(who() " has been waiting for " minutes(t - since) " min because the camera sees " kind_text(still_kind) " in the way. It goes on by itself once the place is free.", who() " wartet seit " minutes(t - since) " min, weil die Kamera " kind_text(still_kind) " im Weg sieht. Es geht von selbst weiter, sobald der Platz frei ist."), 4, "warning")
+      send(problem, phase, tx("Stopped at an obstacle", "Hält vor Hindernis"), tx(who() " has been waiting for " minutes(t - since) " min because the camera sees " kind_text(still_kind) " in the way. It will resume mowing with the blade running once the path clears or it finds a way around.", who() " wartet seit " minutes(t - since) " min, weil die Kamera " kind_text(still_kind) " im Weg sieht. Mäht mit laufendem Messer weiter, sobald der Weg frei ist oder er am Hindernis vorbeikommt."), 4, "warning")
     } else {
       m = tx(who() " has been standing still for " minutes(t - since) " min and isn't charging.", who() " steht seit " minutes(t - since) " min still und lädt nicht.")
       if (still_why == "PAUSED") m = m " " tx("Paused, waiting for GPS.", "Pausiert, weil GPS fehlt.")

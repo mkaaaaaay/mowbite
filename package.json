@@ -1,9 +1,9 @@
 {
   "name": "mowbite",
-  "version": "1.5.0-beta.6",
+  "version": "1.5.0-preview.38",
   "osApi": {
     "min": 11,
-    "max": 110,
+    "max": 132,
     "break": 1
   },
   "private": true,
@@ -50,6 +50,7 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
+    "plist": "^5.2.2",
     "xcode": {
       "uuid": "^11.1.1"
     },

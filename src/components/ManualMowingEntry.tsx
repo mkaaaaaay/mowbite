@@ -1,6 +1,8 @@
 'use client';
 
 import {BladeIcon, CloseIcon} from '@/components/icons';
+import {HomeOnlyNote} from '@/components/HomeOnly';
+import {useAway} from '@/hooks/useAway';
 import {sendCall} from '@/hooks/useMowerActions';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {tr} from '@/lib/i18n';
@@ -22,6 +24,7 @@ export function ManualMowingEntry({
   state: {current_state: string; current_sub_state?: string; emergency?: number | boolean};
 }) {
   const offered = !!useRpcMethods()?.has(MANUAL.start);
+  const away = !!useAway();
   const inMode = state.current_state === MANUAL_MOWING;
   const [ended, setEnded] = useState(false);
   useEffect(() => {
@@ -51,6 +54,15 @@ export function ManualMowingEntry({
       {tr('Mow by hand')}
     </>
   );
+  if (away)
+    return (
+      <>
+        <button className={styles.handEntry} disabled>
+          {words}
+        </button>
+        <HomeOnlyNote buttons={[tr('Mow by hand')]} />
+      </>
+    );
   return ended ? (
     <button className={styles.handEntry} disabled>
       {words}

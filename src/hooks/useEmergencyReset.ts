@@ -55,7 +55,7 @@ export function useJustStopped(active: boolean): boolean {
 }
 
 // true for TAP_LOCK_MS after on turned true
-function useJustTurned(on: boolean): boolean {
+export function useJustTurned(on: boolean): boolean {
   const [was, setWas] = useState(on);
   const [just, setJust] = useState(false);
   if (was !== on) {

@@ -4,6 +4,12 @@ import {CheckIcon, PencilIcon, RedoIcon, RouteIcon, UndoIcon} from '@/components
 import {EDITOR_ART} from '../editorArt';
 import Guide, {type GuideItem, type GuideStep} from '../Guide';
 import styles from '../page.module.css';
+import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {tr} from '@/lib/i18n';
+import {usePlannerSettings} from '@/lib/mowerBody';
+import {usePlatform} from '@/lib/mowerOs';
+import {offersStrip, stripOffer} from '@/lib/narrowStrip';
+import {RPC} from '@/lib/openmower';
 
 // changing the map in the editor, step by step with a drawing for each
 const STEPS: GuideStep[] = [
@@ -13,7 +19,7 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Area types',
-    text: "Mowing areas are driven on and mowed, navigation areas only driven on (for example a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds around the lawn is only a picture on the map, and a draft is only a sketch: the mower ignores both.",
+    text: "Mowing areas are driven on and mowed, navigation areas only driven on (for example a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds around the lawn is only a picture on the map, and a draft is only a sketch: the mower ignores both.{strip}",
   },
   {
     title: 'Leaving areas out',
@@ -72,10 +78,22 @@ const STEPS: GuideStep[] = [
     text: "In the Garden style, you find Decorate in the map settings (layers on the map). It places pictures that stand freely on the map, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't avoid them.",
   },
   {
+    title: 'Where areas came from',
+    text: "After the MowBite OS update with the more accurate map, the app asks how some areas and the dock were created. Anything recorded with MowBite OS moves to the correct place. Everything else stays where it is. The dashed line shows where it will end up. The mower won't drive on its own until everything is answered.",
+  },
+  {
     title: 'Save and backups',
     text: "Save map sends the map to the mower. With MowBite running as a container on the mower, the old map is backed up first: under the map at Backups (no area picked) Preview shows it and Restore brings it back. Backups and downloaded maps keep the mower's reference point (datum). If a map has a different reference point or none, the app warns you before restoring: its areas would be off.",
   },
 ].map((s, i) => ({...s, Art: EDITOR_ART[i]}));
+// at the end of the area types where the mower has the switch for it
+const STRIP_TEXT =
+  'Some mowing areas are too narrow to turn around in. For these, turn on "Narrow strip" in the area\'s mowing settings. The mower then drives in forward and backs out with the blade stopped. The setting tells you whether it looks behind itself while doing so.';
+// the last one where the mower backs up its map itself
+const KEPT: GuideStep = {
+  ...STEPS[STEPS.length - 1],
+  text: '"Save map" sends the map to the mower. The mower backs up the previous map automatically before every change. It keeps up to 30 of the newest backups. You can create your own below the map under "Backups" (no area selected): enter a name and tap "Create backup". Your own stay until you delete them. "Preview" shows a backup, and "Restore" brings it back. The current map is backed up first, so you can always go back. If a backup says "no longer matches", it belongs to a different reference point and can\'t be restored. Downloaded maps also save their reference point. If a map from a file has a different one or none, the app warns you before restoring it.',
+};
 
 const tool = (icon: React.ReactNode, save = false) => <span className={[styles.tool, save ? styles.save : ''].join(' ')}>{icon}</span>;
 
@@ -88,5 +106,8 @@ const ITEMS: GuideItem[] = [
 ];
 
 export default function EditorGuidePage() {
-  return <Guide steps={STEPS} items={ITEMS} itemsTitle="In the editor bar" done={{label: 'To the map', href: '/map'}} tallArt />;
+  const kept = !!useRpcMethods()?.has(RPC.mapBackupList);
+  const strip = offersStrip(stripOffer(usePlannerSettings()?.settings, usePlatform())) ? ` ${tr(STRIP_TEXT)}` : '';
+  const steps = STEPS.map((s) => ({...s, vars: {strip}}));
+  return <Guide steps={kept ? [...steps.slice(0, -1), KEPT] : steps} items={ITEMS} itemsTitle="In the editor bar" done={{label: 'To the map', href: '/map'}} tallArt />;
 }

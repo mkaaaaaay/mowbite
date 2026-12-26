@@ -25,30 +25,32 @@ find_broker() {
 }
 
 # what MowBite OS does itself, so the container's scripts leave it be: os_does <host> schedule (it has schedule.get) or
-# params (system.info names mowbite-os: it keeps its parameters). asked every 10 minutes at most, in /tmp/os for all of
-# the scripts and in /data/os for after a restart. without an answer what was known last stays (before any, it's taken
-# for OpenMower) and it's asked again a minute later
+# params (system.info names mowbite-os: it keeps its parameters). asked every 10 minutes at most (and by bladewatch.sh
+# when the mower's software starts), in /tmp/os for all of the scripts and in /data/os for after a restart
 os_does() {
-  if [ "$(date +%s)" -ge "$(cat /tmp/os.next 2>/dev/null || echo 0)" ]; then
-    [ -f /tmp/os ] || cp /data/os /tmp/os 2>/dev/null || : > /tmp/os
-    _m=$(mower_rpc "$1" "$RPC_METHODS" '[]' 10 | tr -d ' \t\n')
-    if [ -z "$_m" ]; then
-      echo $(($(date +%s) + 60)) > /tmp/os.next
-    else
-      _t=$(mktemp /tmp/os.XXXXXX)
-      {
-        case $_m in *"\"$RPC_SCHEDULE_GET\""*) echo schedule ;; esac
-        case $_m in *"\"$RPC_SYSTEM_INFO\""*)
-          _i=$(mower_rpc "$1" "$RPC_SYSTEM_INFO" '{}' 10 | tr -d ' \t\n')
-          if [ -z "$_i" ]; then grep -x params /tmp/os 2>/dev/null; else case $_i in *'"name":"mowbite-os"'*) echo params ;; esac; fi
-          ;;
-        esac
-      } > "$_t" && mv "$_t" /tmp/os
-      cmp -s /tmp/os /data/os || { cp /tmp/os /data/os.$$ 2>/dev/null && mv /data/os.$$ /data/os; }
-      echo $(($(date +%s) + 600)) > /tmp/os.next
-    fi
-  fi
+  [ "$(date +%s)" -lt "$(cat /tmp/os.next 2>/dev/null || echo 0)" ] || os_ask "$1"
   grep -qx "$2" /tmp/os 2>/dev/null
+}
+# asks it. without an answer what was known last stays (before any, it's taken for OpenMower) and it's asked again a
+# minute later
+os_ask() {
+  [ -f /tmp/os ] || cp /data/os /tmp/os 2>/dev/null || : > /tmp/os
+  _m=$(mower_rpc "$1" "$RPC_METHODS" '[]' 10 | tr -d ' \t\n')
+  if [ -z "$_m" ]; then
+    echo $(($(date +%s) + 60)) > /tmp/os.next
+    return
+  fi
+  _t=$(mktemp /tmp/os.XXXXXX)
+  {
+    case $_m in *"\"$RPC_SCHEDULE_GET\""*) echo schedule ;; esac
+    case $_m in *"\"$RPC_SYSTEM_INFO\""*)
+      _i=$(mower_rpc "$1" "$RPC_SYSTEM_INFO" '{}' 10 | tr -d ' \t\n')
+      if [ -z "$_i" ]; then grep -x params /tmp/os 2>/dev/null; else case $_i in *'"name":"mowbite-os"'*) echo params ;; esac; fi
+      ;;
+    esac
+  } > "$_t" && mv "$_t" /tmp/os
+  cmp -s /tmp/os /data/os || { cp /tmp/os /data/os.$$ 2>/dev/null && mv /data/os.$$ /data/os; }
+  echo $(($(date +%s) + 600)) > /tmp/os.next
 }
 
 # a json-rpc call to the mower: mower_rpc <host> <method> <params json> [seconds]. prints the answer with our id,

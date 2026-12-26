@@ -1,6 +1,7 @@
 'use client';
 
 import {CloseIcon} from '@/components/icons';
+import PressButton from '@/components/PressButton';
 import {useCalibStop} from '@/hooks/useOsCalibration';
 import {tr} from '@/lib/i18n';
 import styles from './CalibrationStop.module.css';
@@ -12,10 +13,10 @@ export function CalibrationStop({running, fixed}: {running: boolean; fixed?: boo
   if (!running) return null;
   return (
     <div className={[styles.stop, fixed ? styles.fixed : ''].join(' ')}>
-      <button type="button" className={styles.button} onClick={stop}>
+      <PressButton type="button" className={styles.button} onPress={stop}>
         <CloseIcon size={24} />
         {tr('Stop the mower')}
-      </button>
+      </PressButton>
       {said === 'unconfirmed' ? (
         <p className={styles.unconfirmed} role="alert">
           {tr('The stop is not confirmed. Press STOP on the mower.')}

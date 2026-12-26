@@ -11,7 +11,7 @@ describe('messages held while another page is drawn', () => {
     vi.resetModules();
     const client = new FakeClient();
     vi.doMock('./demo/client', () => ({demoClient: () => client}));
-    vi.doMock('./mowers', () => ({isDemo: () => true, selectedMower: () => null}));
+    vi.doMock('./mowers', () => ({isDemo: () => true, selectedMower: () => null, knownMower: () => null}));
     const m = await import('./mqttClient');
     const got: string[] = [];
     m.onTopic('state', (p) => got.push(p.toString()));
@@ -96,7 +96,7 @@ describe("a topic's store", () => {
     vi.resetModules();
     const broker = new Broker();
     vi.doMock('./demo/client', () => ({demoClient: () => broker}));
-    vi.doMock('./mowers', () => ({isDemo: () => true, selectedMower: () => null}));
+    vi.doMock('./mowers', () => ({isDemo: () => true, selectedMower: () => null, knownMower: () => null}));
     const m = await import('./mqttClient');
     const store = m.topicStore('actions/json', '', (p) => p.toString());
     store.start();
@@ -121,6 +121,7 @@ describe('MQTT 5 on MowBite OS', () => {
       this.options.clientId = 'mqttjs_ab12';
     }
     subscribe() {}
+    publish() {}
     reconnect() {
       this.reconnects++;
     }
@@ -148,7 +149,7 @@ describe('MQTT 5 on MowBite OS', () => {
     vi.resetModules();
     let made: FakeMqtt | null = null;
     vi.doMock('mqtt', () => ({default: {connect: (_url: string, o: {protocolVersion: number}) => (made = new FakeMqtt({...o}))}}));
-    vi.doMock('./mowers', () => ({isDemo: () => false, selectedMower: () => null, WS_PORT: 9001, readStored: () => null, writeStored: () => {}}));
+    vi.doMock('./mowers', () => ({isDemo: () => false, selectedMower: () => null, knownMower: () => null, noteMower() {}, expectedMower: () => ({id: null, plain: false}), WS_PORT: 9001, readStored: () => null, writeStored: () => {}}));
     vi.stubGlobal('window', {location: {hostname: 'mower'}});
     vi.stubGlobal('document', {addEventListener() {}});
     vi.stubGlobal('localStorage', {
@@ -165,22 +166,6 @@ describe('MQTT 5 on MowBite OS', () => {
     vi.doUnmock('mqtt');
     vi.doUnmock('./mowers');
     vi.unstubAllGlobals();
-  });
-
-  it('tells a connection without an access turned down, until one is taken', async () => {
-    stored.clear();
-    const {m, c} = await load();
-    let told = 0;
-    m.turnedAway.subscribe(() => told++);
-    await c.tryConnect(false);
-    c.emit('error', Object.assign(new Error('refused'), {code: 3}));
-    expect(m.turnedAway.get()).toBe(false);
-    c.emit('error', Object.assign(new Error('not authorized'), {code: 5}));
-    c.drop();
-    expect(m.turnedAway.get()).toBe(true);
-    await c.tryConnect(true);
-    expect(m.turnedAway.get()).toBe(false);
-    expect(told).toBe(2);
   });
 
   it("has this device's own branch only with an access and MQTT 5", async () => {

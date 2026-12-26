@@ -2,28 +2,38 @@ import {spawn, spawnSync} from 'node:child_process';
 import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {askStore} from './auth/ask';
 import {
+  accessChange,
   addPush,
+  changeNotify,
   defaultNotify,
   fromOs,
   loadNotify,
+  notifyOn,
   parseNotify,
+  PasswordNeeded,
   randomTopic,
   serialQueue,
   saveNotify,
   serializeNotify,
+  ServerMoved,
   signedUp,
   testPush,
   toOs,
+  topicLinks,
+  turnedOn,
   validServer,
   validToken,
   validTopic,
   withMowerUrl,
+  type NotifyConfig,
   type NotifyEvent,
   type OsNotify,
 } from './notify';
 
+const anna = {number: '+4915123456789', name: 'Anna', events: ['emergency'], quiet: null, owner: false};
 // a mower with MowBite OS, its login set: the confirmation and the calls in and outside the box
 let until: number | null = null;
 let on = false;
@@ -36,8 +46,10 @@ vi.mock('./auth/login', async (orig) => ({
   confirmedUntil: () => until,
   confirmed: (...a: unknown[]) => inBox(...a),
   loginOn: () => on,
+  authStatus: {get: () => (on ? {state: 'set', confirm: []} : null)},
 }));
 vi.mock('./mowers', async (orig) => ({...(await orig<typeof import('./mowers')>()), keptOs: () => osKept}));
+vi.mock('./mowerOs', async (orig) => ({...(await orig<typeof import('./mowerOs')>()), systemInfo: async () => null}));
 vi.mock('./rpc', async (orig) => ({
   ...(await orig<typeof import('./rpc')>()),
   callRpc: (...a: unknown[]) => outside(...a),
@@ -68,6 +80,55 @@ describe('push message settings', () => {
     expect(parseNotify('', fallback).events).toEqual(['emergency', 'alarm', 'dock_failed', 'undock_failed', 'nav_error', 'spinup', 'standstill', 'refused', 'maintenance', 'data_limit']);
     // saved with none picked
     expect(parseNotify('topic t\n', fallback).events).toEqual([]);
+    // taken off the mower, neither comes back from what the page had
+    const had = {...fallback, topic: 'mine', name: 'Steve'};
+    expect(parseNotify('enabled 1\nevents emergency\n', had)).toMatchObject({topic: '', name: ''});
+    expect(parseNotify('', had).name).toBe('Steve');
+  });
+
+  it('counts as off only without a topic, a phone and an SMS number, also held back', () => {
+    const off = {...fallback, stored: true};
+    expect(notifyOn(off)).toBe(false);
+    expect(notifyOn({...off, topic: 'mine'})).toBe(true);
+    expect(notifyOn({...off, pushes: ['0123456789abcdef']})).toBe(true);
+    expect(notifyOn({...off, hidden: {topic: true, pushes: 0}})).toBe(true);
+    expect(notifyOn({...off, hidden: {topic: false, pushes: 1}})).toBe(true);
+    expect(notifyOn({...off, hidden: {topic: false, pushes: 0}})).toBe(false);
+    expect(notifyOn({...off, sms: [anna]})).toBe(true);
+    expect(notifyOn({...off, sms: []})).toBe(false);
+    expect(notifyOn({...off, hidden: {topic: false, pushes: 0, sms: 1}})).toBe(true);
+    expect(notifyOn({...off, hidden: {topic: false, pushes: 0, sms: 0}})).toBe(false);
+    expect(notifyOn({...off, topic: 'mine', sms: [anna], enabled: false})).toBe(false);
+    // the container knows no SMS
+    expect(notifyOn(parseNotify('enabled 1\nevents emergency\nsms +4915123456789\n', fallback))).toBe(false);
+  });
+
+  it("opens a topic in ntfy's app and a browser, not one of a server with a path", () => {
+    expect(topicLinks('https://ntfy.sh/', 'mine')).toEqual({app: 'ntfy://ntfy.sh/mine', web: 'https://ntfy.sh/mine'});
+    expect(topicLinks('http://nas:8090', 'mine')).toEqual({app: 'ntfy://nas:8090/mine?secure=false', web: 'http://nas:8090/mine'});
+    expect(topicLinks('https://example.org/ntfy', 'mine')).toBeNull();
+    expect(topicLinks('https://ntfy.sh', '')).toBeNull();
+  });
+
+  it('saves server and token together, a token only for the server shown beside it', () => {
+    const shown = {...fallback, server: 'https://ntfy.sh', hasToken: true};
+    const changed = (typed: {server?: string; token?: string}, there: NotifyConfig = shown) => {
+      const a = accessChange(shown, typed);
+      return a && 'change' in a ? a.change(there) : a;
+    };
+    expect(changed({})).toBeNull();
+    expect(changed({server: ' https://ntfy.sh/ ', token: ' '})).toBeNull();
+    expect(changed({server: 'https://push.example'})).toEqual({server: 'https://push.example'});
+    expect(changed({token: 'tk_new'})).toEqual({token: 'tk_new'});
+    expect(changed({server: 'https://push.example', token: 'tk_new'})).toEqual({server: 'https://push.example', token: 'tk_new'});
+    // neither goes while the other one is wrong
+    expect(changed({server: 'push.example', token: 'tk_new'})).toEqual({wrong: 'server'});
+    expect(changed({server: '', token: 'tk_new'})).toEqual({wrong: 'server'});
+    expect(changed({server: 'https://push.example', token: 'two words'})).toEqual({wrong: 'token'});
+    // another device changed the server meanwhile
+    const moved = {...shown, server: 'https://other.example'};
+    expect(() => changed({token: 'tk_new'}, moved)).toThrow(ServerMoved);
+    expect(changed({server: 'https://push.example', token: 'tk_new'}, moved)).toEqual({server: 'https://push.example', token: 'tk_new'});
   });
 
   it("reads MowBite OS's settings, never saved: the defaults with what it keeps apart", () => {
@@ -102,6 +163,8 @@ describe('push message settings', () => {
     const c = fromOs({...rest, has_topic: true, push_count: 2}, fallback);
     expect(c).toMatchObject({topic: '', pushes: [], hidden: {topic: true, pushes: 2}});
     expect(fromOs({...rest, topic: 'x', pushes: ['y']}, fallback).hidden).toBeUndefined();
+    // an empty topic with the word that there is one is held back too
+    expect(fromOs({...rest, topic: '', pushes: [], has_topic: true}, fallback).hidden).toEqual({topic: true, pushes: 0});
     // never saved, shown from what the page had: not held back any more once the answer has it all
     expect(fromOs({...rest, topic: 'x', pushes: ['y'], stored: false}, c).hidden).toBeUndefined();
     // the SMS numbers too from api 98, only how many
@@ -218,6 +281,191 @@ describe('push message settings', () => {
     expect(validToken('a.b-c~d+e/f==')).toBe(true);
     expect(validToken('two words')).toBe(false);
     expect(validToken('a"b')).toBe(false);
+  });
+});
+
+// what the mower was sent is told without the topics in it: a red test prints it
+describe('a change on top of what the mower has', () => {
+  const read = () => loadNotify(fallback);
+
+  describe('in the container', () => {
+    let conf = '';
+    let posts: string[] = [];
+    const answers = (get: () => Response) =>
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_, init) => {
+        if (init?.method !== 'POST') return get();
+        posts.push(String(init.body));
+        return new Response(`${init.body}\n`, {headers: {'content-type': 'text/plain'}});
+      });
+    const there = () => new Response(conf, {headers: {'content-type': 'text/plain'}});
+    beforeEach(() => {
+      methods = new Set(['rpc.methods']);
+      posts = [];
+    });
+    afterEach(() => {
+      methods = new Set(['notify.get']);
+      vi.restoreAllMocks();
+    });
+
+    it('makes a topic only when it is turned on by hand, and never by reading', async () => {
+      conf = '';
+      answers(there);
+      expect((await read())!.topic).toBe('');
+      await changeNotify(read, () => ({remind: 15}));
+      expect(posts[0]).not.toMatch(/^topic /m);
+      const {now} = await changeNotify(read, turnedOn);
+      expect(/^mowbite-[a-z0-9]{18}$/.test(now.topic)).toBe(true);
+      expect(notifyOn(now)).toBe(true);
+      expect(posts).toHaveLength(2);
+    });
+
+    it('leaves the topic that is there, also one another device saved since the page was opened', async () => {
+      conf = '';
+      answers(there);
+      expect((await read())!.topic).toBe('');
+      conf = 'enabled 0\ntopic mine\nevents emergency\n';
+      const {now} = await changeNotify(read, turnedOn);
+      expect(now).toMatchObject({enabled: true, topic: 'mine'});
+      expect(posts[0]).toMatch(/^topic mine$/m);
+    });
+
+    it('makes none and saves nothing while the mower does not answer', async () => {
+      for (const get of [
+        () => new Response('', {status: 502}),
+        () => new Response('<html>', {headers: {'content-type': 'text/html'}}),
+        () => {
+          throw new TypeError('Failed to fetch');
+        },
+      ]) {
+        answers(get);
+        await expect(changeNotify(read, turnedOn)).rejects.toThrow('no answer');
+        vi.restoreAllMocks();
+      }
+      expect(posts).toEqual([]);
+    });
+
+    it('changes its own setting only, what another device changed stays', async () => {
+      conf = 'enabled 1\nserver https://ntfy.sh\ntopic mine\nlang de\nname Steve\nevents emergency\nremind 30\nemergency_wait 10\n';
+      answers(there);
+      await read();
+      conf = 'enabled 1\nserver https://push.example\ntopic theirs\nlang en\nevents emergency,done\nremind 60\nemergency_wait 30\ntoken set\n';
+      await changeNotify(read, (c) => ({events: [...c.events, 'rain']}));
+      expect(posts).toEqual([
+        'enabled 1\nserver https://push.example\ntopic theirs\nlang en\nurl http://openmower:8082\nevents emergency,done,rain\nremind 60\nemergency_wait 30',
+      ]);
+    });
+  });
+
+  describe('with SMS numbers only', () => {
+    const conf = {enabled: true, server: 'https://ntfy.sh', topic: '', lang: 'de' as const, name: '', url: '', events: ['emergency'], remind: 0, emergency_wait: 0, has_token: false, pushes: [], sms: [anna], snooze: 0, stored: true};
+    let there: typeof conf;
+    const saves: Partial<typeof conf>[] = [];
+    beforeEach(() => {
+      there = conf;
+      saves.length = 0;
+      outside.mockReset();
+      outside.mockImplementation(async (method: string, p: Partial<typeof conf>) => {
+        if (method === 'notify.set') {
+          saves.push(p);
+          there = {...there, ...p};
+        }
+        return there;
+      });
+    });
+
+    it('is on without a topic, and none is made by reading or by another change', async () => {
+      expect(notifyOn((await read())!)).toBe(true);
+      expect(saves).toEqual([]);
+      const {now} = await changeNotify(read, () => ({remind: 15}));
+      expect(now).toMatchObject({topic: '', remind: 15});
+      expect(notifyOn(now)).toBe(true);
+    });
+
+    it('stops with the switch, the numbers stay, and is back with it and a topic', async () => {
+      const {there: before, now: off} = await changeNotify(read, () => ({enabled: false}));
+      expect([before, off].map(notifyOn)).toEqual([true, false]);
+      expect(saves).toEqual([expect.objectContaining({enabled: false, topic: ''})]);
+      expect(saves[0]).not.toHaveProperty('sms');
+      const {now} = await changeNotify(read, turnedOn);
+      expect(now).toMatchObject({enabled: true, sms: [anna]});
+      expect(/^mowbite-[a-z0-9]{18}$/.test(now.topic)).toBe(true);
+    });
+  });
+
+  describe('with the login set', () => {
+    const rest = {enabled: false, server: 'https://ntfy.sh', lang: 'de' as const, name: '', url: '', events: [], remind: 0, emergency_wait: 0, has_token: false, snooze: 0, stored: true};
+    const did: string[] = [];
+    let drop = () => {};
+    // the password: right, or its sheet closed
+    const answer = (ok: boolean) => {
+      drop = askStore.subscribe(() => {
+        const ask = askStore.get();
+        if (!ask) return;
+        did.push('password');
+        if (ok) until = 1e12;
+        ask.done(ok);
+      });
+    };
+    const mowerHas = (topic: string) => {
+      outside.mockImplementation(async (method: string, p: object) => {
+        did.push(method);
+        return method === 'notify.set' ? {...rest, ...p, pushes: []} : {...rest, has_topic: !!topic, push_count: 0};
+      });
+      inBox.mockImplementation(async (method: string) => {
+        did.push(`box ${method}`);
+        return {...rest, topic, pushes: []};
+      });
+    };
+    const sent = () => outside.mock.calls.filter(([m]) => m === 'notify.set').map(([, p]) => p as {topic: string; enabled: boolean});
+    beforeEach(() => {
+      on = true;
+      until = null;
+      did.length = 0;
+      outside.mockReset();
+      inBox.mockReset();
+    });
+    afterEach(() => {
+      drop();
+      on = false;
+      until = null;
+    });
+
+    it('makes a topic only after the password, once the box says there is none', async () => {
+      mowerHas('');
+      answer(true);
+      const {now} = await changeNotify(read, turnedOn);
+      expect(did.filter((d) => /password|notify/.test(d))).toEqual(['notify.get', 'password', 'box notify.get', 'notify.set']);
+      expect(validTopic(now.topic) && now.topic.startsWith('mowbite-')).toBe(true);
+    });
+
+    it('leaves the one held back', async () => {
+      mowerHas('mine');
+      answer(true);
+      await changeNotify(read, turnedOn);
+      expect(sent()).toEqual([expect.objectContaining({enabled: true, topic: 'mine'})]);
+    });
+
+    it('changes nothing when the password is not given, or the box does not answer', async () => {
+      mowerHas('');
+      answer(false);
+      await expect(changeNotify(read, turnedOn)).rejects.toMatchObject({data: {reason: 'AUTH_CONFIRM_NEEDED'}});
+      drop();
+      answer(true);
+      inBox.mockRejectedValue(new Error('no answer'));
+      await expect(changeNotify(read, turnedOn)).rejects.toThrow('no answer');
+      expect(sent()).toEqual([]);
+    });
+
+    it('not to ask for the password, it changes something only while a confirmation runs', async () => {
+      mowerHas('mine');
+      answer(true);
+      await expect(changeNotify(read, () => ({name: 'Bob'}), false)).rejects.toBeInstanceOf(PasswordNeeded);
+      expect(did).toEqual([]);
+      until = 1e12;
+      await changeNotify(read, () => ({name: 'Bob'}), false);
+      expect(did).not.toContain('password');
+      expect(sent()).toEqual([expect.objectContaining({name: 'Bob', topic: 'mine'})]);
+    });
   });
 });
 
@@ -561,11 +809,14 @@ describe('what the container sends', {timeout: 30_000}, () => {
     const still = 'topic t\nlang en\nname Steve\nevents standstill\n';
     const object = run(cont + at(100, 'PAUSED', 'OBSTACLE', 'OBJECT') + at(159, 'PAUSED', 'OBSTACLE', 'OBJECT') + at(160, 'PAUSED', 'OBSTACLE', 'OBJECT'), still);
     expect(object.map((m) => [m.title, m.message])).toEqual([
-      ['Paused: obstacle in the way', 'Steve has been waiting for 1 min because the camera sees an obstacle in the way. It goes on by itself once the place is free.'],
+      ['Stopped at an obstacle', 'Steve has been waiting for 1 min because the camera sees an obstacle in the way. It will resume mowing with the blade running once the path clears or it finds a way around.'],
     ]);
-    const person = (until: number) => run(at(100, 'PAUSED', 'OBSTACLE', 'PERSON') + at(until, 'PAUSED', 'OBSTACLE', 'PERSON'), still);
+    const person = (until: number, conf = still) => run(at(100, 'PAUSED', 'OBSTACLE', 'PERSON') + at(until, 'PAUSED', 'OBSTACLE', 'PERSON'), conf);
     expect(person(399)).toEqual([]);
-    expect(person(400).map((m) => m.message)).toEqual(['Steve has been waiting for 5 min because the camera sees a person in the way. It goes on by itself once the place is free.']);
+    expect(person(400).map((m) => m.message)).toEqual(['Steve has been waiting for 5 min because the camera sees a person in the way. It will resume mowing with the blade running once the path clears or it finds a way around.']);
+    expect(person(400, still.replace('lang en', 'lang de')).map((m) => [m.title, m.message])).toEqual([
+      ['Hält vor Hindernis', 'Steve wartet seit 5 min, weil die Kamera eine Person im Weg sieht. Mäht mit laufendem Messer weiter, sobald der Weg frei ist oder er am Hindernis vorbeikommt.'],
+    ]);
     // by hand: nothing even with continue off, any other pause after ten minutes even with continue on
     expect(run(at(100, 'PAUSED', 'MANUAL') + at(900, 'PAUSED', 'MANUAL'), still)).toEqual([]);
     expect(run(cont + at(100, 'PAUSED', 'NO_POSITION') + at(700, 'PAUSED', 'NO_POSITION'), still).map((m) => m.title)).toEqual(['Standing still']);

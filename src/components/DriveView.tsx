@@ -5,6 +5,7 @@ import {BladeOffIcon, CloseIcon, RotateIcon, SpeedIcon, WarningIcon} from '@/com
 import DrivePad from '@/components/DrivePad';
 import InfoTip from '@/components/InfoTip';
 import Joystick from '@/components/Joystick';
+import PressButton from '@/components/PressButton';
 import RemoteStop from '@/components/RemoteStop';
 import ResetEmergency from '@/components/ResetEmergency';
 import MapView from '@/components/MapView';
@@ -258,6 +259,7 @@ export default function DriveView({
   tone,
   stopButton,
   away,
+  offlineNote,
 }: {
   drive: Driving;
   // what to do now: on the map at the top, sideways at the top in the middle, from opening and each new step until the
@@ -309,6 +311,8 @@ export default function DriveView({
   stopButton?: boolean;
   // upright in place of the stick while the mower isn't in the page's mode (recording mode: how to start it again)
   away?: React.ReactNode;
+  // without the connection, in place of that the mower stops by itself
+  offlineNote?: string | null;
 }) {
   const link = useMowerState();
   const {state} = link;
@@ -427,7 +431,7 @@ export default function DriveView({
     </button>
   );
   const offWords = [tr('Blade running · Off'), tr('Blade off')];
-  const offline = tr('No connection to the mower, it stops by itself. Once the connection is back, let go and press again to drive.');
+  const offline = offlineNote ?? tr('No connection to the mower, it stops by itself. Once the connection is back, let go and press again to drive.');
   // with the emergency stop's box, over it: why its buttons are grey
   const offlineStop = !live && tr("No connection to the mower, the buttons work again once it's back.");
   const speeds = drive.speeds.map((v, i) => ({key: i, text: fmt(v, 2)}));
@@ -465,11 +469,12 @@ export default function DriveView({
         </div>
         <div className={styles.topBar}>
           {bladeOff && (
-            <button
+            <PressButton
               className={[styles.bladeOff, bladeOff.turning ? styles.bladeTurning : ''].join(' ')}
               aria-label={tr('Turn the blade off')}
               disabled={bladeOff.disabled}
-              onClick={bladeOff.onClick}
+              onPress={bladeOff.onClick}
+              now
             >
               <BladeOffIcon size={18} />
               <span className={styles.bladeOffWords}>
@@ -479,7 +484,7 @@ export default function DriveView({
                   </span>
                 ))}
               </span>
-            </button>
+            </PressButton>
           )}
           {pill(
             [styles.status, recording ? styles.live : '', toneStyle, bladeOff ? styles.stepPill : ''].join(' '),
@@ -537,9 +542,9 @@ export default function DriveView({
             </button>
           )}
           {close && (
-            <button className={[styles.square, close.asking ? styles.squareAsk : ''].join(' ')} aria-label={close.label} title={close.label} onClick={close.onClick}>
+            <PressButton className={[styles.square, close.asking ? styles.squareAsk : ''].join(' ')} aria-label={close.label} title={close.label} onPress={close.onClick}>
               <CloseIcon size={20} />
-            </button>
+            </PressButton>
           )}
         </div>
         {/* the emergency stop's box takes the room of the step while it's there */}
