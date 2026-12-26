@@ -71,6 +71,10 @@ export function useHalloween(): {day: boolean; night: boolean} {
 }
 
 export const stillPreferred = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+// for an svg with moving icons: they stand still for who asked their device for less motion (css doesn't reach these animations)
+export const calm = (svg: SVGSVGElement | null) => {
+  if (svg && stillPreferred()) svg.pauseAnimations();
+};
 
 // in the dock sitting out the rain: the sensor is wet, or the last run (as the page has it, not asked again here) was
 // sent home by the rain in the last 3 hours

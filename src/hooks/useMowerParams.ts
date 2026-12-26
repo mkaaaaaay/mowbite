@@ -34,6 +34,12 @@ export function paramsFrom(text: string, before: MowerParams): MowerParams {
   return Object.fromEntries(Object.entries(p).map(([k, v]) => [k.startsWith(OWN_LOGIC) ? PARAM.mowerLogic(k.slice(OWN_LOGIC.length)) : k, v]));
 }
 
+// the mower's params as they are now, outside react
+export function knownParams(): MowerParams {
+  start();
+  return params;
+}
+
 function subscribe(listener: () => void) {
   start();
   listeners.add(listener);

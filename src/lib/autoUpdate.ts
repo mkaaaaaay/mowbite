@@ -1,8 +1,10 @@
 import {clock, dayClock, nearClock, numericDay} from './dates';
+import {fresh} from './fresh';
 import {fmt, tr} from './i18n';
 import {apiBase, mowerFetch} from './mowers';
 import type {Platform} from './setup';
-import {compareVersions, containerFetch} from './updates';
+import {bareUrl} from './text';
+import {bareVersion, compareVersions, containerFetch} from './updates';
 
 // the MowBite Updater on the mower (github.com/mkaaaaaay/mowbite-updater), through the container's cgi-bin/update: the
 // channel of each part and whether it updates by itself, what runs and whether there's something new, updating a part
@@ -65,20 +67,22 @@ export async function updaterWhere(): Promise<string | null> {
   try {
     const res = await mowerFetch(`${endpoint()}?where`, {cache: 'no-store'});
     if (!res.ok) return null;
-    const url = (await res.text()).trim().replace(/\/+$/, '');
+    const url = bareUrl(await res.text());
     return /^https?:\/\/[^\s"'<>]+$/.test(url) ? url : null;
   } catch {
     return null;
   }
 }
 
-export async function loadUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
+async function askUpdate(signal?: AbortSignal): Promise<UpdateState | null> {
   const res = await containerFetch(endpoint(), {cache: 'no-store', signal});
   if (!res?.ok) return null;
   const s = (await res.json()) as UpdateState;
   const at = Number(res.headers.get('X-Now'));
   return s?.conf ? {...s, skew: at > 0 ? at - Date.now() / 1000 : 0} : null;
 }
+// maxAge: how old an answer to somebody else on the page may be (ms)
+export const loadUpdate = (signal?: AbortSignal, maxAge = 0) => fresh('update', () => askUpdate(signal), maxAge);
 
 async function post(query: string, body = ''): Promise<void> {
   const res = await mowerFetch(`${endpoint()}?${query}`, {method: 'POST', body});
@@ -112,19 +116,50 @@ export const requestCalib = (lines: string) => post('calib', lines);
 export const requestCalibBack = () => post('calib=back');
 // OpenMower's sounds into its mower_params.yaml, lines "enabled|volume|language <value>" while it offers them (sound_values)
 export const requestSound = (lines: string) => post('sound', lines);
-// what the updater did with the last request to write into mower_params.yaml (calib, sound), with why
+// OpenMower's mode for its next start into its mower_params.yaml, nothing restarted, while it says what the file has
+// (mode_value)
+export const requestMode = (mode: number) => post('mode', `automatic_mode ${mode}`);
+// what the updater did with the last request to write into mower_params.yaml (calib, sound, mode), with why. same: the
+// file had the mode already
 export interface RequestState {
-  what: 'written' | 'back' | 'refused' | 'waiting' | 'error';
+  what: 'written' | 'same' | 'back' | 'refused' | 'waiting' | 'error';
   at: number;
   why: string | null;
 }
 export function readState(s: string | undefined): RequestState | null {
   const [what, at, why] = (s ?? '').split(' ');
-  if (!['written', 'back', 'refused', 'waiting', 'error'].includes(what) || !Number.isFinite(+at)) return null;
+  if (!['written', 'same', 'back', 'refused', 'waiting', 'error'].includes(what) || !Number.isFinite(+at)) return null;
   return {what: what as RequestState['what'], at: +at, why: why || null};
 }
 // the answer to a request: the state once it differs from the one before it (null without a request), not by its time
 export const answerTo = (s: string | undefined, before: string | null) => (before === null || (s ?? '') !== before ? readState(s) : null);
+
+// left alone because OpenMower could set off by itself after the restart. change: one for mower_params.yaml, sent again it's
+// done anyway. update: one it was to install by itself, with "Update" it's installed anyway
+const HELD: Record<string, {change: string; update: string}> = {
+  paused: {
+    change:
+      'Not written: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower could start moving on its own. Send the change again to apply it anyway.',
+    update:
+      'not started automatically: OpenMower is in automatic mode and paused or may be waiting because of rain. A restart would clear that, and the mower would start moving on its own. Tap "Update" to install anyway.',
+  },
+  params: {
+    change: "Not written: couldn't read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Send the change again to apply it anyway.",
+    update:
+      'not started automatically: couldn\'t read whether OpenMower is paused. A restart would end a pause, and the mower could start moving on its own. Tap "Update" to install anyway.',
+  },
+  automatic: {
+    change:
+      'Not written: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Send the change again to apply it anyway.',
+    update:
+      'not started automatically: mower_params.yaml is set to automatic mode, but OpenMower is currently in a different mode. After a restart, the mower could start moving on its own. Tap "Update" to install anyway.',
+  },
+};
+
+// for a change it turned down with a why nobody has words for, and one it didn't take at all
+export const wroteNothing = (why: string | null) => tr('The updater wrote nothing: {why}', {why: (why ?? '').replace(/_/g, ' ')});
+export const notTaken = () =>
+  tr("Not saved: the updater didn't accept the change. If MowBite or the updater on the mower is older than this app, update it first.");
 
 // that state in a line; refused: the words for a why of its own, else the why as it came
 interface StateLine {
@@ -167,22 +202,27 @@ export function stateLine(said: string | undefined, asked: string | null, docked
         what: fresh.what,
         why: fresh.why,
         chip: tr('not written'),
-        text: (fresh.why && refused(fresh.why)) || tr('The updater wrote nothing: {why}', {why: (fresh.why ?? '').replace(/_/g, ' ')}),
+        text: (fresh.why && refused(fresh.why)) || wroteNothing(fresh.why),
         tone: 'poor',
       };
-    default:
+    default: {
+      const held = HELD[fresh.why ?? ''];
       return {
         what: fresh.what,
         why: fresh.why,
         chip: tr('not written'),
-        text:
-          fresh.why === 'not_docked'
+        text: held
+          ? tr(held.change)
+          : fresh.why === 'not_docked'
             ? tr("The mower wasn't idle in the dock within 30 minutes, nothing was written. Try again once it's in the dock.")
             : fresh.why === 'not_running'
               ? tr("OpenMower didn't start with the new values, the old ones apply again.")
-              : tr('The updater could not pause the schedule, nothing was written.'),
-        tone: 'poor',
+              : fresh.why === 'hold'
+                ? tr('The updater could not pause the schedule, nothing was written.')
+                : wroteNothing(fresh.why),
+        tone: held ? 'fair' : 'poor',
       };
+    }
   }
 }
 
@@ -241,7 +281,7 @@ export const silentSince = (s: UpdateState) => (/^\d+$/.test(s.status.alive ?? '
 
 // what it does right now, for the bar: the part, the step, its percent (null: no telling, the bar moves without one),
 // since when, and of unpacking and building how many of how many. only while a run goes on
-const STEPS = ['prepare', 'download', 'extract', 'build', 'restart', 'wait', 'back', 'data', 'stop', 'drop', 'start', 'export'] as const;
+const STEPS = ['prepare', 'download', 'extract', 'build', 'firmware', 'restart', 'wait', 'back', 'data', 'stop', 'drop', 'start', 'export'] as const;
 export type Step = (typeof STEPS)[number];
 export interface Progress {
   part: Part;
@@ -250,7 +290,15 @@ export interface Progress {
   since: number;
   done?: number;
   of?: number;
+  // the board's firmware: the one before goes on again
+  old?: boolean;
 }
+
+// firmware going onto the mower's board with OpenMower: the new one, or the one before again on the way back
+// (openmower_fw_put "new|old <the new firmware> <the one before>", until one of them is seen running)
+const firmwarePut = (s: UpdateState) => (s.status.openmower_fw_put ?? '').split(' ')[0];
+// neither of them runs there: the mower can't drive until one does, updates of OpenMower wait
+export const noFirmware = (s: UpdateState) => !!firmwarePut(s) && !s.status.pending_openmower && s.status.result !== 'running';
 
 export function progressOf(s: UpdateState): Progress | null {
   if (s.status.result !== 'running') return null;
@@ -258,7 +306,7 @@ export function progressOf(s: UpdateState): Progress | null {
   if (!/^[a-z][a-z0-9_]*$/.test(part ?? '') || !STEPS.includes(step as Step)) return null;
   const n = (x: string | undefined) => (x && /^\d+$/.test(x) ? Number(x) : undefined);
   const p = n(pct);
-  return {part: part as Part, step: step as Step, pct: p === undefined ? null : Math.min(100, p), since: n(since) ?? 0, done: n(done), of: n(of)};
+  return {part: part as Part, step: step as Step, pct: p === undefined ? null : Math.min(100, p), since: n(since) ?? 0, done: n(done), of: n(of), old: firmwarePut(s) === 'old'};
 }
 
 // the parts of the run going on now, in their order
@@ -274,6 +322,8 @@ export function stepLabel(p: Progress): string {
       return tr('Unpacking');
     case 'build':
       return tr('Building');
+    case 'firmware':
+      return p.old ? tr('Installing the previous firmware') : tr('Installing the firmware');
     case 'restart':
       return tr('Restarting');
     case 'wait':
@@ -306,6 +356,8 @@ export function stepTitle(step: Step): string {
       return tr('Unpacked');
     case 'build':
       return tr('Built');
+    case 'firmware':
+      return tr('Firmware installed');
     case 'restart':
       return tr('Restarted');
     case 'wait':
@@ -341,7 +393,10 @@ function stepsOf(s: UpdateState, part: Part): Step[] {
   if (part === 'updater') return ['prepare', 'download', 'restart'];
   const kind = kindOf(s, part);
   if (kind === 'build' || kind === 'local') return ['prepare', 'build', 'restart', 'wait'];
-  return ['prepare', 'download', 'extract', 'restart', 'wait'];
+  // (the board's firmware after OpenMower's download, and again on the way back)
+  const put = part === 'openmower' ? firmwarePut(s) : '';
+  if (put === 'old') return [s.status.pending_openmower ? 'back' : 'prepare', 'firmware', 'restart', 'wait'];
+  return put ? ['prepare', 'download', 'extract', 'firmware', 'restart', 'wait'] : ['prepare', 'download', 'extract', 'restart', 'wait'];
 }
 
 // how far the step is: the percent or how many of how many
@@ -365,13 +420,15 @@ const when = (t: string | undefined) => (t ? dayClock(Number(t)) : '?');
 // a time it noted along (<part>_at), null when it didn't
 const stamp = (t: string | undefined) => (t && /^\d+$/.test(t) ? when(t) : null);
 
-export type Availability = 'yes' | 'no' | 'switch' | 'failed' | 'unknown' | 'local';
+// firmware: a new version of OpenMower that isn't compatible with the firmware on the mower's board
+export type Availability = 'yes' | 'no' | 'switch' | 'failed' | 'unknown' | 'local' | 'firmware';
 // something new to install: a newer version, or another channel picked
 export const isNew = (a: Availability | null | undefined) => a === 'yes' || a === 'switch';
 
 // what runs, with the day it was built when it's known
 // the tags of OpenMower's channels and the updater's, by their names
-export const TAG_NAMES: Record<string, string> = {edge: 'Edge', latest: 'Release'};
+const TAG_NAMES: Record<string, string> = {edge: 'Edge', latest: 'Release'};
+export const tagName = (tag: string) => TAG_NAMES[tag] ?? tag;
 const ofDay = (what: string, day: string | null) => (day ? tr('{v} of {day}', {v: what, day}) : what);
 
 // a part's name in words
@@ -385,28 +442,55 @@ export const kindOf = (s: UpdateState, part: Part): string => s.parts?.find((x) 
 export interface PartInfo {
   // what runs on the mower, in words, or null when the part isn't there
   running: string | null;
+  // the same in short: the version alone, without one its day
+  short: string | null;
   available: Availability | null;
   // the planner: built from github, from a local copy, or not there
   source?: 'github' | 'local' | 'none';
 }
 
+// a commit says nothing on its own, its day does
+const commitShort = (commit: string | null, built: string | null) => (built ? tr('Version from {day}', {day: built}) : (commit ?? tr('state unknown')));
+
+function availabilityOf(s: UpdateState, part: Part): Availability | null {
+  const said = (s.status[`${part}_available`] ?? '').split(' ')[0];
+  if (part === 'openmower' && ['yes', 'switch', 'failed'].includes(said) && s.status.openmower_needs?.endsWith(' yes')) return 'firmware';
+  return ['yes', 'no', 'switch', 'failed', 'unknown', 'local'].includes(said) ? (said as Availability) : null;
+}
+
+// OpenMower's new version with the firmware it needs, both in one go on the updater's page (openmower_both "<the new
+// firmware> <the one put on when it goes back>", openmower_line "<its version line> <the new one>")
+export function bothOffer(s: UpdateState): {v: string; fw: string; old: string} | null {
+  if (availabilityOf(s, 'openmower') !== 'firmware' || noFirmware(s)) return null;
+  const [fw, old] = (s.status.openmower_both ?? '').split(' ').map(bareVersion);
+  const channel = String(s.conf.openmower ?? '');
+  return old ? {v: (s.status.openmower_line ?? '').split(' ')[1] || tagName(channel), fw, old} : null;
+}
+
+// firmware went onto the board in the last 3 days, with an update or on its way back
+export function firmwareFresh(s: UpdateState, now = mowerNow(s)): boolean {
+  const [state, why, , fw] = (s.status.openmower ?? '').split(' ');
+  return (state === 'updated' ? !!fw : state === 'rolled_back' && why === 'both') && now - Number(s.status.openmower_at ?? 0) < 3 * 86400;
+}
+
 export function partInfo(s: UpdateState, part: Part): PartInfo {
   const [what, day] = (s.status[`${part}_running`] ?? '').split(' ');
   const built = date(day);
-  const avail = (s.status[`${part}_available`] ?? '').split(' ')[0] as Availability;
-  const available = ['yes', 'no', 'switch', 'failed', 'unknown', 'local'].includes(avail) ? avail : null;
+  const available = availabilityOf(s, part);
   const kind = kindOf(s, part);
-  if (kind === 'os') return {running: tr('comes with OpenMowerOS itself (openmower update-os)'), available: null};
+  const same = (running: string | null) => ({running, short: running});
+  if (kind === 'os') return {...same(tr('comes with OpenMowerOS itself (openmower update-os)')), available: null};
   if (kind === 'build' || kind === 'local') {
     const source = (kind === 'local' ? 'local' : s.status[`${part}_source`] || 'github') as PartInfo['source'];
     const commit = what && what !== '?' ? what.slice(0, 7) : null;
     const running = commit ? ofDay(tr('commit {c}', {c: commit}), built) : [tr('state unknown'), built && tr('built {d}', {d: built})].filter(Boolean).join(' · ');
-    return {running, available, source};
+    return {running, short: !commit && built ? tr('built {d}', {d: built}) : commitShort(commit && tr('commit {c}', {c: commit}), built), available, source};
   }
-  if (!what || what === 'none') return {running: null, available: null};
+  if (!what || what === 'none') return {...same(null), available: null};
   // (OpenMower's update without a copy deleted the one that ran, the new one isn't there yet)
-  if (what === 'missing') return {running: tr("none, OpenMower isn't on the mower right now"), available};
-  return {running: ofDay(kind === 'openmower' ? (TAG_NAMES[what] ?? what) : what, built), available};
+  if (what === 'missing') return {...same(tr("none, OpenMower isn't on the mower right now")), available};
+  const running = ofDay(kind === 'openmower' ? tagName(what) : what, built);
+  return {running, short: /\d\.\d/.test(what) ? what : running, available};
 }
 
 // what it did last with a part: in passing (ok), something to know (warn) or something that went wrong (error)
@@ -425,8 +509,15 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
   const at = stamp(s.status[`${part}_at`]);
   const say = (text: string | null, level: ResultLevel, time = at): PartResult | null => (text ? {text, level, at: time} : null);
   const version = rest[1] ? ` (${rest[1]})` : '';
+  // (the note on the firmware or on the version left out says it already)
+  const said = availabilityOf(s, part);
+  if (s.status[part] === 'skipped_failed' && (said === 'firmware' || said === 'failed')) return null;
+  if (s.status[part] === 'error firmware' && said === 'firmware') return null;
+  // (the note on the missing firmware too)
+  if (part === 'openmower' && noFirmware(s)) return null;
   switch (state) {
     case 'updated':
+      if (rest[2]) return say(tr('updated to {v} with firmware {fw}', {v: tagName(rest[1]), fw: bareVersion(rest[2])}), 'ok', at ?? when(rest[0]));
       return say(tr('updated {when}', {when: when(rest[0])}) + version, 'ok', null);
     case 'back':
       return say(tr('back to the previous version {when}', {when: when(rest[0])}) + version, 'ok', null);
@@ -458,10 +549,8 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
     case 'rolled_back':
       // (the updater itself writes its time along, OpenMower without a copy why it took the one before)
       return say(
-        ROLLED_BACK[rest[0]]
-          ? tr(ROLLED_BACK[rest[0]])
-          : tr("The new version didn't start, the previous one is running again by itself. The new one is skipped, only the next version will be tried again.") +
-              (rest.includes('data') ? ' ' + tr('The new version had changed its data format: the data is back to how it was before the update, the newer data is backed up.') : ''),
+        tr(ROLLED_BACK[rest[0]] ?? "The new version didn't start, the previous one is running again by itself. The new one is skipped, only the next version will be tried again.") +
+          (rest.includes('data') ? ' ' + tr('The new version had changed its data format: the data is back to how it was before the update, the newer data is backed up.') : ''),
         'warn',
         at ?? (/^\d+$/.test(rest[0] ?? '') ? when(rest[0]) : null),
       );
@@ -476,15 +565,18 @@ export function partResult(s: UpdateState, part: Part): PartResult | null {
 
 // OpenMower's version before back on the mower after its update without a copy, and why
 const ROLLED_BACK: Record<string, string> = {
+  both: "Updating OpenMower and the firmware didn't work. The previous version is running again with matching firmware.",
   nospace: "The new version couldn't be downloaded, there isn't enough room even now. The previous version was downloaded again from its registry.",
   hand: "The previous version is running again, started by hand. The new one isn't on the mower.",
   unknown: "The new version couldn't be downloaded, its registry doesn't have it. The previous version was downloaded again from its registry.",
-  firmware: 'The new version keeps the motors locked, it needs newer firmware: openmower update-firmware. The previous version is running again by itself. After the firmware update, tap Try again.',
+  firmware:
+    "The new version isn't compatible with the firmware on the mower's board, so the updater went back to the previous one. Both have to be updated together. The updater's page explains what to do next.",
 };
 
 function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: string | null): PartResult {
   const warn = (text: string) => ({text, level: 'warn' as const, at});
   const error = (text: string) => ({text, level: 'error' as const, at});
+  if (HELD[why]) return warn(tr(HELD[why].update));
   switch (why) {
     case 'not_docked':
       // (after "update all" each part says so, the run's line below says it once)
@@ -538,6 +630,16 @@ function failure(s: UpdateState, part: Part, [why, ...more]: string[], at: strin
       return error(tr("its update without a copy isn't done yet, that continues first"));
     case 'remove':
       return error(tr("a container couldn't be removed: nothing deleted, everything runs as before"));
+    case 'firmware':
+      return warn(
+        more[0] === 'back'
+          ? tr("nothing changed: the previous version isn't compatible with the firmware on the mower's board")
+          : tr("nothing changed: the new version isn't compatible with the firmware on the mower's board"),
+      );
+    case 'fw_none':
+      return warn(tr('nothing changed: no matching firmware found'));
+    case 'fw_load':
+      return warn(tr("nothing changed: the firmware couldn't be downloaded"));
     case 'undo':
       return error(tr("a container couldn't be removed and one already removed couldn't be created again, see the log"));
     case 'gone_dock':
@@ -573,6 +675,7 @@ export function runResult(s: UpdateState): string | null {
 // registry has a newer one, what it did last and since when it restarts on a new version (for a few minutes at most)
 export interface SelfInfo {
   running: string;
+  short: string;
   available: Availability | null;
   tag: string;
   result: PartResult | null;
@@ -590,6 +693,7 @@ export function selfInfo(s: UpdateState, now = mowerNow(s)): SelfInfo | null {
   const restarting = state === 'restarting' && /^\d+$/.test(t ?? '') && now - Number(t) < 300 ? Number(t) : null;
   return {
     running: commit ? ofDay(commit, built) : [tr('state unknown'), built].filter(Boolean).join(' · '),
+    short: commitShort(commit, built),
     available,
     tag: ref?.split(':').pop() || '–',
     // (asked to update itself and nothing new: said once, the badge doesn't change)
@@ -661,6 +765,7 @@ export interface Missing {
   fresh: string | null;
   before: string;
 }
+export const NO_OPENMOWER = "OpenMower isn't on the mower right now, the mower can't mow.";
 export function missingOf(s: UpdateState): Missing | null {
   const [, next, way, target, prev, ref, dir] = (s.status.openmower_missing ?? '').split(' ');
   if (!ref) return null;
@@ -695,6 +800,7 @@ const OS_NO: Record<string, string> = {
   prev: "there's no room for both, and OpenMower's version can't be downloaded again from its registry (built here, or no answer)",
   room: "there isn't enough room even without OpenMower's version (needs about {need}, {has} free)",
   model: "this mower's model isn't chosen yet",
+  firmware: "the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked",
 };
 // (no model of the release fits this mower)
 const OS_NO_FIT = 'none of its models fits this mower yet';
@@ -710,13 +816,13 @@ const OS_ROLLED_BACK: Record<string, string> = {
   state: 'it sent no state of the mower',
   emergency: 'an emergency stop stayed on after it started',
 };
-// not done, or done only in part ({when}: the schedule's start)
+// not done, or done only in part ({when}: the schedule's start, or until when it's paused; {need} and {has} of room)
 const OS_ERROR: Record<string, string> = {
   offer: "Not done: the switch isn't offered right now.",
   schedule: 'Not done: the schedule starts the mower at {when}.',
   not_docked: "Not done: the mower wasn't idle in the dock.",
   battery: 'Not done: the battery was below {min} %. OpenMower runs as before, try again once it has charged.',
-  firmware: "Not done: the firmware of the mower's board doesn't fit this MowBite OS or couldn't be checked. OpenMower runs as before.",
+  firmware: "Not done: the firmware on the mower's board isn't compatible with this version of MowBite OS, or it couldn't be checked. OpenMower runs as before.",
   hold: "Not done: MowBite's schedule couldn't be paused (MQTT). OpenMower runs as before.",
   keep: "Nothing changed: OpenMower's data couldn't be backed up first.",
   pull: "Nothing changed: MowBite OS couldn't be downloaded. Does the mower have internet?",
@@ -725,11 +831,28 @@ const OS_ERROR: Record<string, string> = {
   stop: "A container couldn't be stopped, see the log.",
   broker: "Another broker still answered at the address of OpenMower's broker. OpenMower runs as before.",
   registry: "Nothing deleted: OpenMower's version can't be downloaded from its registry right now. OpenMower runs as before.",
+  room: 'Not done: not enough space to download the OpenMower version again (needs about {need}, {has} available).',
   busy: "Not done: MowBite OS isn't idle, it stays.",
+  alarm: 'Not done: the alarm in MowBite OS is on. The mower was moved or taken. Clear it first.',
+  held: 'Not done: MowBite OS is paused for an update until {when}. Tap again after that.',
+  emergency: 'Not done: emergency stop in MowBite OS. Reset it first.',
+  silent: "Not done: MowBite OS isn't responding. To switch back anyway, use the MowBite Updater's own page.",
   back: "OpenMower didn't come back. Tap Back to OpenMower to try again. The log has more.",
   interrupted: 'Stopped before anything changed (the updater restarted), OpenMower stays.',
 };
-export const OS_TEXTS = {no: OS_NO, rolled_back: OS_ROLLED_BACK, error: OS_ERROR};
+// what MowBite OS couldn't take over on the way there (os switched <when> import <what>)
+const OS_TOOK: Record<string, string> = {
+  nomap: "OpenMower's map couldn't be imported. OpenMower keeps its map for switching back.",
+  part: "OpenMower's map was imported, but not all settings. Check the settings.",
+  unknown: "What was imported from OpenMower couldn't be read. Check the map and settings.",
+};
+// why OpenMower kept its own map on the way back (os back <when> old <why>)
+const OS_KEPT: Record<string, string> = {
+  datum:
+    "The MowBite OS map has a different reference point or it couldn't be checked. The areas would have ended up in the wrong place. Changes made to the map in MowBite OS aren't included.",
+  empty: 'The MowBite OS map has no areas.',
+};
+export const OS_TEXTS = {no: OS_NO, rolled_back: OS_ROLLED_BACK, error: OS_ERROR, took: OS_TOOK, kept: OS_KEPT};
 
 // what it offers: MowBite OS in OpenMower's place (yes: its download, keep or drop OpenMower's version, import or keep
 // the data), why not (no), or MowBite OS runs (on). null where the updater doesn't offer it
@@ -857,19 +980,23 @@ export function osResult(s: UpdateState): PartResult | null {
   const at = stamp(s.status.os_at);
   switch (state) {
     case 'switched': {
-      const data = rest[1] === 'kept' ? tr("It kept its own data from before, OpenMower's changes since then are not in it.") : tr("It took over OpenMower's map and mower_params.yaml.");
-      return {text: `${tr('MowBite OS has been running in place of OpenMower since {when}.', {when: when(rest[0])})} ${data}`, level: 'ok', at: null};
+      const missing = OS_TOOK[rest[2] ?? ''];
+      const data = missing ? tr(missing) : rest[1] === 'kept' ? tr("It kept its own data from before, OpenMower's changes since then are not in it.") : tr("It took over OpenMower's map and mower_params.yaml.");
+      return {text: `${tr('MowBite OS has been running in place of OpenMower since {when}.', {when: when(rest[0])})} ${data}`, level: missing ? 'warn' : 'ok', at: null};
     }
     case 'back': {
       const lost = rest.includes('lost') ? ' ' + tr("OpenMower can't take over all of it, part of the map is missing.") : '';
       // the board's own sounds that MowBite OS couldn't hand back (os_sounds quiet, updater 1.6.0)
       const quiet = s.status.os_sounds === 'quiet' ? ' ' + tr("The board's own sounds stay off: MowBite OS couldn't hand them back. For them, switch to MowBite OS once more, choose no speaker in its app with the mower standing still, then come back.") : '';
       const map = rest[1] === 'map';
+      const kept = map ? undefined : OS_KEPT[rest[2] ?? ''];
       const text = map
         ? tr('Back on OpenMower since {when}, with the map from MowBite OS.', {when: when(rest[0])})
         : rest.includes('unsafe')
           ? tr("Back on OpenMower since {when}, with its map from before the switch: MowBite OS's map would have made an area mowed that isn't. Changes to the map on MowBite OS aren't in it.", {when: when(rest[0])})
-          : tr('Back on OpenMower since {when}, with its map from before the switch: what was changed in MowBite OS is lost.', {when: when(rest[0])});
+          : kept
+            ? `${tr('Back on OpenMower since {when}, with its map from before the switch.', {when: when(rest[0])})} ${tr(kept)}`
+            : tr('Back on OpenMower since {when}, with its map from before the switch: what was changed in MowBite OS is lost.', {when: when(rest[0])});
       return {text: text + lost + quiet, level: map && !lost && !quiet ? 'ok' : 'warn', at: null};
     }
     case 'rolled_back': {
@@ -881,7 +1008,7 @@ export function osResult(s: UpdateState): PartResult | null {
       if (!why) return {text: tr('failed ({why}), see the log', {why: rest.join(' ') || '?'}), level: 'error', at};
       // (left as it was, or nothing done for now: something to know)
       const level = ['stop', 'back'].includes(rest[0]) ? 'error' : 'warn';
-      return {text: tr(why, {when: when(rest[1]), min: rest[1] ?? '?'}), level, at};
+      return {text: tr(why, {when: when(rest[1]), min: rest[1] ?? '?', need: mib(rest[1]), has: mib(rest[2])}), level, at};
     }
     default:
       return null;

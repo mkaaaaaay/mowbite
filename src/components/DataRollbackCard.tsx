@@ -51,7 +51,7 @@ export function DataRollbackCard() {
             {tr('Open the map')}
           </Link>
         )}
-        <button className={note.confirm ? styles.pillButton : styles.quiet} disabled={busy} onClick={confirm}>
+        <button className={note.confirm ? styles.pillButton : styles.quiet} data-primary={note.confirm || undefined} disabled={busy} onClick={confirm}>
           {tr(note.confirm ? 'Confirm the map' : 'Got it')}
         </button>
       </div>

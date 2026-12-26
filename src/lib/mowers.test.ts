@@ -314,12 +314,12 @@ describe('the mower a page looks at', () => {
 });
 
 describe('the colors set before anything is drawn', () => {
-  // the color the inline script in <head> sets for the mower, before any of the app runs
-  const boot = (m: Page) => {
+  // a color the inline script in <head> sets, before any of the app runs
+  const boot = (m: Page, key = 'mower') => {
     const set = new Map<string, string>();
     const style = {setProperty: (k: string, v: string) => set.set(k, v)};
     new Function('document', 'window', 'localStorage', m.colorBootScript())({documentElement: {style}}, win, localStorage);
-    return set.get('--c-mower');
+    return set.get(`--c-${key}`);
   };
   const colorOn = async (id: string | null, color?: string) => {
     if (id === null) stored.delete('mower');
@@ -349,6 +349,29 @@ describe('the colors set before anything is drawn', () => {
     await colorOn('b', '#0000ff');
     const m = await colorOn('a');
     expect([boot(m), m.settingsStore.snapshot().colors?.mower]).toEqual(['#0000ff', '#0000ff']);
+  });
+
+  it("draw the strip the blade cut in the track's own color unless it has one itself, before and once the app runs", async () => {
+    stored.clear();
+    const strip = async (colors: Record<string, string>) => {
+      stored.set('appSettings', JSON.stringify({colors}));
+      const m = await open();
+      const swath = m.COLORS.find((c) => c.key === 'swath')!;
+      expect(m.colorOf(swath, m.settingsStore.snapshot().colors)).toBe(boot(m, 'swath'));
+      return [boot(m, 'track'), boot(m, 'swath')];
+    };
+    const [track, swath] = await strip({});
+    expect(await strip({mow: '#00ff00'})).toEqual([track, swath]);
+    expect(await strip({track: '#ff0000'})).toEqual(['#ff0000', '#ff0000']);
+    expect(await strip({track: '#ff0000', swath: '#0000ff'})).toEqual(['#ff0000', '#0000ff']);
+    expect(await strip({swath: '#0000ff'})).toEqual([track, '#0000ff']);
+  });
+
+  it('are the defaults where what is kept here does not read', async () => {
+    stored.clear();
+    stored.set('appSettings', '{');
+    const m = await open();
+    expect(boot(m, 'mow')).toBe(m.defaultColor('mow'));
   });
 });
 

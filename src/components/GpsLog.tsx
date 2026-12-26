@@ -69,7 +69,7 @@ export function GpsAround({t, limit}: {t: number; limit?: number}) {
           GPS: {parts.join(', ')}.{!good && ' ' + tr('Its position may have been off.')}
         </span>
       </p>
-      <button className={styles.link} onClick={() => setOpen(!open)}>
+      <button className={styles.link} data-flat onClick={() => setOpen(!open)}>
         {open ? tr('Hide GPS log') : tr('GPS log')}
       </button>
       {open && (

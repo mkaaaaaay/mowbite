@@ -239,18 +239,36 @@
   color: var(--soft-bad);
 }
 
+/* over the whole box, its padding is the head's own */
 .problemHead {
   display: flex;
+  align-items: flex-start;
   gap: 10px;
+  margin: -8px -10px;
+  padding: 8px 10px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
+.problemHead strong {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.photoMark,
 .problemChevron {
-  margin-left: auto;
-  padding-left: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  height: 17px;
   color: var(--text-secondary);
-  font-size: 18px;
   line-height: 1;
+}
+
+.problemChevron {
+  width: 14px;
+  font-size: 18px;
   transition: transform 0.15s;
 }
 
@@ -262,6 +280,10 @@
   margin: 4px 0 0 74px;
   color: var(--foreground);
   line-height: 1.4;
+}
+
+.problemList > li > .problemHead + p {
+  margin-top: 9px;
 }
 
 .problemActions {
@@ -333,10 +355,42 @@
   font-size: 12px;
 }
 
-.emergencyPhoto img {
-  width: 100%;
+.emergencyPhoto img,
+.photoLoading,
+.photoFailed {
   max-width: 480px;
   border-radius: 6px;
+}
+
+.emergencyPhoto img,
+.photoLoading {
+  width: 100%;
+  aspect-ratio: auto 4 / 3;
+}
+
+.photoLoading,
+.photoFailed {
+  background: var(--well);
+  color: var(--text-secondary);
+}
+
+.photoLoading {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+}
+
+.photoFailed {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  line-height: 1.4;
+}
+
+.photoFailed svg {
+  flex: none;
 }
 
 .problemList .facts {
@@ -443,6 +497,15 @@ sightings of the day */
   background: var(--card);
   box-shadow: var(--card-shadow, none);
   backdrop-filter: var(--card-blur, none);
+}
+
+.looseGroup .problemList {
+  margin: 0 -10px;
+}
+
+.looseGroup .problemList > li.info {
+  background: var(--well);
+  color: var(--text-secondary);
 }
 
 .loose {

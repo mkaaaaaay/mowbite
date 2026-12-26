@@ -6,7 +6,7 @@ import {safetyFailed} from '@/lib/setup';
 import {clock, dayClock, nearClock, numericDay, numericDayClock} from '@/lib/dates';
 import {reasonSentence} from '@/lib/events';
 import {kernelMissing, trialWay, useHost, useHostOnline, useHostTrial} from '@/lib/hostOs';
-import {tr} from '@/lib/i18n';
+import {tr, useLang} from '@/lib/i18n';
 import {useOsUpdatePath} from '@/lib/mowerOs';
 import {pageFromMower} from '@/lib/mowers';
 import {isApp} from '@/lib/native';
@@ -18,8 +18,11 @@ import {
   askUpdateStatus,
   checkUpdates,
   goingBack,
+  loadNews,
   netLook,
+  newsLines,
   nextByItself,
+  partsOf,
   partVersion,
   rollBack,
   runSteps,
@@ -40,9 +43,12 @@ import {
   type Available,
   type Channel,
   type Component,
+  type Kernel,
   type Last,
+  type News,
   type Origin,
   type Step,
+  type UpdateOpts,
   type UpdateStatus,
 } from '@/lib/osUpdate';
 import {answerError} from '@/lib/rpcText';
@@ -51,13 +57,15 @@ import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
 import shared from './AutoUpdate.module.css';
 import styles from './OsUpdate.module.css';
-import {Ask, Bar, HOUR, Head, Note, OffCard, PART_TEXT, RIGHT_AWAY, ReloadNote, RunHead, SafetyFailedNote, Steps, Summary} from './updateParts';
+import {SwitchLine} from './Switch';
+import {Ask, Bar, HOUR, Head, Note, PART_TEXT, RIGHT_AWAY, ReloadNote, RunHead, SafetyFailedNote, Steps, countText} from './updateParts';
 
 // what each part's update asks of the mower. A part a newer MowBite OS adds has none
 const HINTS: Record<string, string> = {
   os: 'The mower has to be ready in the dock for this. MowBite OS restarts, that takes a few minutes.',
   planner: 'The mower has to be ready in the dock for this, MowBite OS restarts. A mow that has started is finished first.',
   app: RIGHT_AWAY,
+  kernel: 'This update only installs when you start it here, never automatically.',
   host: "Works right away, the mower doesn't have to be in the dock. The updater doesn't answer for a few seconds then.",
 };
 
@@ -89,7 +97,7 @@ function appFirst(min: string): string {
 function Result({last, name}: {last: Last; name: string}) {
   const box = (look: string, title: string, more?: string) => (
     <Note look={look} title={title}>
-      {last.reason && why(last.reason)}
+      {last.reason && why(last.reason, 'UPDATE', last)}
       {more && ` ${more}`}
       <small>{nearClock(last.t)}</small>
     </Note>
@@ -101,27 +109,26 @@ function Result({last, name}: {last: Last; name: string}) {
   return null;
 }
 
+// how it goes on with what waits at the gate, the others once the mower is ready in the dock
+const GATE_NEXT: Record<string, string> = {
+  BUSY: 'The update continues once the mower is done and ready in the dock. You can also send it home.',
+  SCHEDULED_START: 'No update starts until then.',
+  JOB_OPEN: 'The update continues once the mow is finished or discarded.',
+  // the kernel's
+  NOT_CHARGING: 'Check that the charging station has power and the mower sits properly on the contacts.',
+  BATTERY_LOW: 'The update waits until the battery has charged enough.',
+};
+// only the planner's update goes on without the end of an open mow (reset_jobs)
+const canSkipJob = (s: UpdateStatus) => s.reason === 'JOB_OPEN' && s.component === 'planner';
+
 // what waits at the gate and how it goes on
-function GateNote({reason, at}: {reason: string; at?: number | null}) {
-  if (reason === 'SCHEDULED_START')
-    return (
-      <Note look={shared.warn} title={why(reason, 'UPDATE', {at})}>
-        {tr('No update starts until then.')}
-      </Note>
-    );
-  if (reason === 'JOB_OPEN')
-    return (
-      <Note look={shared.warn} title={tr('A mow is still open.')}>
-        {tr(
-          "The update continues once the mow is finished. You can also install it right away, then the started area begins again at the next mow.",
-        )}
-      </Note>
-    );
+function GateNote({s}: {s: UpdateStatus}) {
+  const reason = s.reason!;
   return (
-    <Note look={shared.warn} title={why(reason)}>
-      {reason === 'BUSY'
-        ? tr("The update continues once the mower is done and ready in the dock. You can also send it home.")
-        : tr('The update continues once the mower is ready in the dock.')}
+    <Note look={shared.warn} title={reason === 'JOB_OPEN' ? tr('A mow is still open.') : why(reason, 'UPDATE', s)}>
+      {canSkipJob(s)
+        ? tr("The update continues once the mow is finished. You can also install it right away, then the started area begins again at the next mow.")
+        : tr(GATE_NEXT[reason] ?? 'The update continues once the mower is ready in the dock.')}
     </Note>
   );
 }
@@ -155,12 +162,13 @@ function Running({
   const gated = steps.includes('waiting_gate');
   const switched = s.phase === 'switching' || s.phase === 'checking';
   const held = s.phase === 'waiting_gate' && !!s.reason;
+  const kernel = c.id === 'kernel' ? s.kernel : null;
 
   const detail = (step: Step) => {
     if (step === 'waiting_gate' && held)
       return (
         <>
-          <GateNote reason={s.reason!} at={s.at} />
+          <GateNote s={s} />
           <small>
             {runsByItself(s)
               ? tr('The update waits 30 minutes at most and never past the time window. After that it stops, everything stays as it is and it tries again the next night.')
@@ -172,14 +180,21 @@ function Running({
       const mb = typeof s.bytes === 'number' ? ` · ${tr(step === 'verifying' ? '{mb} MB copied' : '{mb} MB unpacked', {mb: Math.round(s.bytes / 1e6)})}` : '';
       return <Bar label={tr(STEPS[step].label)} pct={s.percent} detail={`${s.percent} %${mb}`} />;
     }
+    if (step === 'switching' && kernel)
+      return back ? null : <small>{tr('The new kernel is being written and checked, then the mower restarts.')}</small>;
     if (step === 'switching' && gated) return <small>{tr("MowBite OS restarts. The mower stays in the dock, the app's displays freeze until then.")}</small>;
     if (step === 'checking')
       return (
-        <small>
-          {c.id === 'host'
-            ? tr('The new version has to run for a minute, then it stays. Otherwise the host goes back to the previous one by itself.')
-            : tr('The mower checks whether the new version runs properly.')}
-        </small>
+        <>
+          <Bar label={tr(STEPS[step].label)} pct={s.percent ?? null} detail={typeof s.percent === 'number' ? `${s.percent} %` : ''} />
+          <small>
+            {kernel && !back
+              ? tr('The mower checks whether everything works with the new kernel. That takes {min} minutes at most.', {min: Math.round(kernel.times.check_s / 60)})
+              : c.id === 'host'
+                ? tr('The new version has to run for a minute, then it stays. Otherwise the host goes back to the previous one by itself.')
+                : tr('The mower checks whether the new version runs properly.')}
+          </small>
+        </>
       );
     return null;
   };
@@ -197,7 +212,8 @@ function Running({
         now={now}
         held={held}
       />
-      {switched && gated && (
+      {/* (a kernel's restart says itself what to do: KernelRestart) */}
+      {switched && gated && !kernel?.restart && (
         <Note look={styles.info} title={tr("Don't do anything now, don't turn the mower off.")}>
           {tr("Canceling isn't possible from here on. If the new version doesn't run properly, the mower goes back to the previous one by itself.")}
         </Note>
@@ -207,7 +223,7 @@ function Running({
           {tr("For a few seconds nothing arrives here. That's not an error, the mower drives and mows on as usual.")}
         </Note>
       )}
-      {held && s.reason === 'JOB_OPEN' && (
+      {held && canSkipJob(s) && (
         <button className={shared.control} disabled={busy} onClick={onSkipJob}>
           {tr("Don't wait for the mow")}
         </button>
@@ -229,6 +245,75 @@ function Running({
   );
 }
 
+// what another kernel asks of the mower and what may happen, in the question before it
+const KernelAsked = ({k, back}: {k: Kernel; back?: boolean}) => (
+  <>
+    <p>{tr('The mower has to be charging in the dock for this, and no mowing job can be active or paused.')}</p>
+    <p>{tr('The mower restarts for this and is back in about {s} s. Until then the app has no connection.', {s: k.times.expected_s})}</p>
+    {!back && (
+      <p>
+        {tr(
+          "If the new kernel doesn't run properly, the mower goes back to the previous one by itself. In rare cases it gets stuck while starting. If that happens, disconnect the battery briefly.",
+        )}
+      </p>
+    )}
+    {!back && k.vendor_exit && (
+      <p>
+        <b>{tr("This removes the manufacturer's kernel as a fallback.")}</b>
+      </p>
+    )}
+  </>
+);
+
+// what an update brings, release by release: asked for once it's opened, and again for another update
+function WhatsNew({id, revision}: {id: string; revision: string}) {
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
+  const [told, setTold] = useState<{revision: string; news: News[]; error?: string} | null>(null);
+  const got = told?.revision === revision ? told : null;
+  const asking = open && !got;
+  useEffect(() => {
+    if (!asking) return;
+    let stop = false;
+    loadNews(id, revision).then(
+      (news) => !stop && news && setTold({revision, news}),
+      (e) => !stop && setTold({revision, news: [], error: answerError(e)}),
+    );
+    return () => {
+      stop = true;
+    };
+  }, [asking, id, revision]);
+  if (got && !got.error && !got.news.length) return null;
+  const toggle = () => {
+    // without an answer it's asked again the next time
+    if (got?.error) setTold(null);
+    setOpen(!open);
+  };
+  return (
+    <>
+      <button className={styles.more} data-flat data-fold aria-expanded={open} onClick={toggle}>
+        {tr("What's new")}
+      </button>
+      {open && (
+        <div className={styles.news} data-news>
+          {!got && <span className={shared.dim}>{tr('loading…')}</span>}
+          {got?.error && <span className={styles.failed}>{got.error}</span>}
+          {got?.news.map((n) => (
+            <div key={n.revision}>
+              <b>{versionLabel(n)}</b>
+              <ul>
+                {newsLines(n, lang).map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 // one part of the software on the mower: what runs, what's new, updating it, and in the details the way back
 function Part({
   c,
@@ -247,18 +332,19 @@ function Part({
   locked: boolean;
   // another part updates, this one only shows what runs
   off: boolean;
-  onStart: (revision?: string) => void;
-  onBack: (resetJobs: boolean) => void;
+  onStart: (opts?: UpdateOpts & {revision?: string}) => void;
+  onBack: (opts: UpdateOpts) => void;
   // a safety step failed and closed the lock (setup.get safety.why)
   checkFailed: boolean;
   // the reason the box of the last update says above, not said again here
   told: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState<'back' | 'anyway' | null>(null);
+  const [ask, setAsk] = useState<'back' | 'install' | null>(null);
   const [resetJobs, setResetJobs] = useState(false);
   const {available: a, running, previous} = c;
   const blocked = a?.blocked ?? null;
+  const kernel = c.id === 'kernel' ? (c as Kernel) : null;
   const tooOld = appTooOld(a);
   const misfit = apiMisfit(a);
   // the mower runs another version of the app than this page shows
@@ -267,6 +353,7 @@ function Part({
   const tag = tagOf(a, fresh, !!running);
   const text = PART_TEXT[c.id];
   const hint = HINTS[c.id];
+  const install = tr(blocked ? 'Install anyway' : 'Update');
   const answer = (go?: () => void) => () => {
     setAsk(null);
     go?.();
@@ -293,19 +380,37 @@ function Part({
       )}
     </Head>
   );
-  if (off) return <OffCard id={c.id}>{head}</OffCard>;
+  // (it can't be changed while another one updates)
+  if (off)
+    return (
+      <article className={[shared.part, styles.off].join(' ')} data-part={c.id}>
+        {head}
+      </article>
+    );
 
   return (
     <article className={shared.part} data-part={c.id}>
       {head}
-      {c.own_skipped && (
+      {/* (OLD_SERIAL: what MowBite OS brings is as new or newer) */}
+      {c.own_skipped && c.own_skipped.reason !== 'OLD_SERIAL' && (
         <div className={shared.warn}>
           {tr("Your own version ({rev}) isn't used.", {rev: shortRevision(c.own_skipped.revision)})} {why(c.own_skipped.reason)}{' '}
           {tr('The one that came with MowBite OS is running.')}
         </div>
       )}
       {reload && <ReloadNote v={running.version!} page={APP_VERSION} />}
-      {blocked && (
+      {kernel?.fallback && (
+        <Note look={shared.warn} title={tr('Kernel went back')}>
+          {why(kernel.fallback.reason, 'KERNEL_FALLBACK')}
+          <small>{[kernel.fallback.release, nearClock(kernel.fallback.t)].filter(Boolean).join(' · ')}</small>
+        </Note>
+      )}
+      {blocked && kernel && (
+        <div className={shared.warn}>
+          {blocked.reason === 'KERNEL_FELL_BACK' ? tr('The mower has already rolled back from this version once.') : why(blocked.reason, 'UPDATE', {component: 'kernel'})}
+        </div>
+      )}
+      {blocked && !kernel && (
         <div className={shared.warn}>
           {blocked.reason === 'ROLLED_BACK_BY_HAND'
             ? `${why(blocked.reason)}${blocked.result ? ` ${tr('A newer one is.')}` : ''}`
@@ -321,29 +426,30 @@ function Part({
         </div>
       )}
       {a && !blocked && !tooOld && hint && <span className={shared.dim}>{tr(hint)}</span>}
-      {a && !blocked && (
-        <button className={[shared.control, shared.primary].join(' ')} disabled={locked || tooOld} onClick={() => onStart()}>
-          {tr('Update')}
+      {a?.news && <WhatsNew id={c.id} revision={a.revision} />}
+      {a && ask !== 'install' && (
+        <button
+          className={shared.control}
+          data-primary={!blocked || undefined}
+          disabled={locked || tooOld}
+          onClick={() => (blocked || kernel ? setAsk('install') : onStart())}
+        >
+          {install}
         </button>
       )}
-      {blocked && ask !== 'anyway' && (
-        <button className={shared.control} disabled={locked || tooOld} onClick={() => setAsk('anyway')}>
-          {tr('Install anyway')}
-        </button>
-      )}
-      {a && ask === 'anyway' && (
+      {a && ask === 'install' && (
         <Ask
-          title={tr('Install {what} anyway?', {what: partVersion(c.name, a)})}
-          yes={tr('Install anyway')}
+          title={tr(blocked ? 'Install {what} anyway?' : 'Install {what}?', {what: partVersion(c.name, a)})}
+          yes={install}
           locked={locked}
-          onYes={answer(() => onStart(a.revision))}
+          onYes={answer(() => onStart({revision: a.revision, ...(kernel && {confirm: true})}))}
           onNo={answer()}
         >
-          <p>{tr("If it doesn't run properly, the mower goes back to the previous version by itself.")}</p>
+          {kernel ? <KernelAsked k={kernel} /> : <p>{tr("If it doesn't run properly, the mower goes back to the previous version by itself.")}</p>}
         </Ask>
       )}
 
-      <button className={styles.more} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button className={styles.more} data-flat data-fold aria-expanded={open} onClick={() => setOpen(!open)}>
         {tr('Details and the previous version')}
       </button>
       {open && running && (
@@ -355,8 +461,13 @@ function Part({
                 <span>{numericDayClock(c.installed_at)}</span>
               </>
             )}
-            <span>{tr('Revision')}</span>
-            <span>{shortRevision(running.revision)}</span>
+            {/* (a kernel is called by it) */}
+            {running.version !== running.revision && (
+              <>
+                <span>{tr('Revision')}</span>
+                <span>{shortRevision(running.revision)}</span>
+              </>
+            )}
             {previous && (
               <>
                 <span>{tr('Previous version')}</span>
@@ -379,30 +490,36 @@ function Part({
               title={tr('Back to {what}?', {what: partVersion(c.name, previous)})}
               yes={tr('Back to {v}', {v: versionName(previous)})}
               locked={locked}
-              onYes={answer(() => onBack(resetJobs))}
+              onYes={answer(() => onBack({...(resetJobs && {reset_jobs: true}), ...(kernel && {confirm: true})}))}
               onNo={answer()}
             >
               {c.id === 'os' && checkFailed && (
                 // an OS before the lock could be taken back (api 45) opens it again by the date kept by hand
                 <SafetyFailedNote />
               )}
-              {UPDATE_GATED.includes(c.id) && (
-                <p>
-                  {tr('The mower has to be ready in the dock for this.')}
-                  {c.id === 'planner' && ` ${tr('A mow that has started is finished first.')}`}
-                </p>
+              {kernel ? (
+                <KernelAsked k={kernel} back />
+              ) : (
+                <>
+                  {UPDATE_GATED.includes(c.id) && (
+                    <p>
+                      {tr('The mower has to be ready in the dock for this.')}
+                      {c.id === 'planner' && ` ${tr('A mow that has started is finished first.')}`}
+                    </p>
+                  )}
+                  {c.id === 'planner' && (
+                    <label className={shared.check}>
+                      <input type="checkbox" checked={resetJobs} onChange={(e) => setResetJobs(e.target.checked)} />
+                      <span>{tr("Don't wait for the mow. The started area begins again afterwards.")}</span>
+                    </label>
+                  )}
+                  <p>
+                    {running.version || !running.date
+                      ? tr("{v} won't be installed automatically afterwards. You can reinstall it here at any time.", {v: versionName(running)})
+                      : tr("The version of {day} won't be installed automatically afterwards. You can reinstall it here at any time.", {day: numericDay(running.date)})}
+                  </p>
+                </>
               )}
-              {c.id === 'planner' && (
-                <label className={shared.check}>
-                  <input type="checkbox" checked={resetJobs} onChange={(e) => setResetJobs(e.target.checked)} />
-                  <span>{tr("Don't wait for the mow. The started area begins again afterwards.")}</span>
-                </label>
-              )}
-              <p>
-                {running.version || !running.date
-                  ? tr("{v} won't be installed automatically afterwards. You can reinstall it here at any time.", {v: versionName(running)})
-                  : tr("The version of {day} won't be installed automatically afterwards. You can reinstall it here at any time.", {day: numericDay(running.date)})}
-              </p>
             </Ask>
           )}
         </>
@@ -462,14 +579,19 @@ export function OsByHand() {
 // didn't happen; whatever way the OS is updated
 export function OsKernel() {
   const host = useHost();
+  // its card among the updates names it already
+  const named = !!useUpdateStatus()?.status.kernel;
   if (!host?.kernel) return null;
   const missing = kernelMissing(host);
+  if (named && !missing.length && !host.kernel_probe_failed) return null;
   return (
     <div className={shared.part} data-kernel>
-      <span>
-        {tr('Kernel')} {host.kernel.release}
-        {host.kernel.kind === 'vendor' && <small className={shared.dim}>{` ${tr("the maker's")}`}</small>}
-      </span>
+      {!named && (
+        <span>
+          {tr('Kernel')} {host.kernel.release}
+          {host.kernel.kind === 'vendor' && <small className={shared.dim}>{` ${tr("the maker's")}`}</small>}
+        </span>
+      )}
       {missing.length > 0 && (
         <span className={shared.warn} data-kernel-missing>
           {tr("Not found under this kernel: {parts}. MowBite OS can't use them.", {parts: missing.join(', ')})}
@@ -485,38 +607,38 @@ export function OsKernel() {
   );
 }
 
-// the switch of the count of mowers on MowBite OS (count.*, api 93); the OS sends the report, the updater then doesn't
-export function OsCount() {
-  const offered = !!useRpcMethods()?.has(RPC.countGet);
+// the switch of the count of mowers, held by what sends the report (the updater's is in AutoUpdate): load gives null when
+// there is none
+export function CountSwitch({load, save}: {load: () => Promise<boolean | null>; save: (on: boolean) => Promise<boolean>}) {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (offered) loadCount().then(setOn, (e) => setError(answerError(e)));
-  }, [offered]);
-  if (!offered || (on === null && !error)) return null;
-  // shown at once, back as it was when the mower turns it down
-  const save = (next: boolean) => {
-    setOn(next);
+    load().then(setOn, (e) => setError(answerError(e)));
+  }, [load]);
+  if (on === null && !error) return null;
+  // it moves once the mower has it
+  const change = (next: boolean) => {
     setBusy(true);
     setError(null);
-    saveCount(next)
-      .then(setOn, (e) => {
-        setOn(!next);
-        setError(answerError(e));
-      })
+    save(next)
+      .then(setOn, (e) => setError(answerError(e)))
       .finally(() => setBusy(false));
   };
   return (
     <div className={shared.part} data-count>
-      <label className={shared.check}>
-        <input type="checkbox" checked={!!on} disabled={on === null || busy} onChange={(e) => save(e.target.checked)} />
+      <SwitchLine className={shared.toggle} checked={!!on} disabled={on === null || busy} onChange={change}>
         {tr('Count this mower')}
-      </label>
+      </SwitchLine>
       <span className={shared.dim}>{tr(COUNT_TEXT)}</span>
       {error && <span className={shared.warn}>{error}</span>}
     </div>
   );
+}
+
+// MowBite OS sends the report itself (count.*, api 93), the updater then doesn't
+export function OsCount() {
+  return useRpcMethods()?.has(RPC.countGet) ? <CountSwitch load={loadCount} save={saveCount} /> : null;
 }
 
 export function OsUpdate() {
@@ -531,7 +653,7 @@ export function OsUpdate() {
   const [unanswered, setUnanswered] = useState(false);
   const [checked, setChecked] = useState<number | null>(null);
   // the window as typed, until the mower has it: kept while a save is on its way
-  const [typed, setTyped] = useState<Partial<Auto>>({});
+  const [typed, setTyped] = useState<Partial<Omit<Auto, 'enabled'>>>({});
   // the channel picked, until the mower has it
   const [picked, setPicked] = useState<Channel | null>(null);
   const saving = useRef(0);
@@ -550,7 +672,7 @@ export function OsUpdate() {
       .finally(() => setBusy(false));
   };
   const auto = {...s.auto, ...typed};
-  const saveAuto = (patch: Partial<Auto>) => {
+  const saveAuto = (patch: Partial<Omit<Auto, 'enabled'>>) => {
     setTyped({...typed, ...patch});
     saving.current++;
     run(() => setAutoUpdate(patch).finally(() => --saving.current || setTyped({})));
@@ -559,11 +681,12 @@ export function OsUpdate() {
   const now = updating(s);
   const locked = busy || !online || s.phase !== 'idle';
   // one held back isn't counted, it's only installed when asked
-  const count = s.components.filter((c) => c.available && !c.available.blocked).length;
-  const held = s.components.filter((c) => c.available?.blocked).length;
+  const parts = partsOf(s);
+  const count = parts.filter((c) => c.available && !c.available.blocked).length;
+  const held = parts.filter((c) => c.available?.blocked).length;
   const next = nextByItself(s);
   const last = s.last;
-  const lastName = last && (s.components.find((c) => c.id === last.component)?.name ?? last.component);
+  const lastName = last && (parts.find((c) => c.id === last.component)?.name ?? last.name ?? last.component);
   const freshId = last?.result === 'installed' && at - last.t < HOUR ? last.component : null;
 
   return (
@@ -577,21 +700,26 @@ export function OsUpdate() {
           onSkipJob={() => run(() => withoutJobWait(s))}
         />
       ) : (
-        <Summary
-          count={count}
-          held={held}
-          doing={!count && !held && s.components.some((c) => c.id === 'os' && !c.running) ? tr("MowBite OS isn't installed on this mower.") : null}
-          checked={checked === null ? null : clock(checked)}
-          locked={locked}
-          onCheck={() => run(() => checkUpdates().then(() => setChecked(Date.now() / 1000)))}
-        />
+        <div className={styles.sum}>
+          <span>
+            <b>
+              {!count && !held && s.components.some((c) => c.id === 'os' && !c.running)
+                ? tr("MowBite OS isn't installed on this mower.")
+                : countText(count, held)}
+            </b>
+            {checked !== null && <span className={shared.dim}>{tr('Checked: {t}', {t: clock(checked)})}</span>}
+          </span>
+          <button className={shared.control} disabled={locked} onClick={() => run(() => checkUpdates().then(() => setChecked(Date.now() / 1000)))}>
+            {tr('Check for updates')}
+          </button>
+        </div>
       )}
       {!online && <span className={shared.dim}>{tr("The mower's updater doesn't answer right now, this shows what it said at {t}.", {t: clock(at)})}</span>}
       {error && <span className={shared.warn}>{error}</span>}
       {!now && last && !(trial && trialWay(host, last) === 'failed') && <Result last={last} name={lastName!} />}
 
       <div className={styles.parts}>
-        {s.components
+        {parts
           .filter((c) => c !== now)
           .map((c) => (
             <Part
@@ -600,8 +728,8 @@ export function OsUpdate() {
               fresh={c.id === freshId}
               locked={locked}
               off={!!now}
-              onStart={(revision) => run(() => startUpdate(c.id, revision ? {revision} : {}))}
-              onBack={(resetJobs) => run(() => rollBack(c.id, resetJobs))}
+              onStart={(opts) => run(() => startUpdate(c.id, opts))}
+              onBack={(opts) => run(() => rollBack(c.id, opts))}
               checkFailed={safetyFailed(setup)}
               told={last && last.component === c.id && last.result !== 'installed' && last.result !== 'aborted' ? last.reason : null}
             />
@@ -623,10 +751,9 @@ export function OsUpdate() {
 
       {!now && (
         <div className={shared.part}>
-          <label className={shared.check}>
-            <input type="checkbox" checked={auto.enabled} disabled={busy || !online} onChange={(e) => saveAuto({enabled: e.target.checked})} />
+          <SwitchLine className={shared.toggle} checked={auto.enabled} disabled={busy || !online} onChange={(enabled) => run(() => setAutoUpdate({enabled}))}>
             {tr('Update automatically at night')}
-          </label>
+          </SwitchLine>
           {auto.enabled && (
             <div className={styles.window}>
               <span className={shared.dim}>{tr('between')}</span>

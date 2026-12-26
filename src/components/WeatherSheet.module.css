@@ -1,0 +1,327 @@
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.now {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.now > svg {
+  flex: none;
+  margin: -4px 0 -4px -4px;
+}
+
+.now > strong {
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.now > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-s);
+  line-height: 1.35;
+}
+
+.now b {
+  color: var(--foreground);
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+
+.now span {
+  text-wrap: balance;
+}
+
+.outlook {
+  padding: 11px 14px;
+  border-radius: var(--radius-m);
+  background: var(--tile);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.outlook[data-wet] {
+  background: var(--tint-accent);
+}
+
+.part {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.part > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.part h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.part > header > span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-wrap: balance;
+}
+
+/* swiped sideways: the right end fades out, the last hour comes out of it at the end */
+.hours {
+  --fade: 34px;
+  display: flex;
+  overflow-x: auto;
+  padding: 0 4px;
+  border-radius: var(--radius-l);
+  background: var(--tile);
+  list-style: none;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--fade)), transparent);
+}
+
+.hours::after {
+  content: '';
+  flex: none;
+  width: calc(var(--fade) - 4px);
+}
+
+.hours > li {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: 51px;
+  padding: 10px 0 9px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.hours b {
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.hours i {
+  min-height: 1.3em;
+  color: var(--accent);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.hours small {
+  min-height: 1.3em;
+  font-size: 11px;
+}
+
+/* now, and a new day */
+.hours [data-mark] {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.days {
+  display: flex;
+  flex-direction: column;
+}
+
+.day {
+  position: relative;
+  display: grid;
+  grid-template-columns: 46px 28px 58px 30px minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 8px;
+  min-height: 47px;
+  margin: 0 -8px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--foreground);
+  font-size: 15px;
+  text-align: left;
+}
+
+/* a line between two of them, none beside the one picked */
+.day + .day::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 1px;
+  background: var(--track);
+}
+
+.day[aria-pressed='true'] {
+  background: var(--tint-accent);
+}
+
+.day[aria-pressed='true']::after,
+.day[aria-pressed='true'] + .day::after {
+  display: none;
+}
+
+.name,
+.max {
+  font-weight: 600;
+}
+
+.min {
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+.rain {
+  display: flex;
+  flex-direction: column;
+  color: var(--accent);
+  font-size: var(--text-s);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.rain small {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* from the day's lowest to its highest, between the lowest and the highest of the week */
+.bar {
+  position: relative;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--weather-sun);
+}
+
+.source {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.source a {
+  color: var(--accent);
+}
+
+@media (max-width: 360px) {
+  .now > strong {
+    font-size: 34px;
+  }
+
+  .day {
+    grid-template-columns: 42px 26px 52px 28px minmax(0, 1fr) 28px;
+    gap: 6px;
+  }
+}
+
+/* a wide screen: how long it stays beside now, the hours over the whole width, a tile per day */
+@media (min-width: 900px) {
+  .report {
+    gap: 18px;
+  }
+
+  .top {
+    flex-direction: row;
+    align-items: center;
+    gap: 34px;
+  }
+
+  .hours {
+    padding: 0 6px;
+    scrollbar-width: thin;
+    mask-image: none;
+  }
+
+  .hours::after {
+    content: none;
+  }
+
+  .hours > li {
+    flex: 1 0 50px;
+    width: auto;
+  }
+
+  .days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .day {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'name name picture'
+      'min bar max'
+      'rain rain rain';
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-l);
+    background: var(--tile);
+    overflow: hidden;
+  }
+
+  .day + .day::after {
+    display: none;
+  }
+
+  .name {
+    grid-area: name;
+  }
+
+  .day > svg {
+    grid-area: picture;
+  }
+
+  .min {
+    grid-area: min;
+  }
+
+  .bar {
+    grid-area: bar;
+  }
+
+  .max {
+    grid-area: max;
+  }
+
+  .rain {
+    grid-area: rain;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    min-height: 1.25em;
+  }
+}

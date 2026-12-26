@@ -1,13 +1,21 @@
 import {describe, expect, it, vi} from 'vitest';
+import {demoUpdates} from './demo/update';
+import {reasonSentence} from './events';
 import de from './i18n/de';
+import {RPC, TOPIC} from './openmower';
 import {
   apiMisfit,
   appTooOld,
+  asPart,
   goingBack,
   inWindow,
+  kernelReturns,
+  loadNews,
   netLook,
+  newsLines,
   nextByItself,
   ORIGIN_TEXT,
+  partsOf,
   partVersion,
   runningMisfit,
   runSteps,
@@ -18,6 +26,7 @@ import {
   versionName,
   wentBackByHand,
   type Component,
+  type Kernel,
   type Origin,
   type UpdateStatus,
 } from './osUpdate';
@@ -25,6 +34,15 @@ import {
 vi.mock('./updates', async (original) => ({...(await original<typeof import('./updates')>()), APP_VERSION: '1.5.0'}));
 const running = vi.hoisted(() => ({info: null as object | null}));
 vi.mock('./mowerOs', async (original) => ({...(await original<typeof import('./mowerOs')>()), knownSystemInfo: () => running.info}));
+
+const mower = vi.hoisted(() => ({sent: [] as unknown[], methods: {} as Record<string, (p: unknown) => unknown>}));
+vi.mock('./rpc', async (original) => ({
+  ...(await original<typeof import('./rpc')>()),
+  callRpc: async (method: string, params: unknown) => {
+    mower.sent.push([method, params]);
+    return mower.methods[method](params);
+  },
+}));
 
 const v = (revision: string, version: string | null = null) => ({revision, version, date: 1794000000});
 const part = (id: string, more: Partial<Component> = {}): Component => ({
@@ -74,9 +92,84 @@ describe("the steps of MowBite OS's update going on", () => {
     expect(runTarget(status([c]))).toBeUndefined();
   });
 
+  it('goes back to the version MowBite OS brings along when it names none', () => {
+    const planner = part('planner', {previous: v('planner-old', '1.3.2')});
+    const s = status([planner], {phase: 'waiting_gate', component: 'planner', revision: null});
+    expect(goingBack(s)).toBe(true);
+    expect(runSteps(s)).toEqual({steps: ['waiting_gate', 'switching', 'checking'], now: 0});
+    expect(goingBack(status([planner]))).toBe(false);
+  });
+
   it('takes a part it does not know as gated once it waits with a reason', () => {
     const s = status([part('lidar', {available: newer('lidar')})], {phase: 'waiting_gate', component: 'lidar', revision: 'lidar-new', reason: 'NO_DOCK_CONTACT'});
     expect(runSteps(s).steps).toContain('waiting_gate');
+  });
+});
+
+describe('the kernel of a Tron', () => {
+  const kernel = (more: Partial<Kernel> = {}): Kernel => ({
+    ...part('kernel', {running: v('6.12.69-12-mowbite'), auto: false}),
+    slot: 'boot',
+    vendor_exit: false,
+    fallback: null,
+    times: {expected_s: 60, guide_after_s: 180, battery_after_s: 1080, check_s: 600},
+    restart: null,
+    ...more,
+  });
+  const at = (k: Kernel, run: Partial<UpdateStatus> = {}) => status([part('os')], {kernel: k, component: 'kernel', ...run});
+
+  it('is a part beside the others, waiting at the gate too', () => {
+    const s = at(kernel({available: newer('kernel')}), {phase: 'verifying', revision: 'kernel-new'});
+    expect(partsOf(s).map((c) => c.id)).toEqual(['os', 'kernel']);
+    expect(partsOf(status([part('os')], {kernel: null})).map((c) => c.id)).toEqual(['os']);
+    expect(runSteps(s)).toEqual({steps: ['verifying', 'unpacking', 'waiting_gate', 'switching', 'checking'], now: 0});
+  });
+
+  it('is called by its release, and held back when the mower left it by itself', () => {
+    const fallback = {reason: 'UNHEALTHY', release: 'kernel-new', t: 7};
+    const k = asPart(kernel({available: newer('kernel'), fallback}));
+    expect(k.running?.version).toBe('6.12.69-12-mowbite');
+    expect(k.available).toMatchObject({version: 'kernel-new', blocked: {reason: 'KERNEL_FELL_BACK', result: 'rolled_back', t: 7}});
+    // another one than the one it left, and one the mower holds back itself
+    expect(asPart(kernel({available: newer('kernel'), fallback: {...fallback, release: 'kernel-old'}})).available?.blocked).toBeNull();
+    const byHand = {reason: 'ROLLED_BACK_BY_HAND', result: 'rolled_back' as const, t: 9};
+    expect(asPart(kernel({available: newer('kernel', {blocked: byHand}), fallback})).available?.blocked).toEqual(byHand);
+  });
+
+  it('is never what the automatic update installs next', () => {
+    expect(nextByItself(at(kernel({available: newer('kernel')})))).toBeUndefined();
+  });
+
+  it('held after its update failed: on the way back to the previous kernel (api 117)', () => {
+    const last = {result: 'failed', reason: 'UNHEALTHY', message: '', revision: 'kernel-new', component: 'kernel', t: 7} as const;
+    const held = (more: Partial<UpdateStatus> = {}) => at(kernel(), {component: null, kernel_trial_hold: true, last, ...more});
+    expect(kernelReturns(held())).toBe(true);
+    for (const more of [{kernel_trial_hold: false}, {phase: 'checking'}, {last: null}, {last: {...last, component: 'os'}}, {last: {...last, result: 'rolled_back'}}] as Partial<UpdateStatus>[])
+      expect(kernelReturns(held(more)), JSON.stringify(more)).toBe(false);
+  });
+
+  it('says why its update is held up or failed in its own words, the other parts in theirs', () => {
+    expect(reasonSentence('OS_TOO_OLD', 'UPDATE', {component: 'kernel'})).toBe('This kernel update needs a newer MowBite OS.');
+    expect(reasonSentence('OS_TOO_OLD', 'UPDATE', {component: 'app'})).toBe('This version of the app needs a newer MowBite OS.');
+    expect(reasonSentence('UNHEALTHY', 'UPDATE', {component: 'kernel'})).toBe("The mower doesn't run properly with the new kernel.");
+    expect(reasonSentence('UNHEALTHY', 'UPDATE', {component: 'os'})).toBe("The mower didn't run properly after the update.");
+  });
+
+  it('goes on or back also once the kernel it leads to runs', () => {
+    const on = kernel({running: v('new'), previous: v('fixed'), slot: 'recovery'});
+    expect(goingBack(at(on, {phase: 'checking', revision: 'new'}))).toBe(false);
+    expect(runTarget(at(on, {phase: 'checking', revision: 'new'}))?.revision).toBe('new');
+    expect(goingBack(at(on, {phase: 'switching', revision: 'fixed'}))).toBe(true);
+    // restarted: the fixed one has none before it
+    expect(goingBack(at(kernel({running: v('fixed')}), {phase: 'checking', revision: 'fixed'}))).toBe(true);
+    // fell back while it was checked: still the update to the new one
+    expect(goingBack(at(kernel({running: v('fixed')}), {phase: 'checking', revision: 'new'}))).toBe(false);
+  });
+
+  it('went back by hand when the fixed one was installed last, also with nothing newer there', () => {
+    const last = (revision: string) => ({result: 'installed' as const, reason: null, message: '', revision, component: 'kernel', t: 1});
+    expect(wentBackByHand(at(kernel({running: v('fixed')}), {last: last('fixed')}))).toBe(true);
+    expect(wentBackByHand(at(kernel({running: v('new'), slot: 'recovery'}), {last: last('new')}))).toBe(false);
   });
 });
 
@@ -181,5 +274,30 @@ describe('the last look on the net', () => {
 
   it("takes a result it doesn't know as failed", () => {
     expect(netLook(origin({result: 'newer' as Origin['result'], checked_at: 1794000000})).text).toBe(ORIGIN_TEXT.failed);
+  });
+});
+
+describe('what is new in an update', () => {
+  const demo = demoUpdates(() => {});
+  const parts = (JSON.parse(demo.retained(TOPIC.updateStatus)![0][1]) as UpdateStatus).components;
+  const os = parts.find((c) => c.id === 'os')!;
+  mower.methods = demo.methods;
+
+  it('is asked for by the part and with the version of the app, and comes for the update shown', async () => {
+    expect(parts.filter((c) => c.available?.news).map((c) => c.id)).toEqual(['os']);
+    const news = (await loadNews(os.id, os.available!.revision))!;
+    expect(mower.sent).toEqual([[RPC.updateNews, {component: 'os', app_version: '1.5.0'}]]);
+    expect(news.map((n) => n.revision)).toEqual([os.available!.revision, expect.any(String)]);
+    expect(versionLabel(news[0])).toBe(versionLabel(os.available!));
+  });
+  it('is none for another update than the one shown, that one is on its way', async () => {
+    expect(await loadNews(os.id, 'older')).toBeNull();
+  });
+  it('has one thing a line, in the language asked for', () => {
+    const n = {...v('a'), notes: {de: ' Eins\n\nZwei ', en: 'One\r\nTwo\n'}};
+    expect([newsLines(n, 'de'), newsLines(n, 'en')]).toEqual([
+      ['Eins', 'Zwei'],
+      ['One', 'Two'],
+    ]);
   });
 });

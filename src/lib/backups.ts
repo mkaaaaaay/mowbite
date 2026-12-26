@@ -1,24 +1,29 @@
 import {useState} from 'react';
-import type {DockingStation, MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
+import type {DockingStation, MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {knownDatum} from '@/hooks/useMowerParams';
 import {AREA_PROPERTY_TYPES, normRad, validProperty} from './geojson';
 import {forget, fresh} from './fresh';
 import {fmt, tr} from './i18n';
 import type {Datum} from './imagery';
 import {isObj} from './mergeChanges';
+import {isPoint} from './geometry';
 import {isPin} from './mowerBody';
 import {apiBase, keptOs, mowerFetch} from './mowers';
 import {closedRings, openRings} from './rings';
+import {createOsBackup, deleteOsBackup, keepsBackups, listOsBackups, loadOsBackup} from './osBackups';
 import {rpcErrorText} from './rpcText';
 
-// map backups kept by the container (docker/backups.cgi), so only there when served by it
+// map backups kept by the container (docker/backups.cgi), so only there when served by it, or by MowBite OS itself (lib/osBackups)
 export interface BackupInfo {
   id: string;
   t: number; // unix seconds
+  // the automatic ones: an english text (tr)
   name: string;
   areas: number;
   auto: boolean;
   size: number;
+  // MowBite OS: its map's checksum, the datum it was made with and whether that's the one in use, the mower restores no other
+  kept?: {sha256: string; datum?: Datum; fits: boolean};
 }
 
 // how many the container keeps of the automatic ones and of those made by hand, null from one that doesn't say
@@ -29,6 +34,10 @@ export interface BackupKeep {
 export interface Backups {
   list: BackupInfo[];
   keep: BackupKeep | null;
+  // MowBite OS keeps them itself, with those made by hand in a container from before after its own
+  byMower?: boolean;
+  // MowBite OS: when the last one before a change couldn't be stored (unix seconds), the change went on
+  failed?: number;
 }
 
 export function keepOf(header: string | null): BackupKeep | null {
@@ -48,8 +57,8 @@ const httpError = (status: number) =>
   );
 
 // null: not served, no container keeps backups. undefined: it didn't answer, a save still tries to make one
-export function listBackups(): Promise<Backups | null | undefined> {
-  return fresh('backups', async () => {
+const listContainer = (): Promise<Backups | null | undefined> =>
+  fresh('backups/container', async () => {
     let res: Response;
     try {
       res = await mowerFetch(endpoint(), {cache: 'no-store'});
@@ -59,6 +68,15 @@ export function listBackups(): Promise<Backups | null | undefined> {
     if (res.status >= 500) return undefined;
     if (!res.ok || !res.headers.get('content-type')?.includes('json')) return null;
     return {list: await res.json(), keep: keepOf(res.headers.get('X-Backups-Keep'))};
+  });
+// null: nothing on the mower keeps backups. undefined: no answer
+export async function listBackups(): Promise<Backups | null | undefined> {
+  const own = await keepsBackups();
+  if (!own) return own === undefined ? undefined : listContainer();
+  return fresh('backups/os', async () => {
+    const [os, before] = await Promise.all([listOsBackups().catch(() => undefined), listContainer().catch(() => null)]);
+    // a container there from before MowBite OS: the ones made by hand stay with it until they're deleted
+    return os && {...os, list: [...os.list, ...(before?.list ?? []).filter((b) => !b.auto)]};
   });
 }
 
@@ -124,7 +142,10 @@ function checkedMap(m: {areas: MapArea[]; docking_stations?: DockingStation[]}) 
   return {map, left};
 }
 
-export async function loadBackup(id: string): Promise<DatedMap> {
+// kept: one the mower keeps itself and puts back by its id
+export type KeptBackup = {id: string} & NonNullable<BackupInfo['kept']>;
+export async function loadBackup({id, kept}: Pick<BackupInfo, 'id' | 'kept'>): Promise<DatedMap & {kept?: KeptBackup}> {
+  if (kept) return {map: checkedMap(await loadOsBackup(id, kept.sha256)).map, ...(kept.datum && {datum: kept.datum}), kept: {id, ...kept}};
   const res = await mowerFetch(`${endpoint()}?id=${encodeURIComponent(id)}`, {cache: 'no-store'});
   if (!res.ok) throw httpError(res.status);
   const {datum, ...m} = await res.json();
@@ -133,6 +154,8 @@ export async function loadBackup(id: string): Promise<DatedMap> {
 
 // areas: how many it has, pins not counted. with the mower's datum as it is now, the map's coordinates count from it
 export async function saveBackup(map: MowerMap, name: string, auto: boolean): Promise<void> {
+  // (that's the map on the mower)
+  if (await keepsBackups()) return createOsBackup(name).finally(() => forget('backups'));
   const q = new URLSearchParams({name, areas: String(map.areas.filter((a) => !isPin(a)).length), auto: auto ? '1' : '0'});
   const res = await mowerFetch(`${endpoint()}?${q}`, {method: 'POST', body: JSON.stringify(withDatum(map, knownDatum()))});
   forget('backups');
@@ -150,7 +173,12 @@ export async function saveBackup(map: MowerMap, name: string, auto: boolean): Pr
 // the map on the mower into the backups before it gets replaced: false when no container keeps backups. throws when
 // that failed
 export async function backupFirst(map: MowerMap, name: string): Promise<boolean> {
-  if ((await listBackups().catch(() => undefined)) === null) return false;
+  // (MowBite OS makes one itself with the change)
+  if (await keepsBackups()) {
+    forget('backups');
+    return true;
+  }
+  if ((await listContainer().catch(() => undefined)) === null) return false;
   await saveBackup(map, name, true);
   return true;
 }
@@ -179,7 +207,8 @@ export function useBackupFirst(fail: (text: string) => void, again: 'save' | 're
   return {first, without, reset: () => setWithout(false)};
 }
 
-export async function deleteBackup(id: string): Promise<void> {
+export async function deleteBackup({id, kept}: Pick<BackupInfo, 'id' | 'kept'>): Promise<void> {
+  if (kept) return deleteOsBackup(id).finally(() => forget('backups'));
   const res = await mowerFetch(`${endpoint()}?action=delete&id=${encodeURIComponent(id)}`, {method: 'POST'});
   forget('backups');
   if (!res.ok) throw httpError(res.status);
@@ -191,7 +220,7 @@ export async function angleChangedSince(areaId: string, since: number, angle: nu
   const after = ((await listBackups())?.list ?? []).filter((b) => b.t > since).sort((a, b) => b.t - a.t);
   for (const b of after.slice(0, 10)) {
     try {
-      const area = (await loadBackup(b.id)).map.areas.find((a) => a.id === areaId);
+      const area = (await loadBackup(b)).map.areas.find((a) => a.id === areaId);
       if (area && area.properties.angle !== angle) return true;
     } catch {}
   }
@@ -213,7 +242,6 @@ export class MapFileError extends Error {
 // and named in left (checkedMap), with the datum the file was written with
 export function parseMapFile(text: string): DatedMap & {left: string[]} {
   const {datum, ...m} = JSON.parse(text) ?? {};
-  const isPoint = (p?: Point | null) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
   const hasId = (a: MapArea | null) => !!a && typeof a.id === 'string' && !!a.id;
   const isDock = (d: DockingStation | null) => !!d && isPoint(d.position) && Number.isFinite(d.heading);
   if (!m || !Array.isArray(m.areas)) throw new MapFileError("That file doesn't look like a map.");

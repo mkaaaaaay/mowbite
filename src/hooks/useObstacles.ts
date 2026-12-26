@@ -1,6 +1,6 @@
 'use client';
 
-import {DRIVING, useMowerStateValue} from '@/hooks/useMowerState';
+import {isOut, useMowerStateValue} from '@/hooks/useMowerState';
 import {useTrailJob, useTrailJobStart} from '@/hooks/useMowerTrack';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {parseEvent} from '@/lib/events';
@@ -113,7 +113,7 @@ function poll() {
 // on: the mower has an obstacle sensor (vision.obstacles.* in rpc.methods)
 export function useObstacles() {
   const methods = useRpcMethods();
-  const driving = useMowerStateValue((l) => DRIVING.has(l.state?.current_state ?? ''));
+  const driving = useMowerStateValue((l) => !!l.state && isOut(l.state));
   const on = !!methods?.has(RPC.obstaclesList);
   const s = useSyncExternalStore(
     subscribe,

@@ -1,20 +1,54 @@
 'use client';
 
+import {isSnow, weatherKind} from '@/lib/weatherCodes';
 import {useEffect, useState} from 'react';
 
 // Open-Meteo (free, no key, CC BY 4.0). Only asked when switched on in the settings, with the
 // position rounded to about a kilometer.
 export interface Weather {
+  // when it was asked, all times in unix seconds
+  at: number;
   temp: number;
   code: number;
   day: boolean;
   max: number;
   min: number;
+  // km/h
+  wind: number;
+  gusts: number;
+  // never both: sleet and rain with some snow in it count as rain
   raining: boolean;
-  // unix seconds of the first hour in the next 6 with rain, if any
-  rainAt?: number;
-  // rain within half an hour (as of the last update, it comes every 20 min)
-  rainSoon: boolean;
+  snowing: boolean;
+  // lying snow (m)
+  snowDepth: number;
+  // while it's dry the first wet hour of the 7 days (soon: within half an hour), while it's wet when that ends
+  next?: {at: number; snow: boolean; soon: boolean};
+  until?: number;
+  // 7 days from midnight at the garden
+  hours: WeatherHour[];
+  days: WeatherDay[];
+}
+export interface WeatherHour {
+  at: number;
+  temp: number;
+  code: number;
+  day: boolean;
+  percent: number;
+  // rain and snow as water (mm), snow alone (cm)
+  mm: number;
+  snow: number;
+}
+export interface WeatherDay {
+  at: number;
+  code: number;
+  max: number;
+  min: number;
+  percent: number;
+  mm: number;
+  snow: number;
+  gusts: number;
+  sunrise: number;
+  sunset: number;
 }
 
 const EVERY_MS = 20 * 60 * 1000;
@@ -32,32 +66,80 @@ export async function loadWeather(lat: number, lon: number): Promise<Weather> {
   lon = Math.round(lon * 100) / 100;
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-    '&current=temperature_2m,weather_code,is_day,precipitation' +
-    '&hourly=precipitation,precipitation_probability&daily=temperature_2m_max,temperature_2m_min' +
-    '&forecast_days=2&timezone=auto&timeformat=unixtime';
+    '&current=temperature_2m,weather_code,is_day,precipitation,snowfall,snow_depth,wind_speed_10m,wind_gusts_10m' +
+    '&hourly=temperature_2m,weather_code,is_day,precipitation,precipitation_probability,snowfall' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,snowfall_sum,wind_gusts_10m_max,sunrise,sunset' +
+    '&forecast_days=7&timezone=auto&timeformat=unixtime';
   const res = await fetch(url);
   if (!res.ok) throw new Error(`weather ${res.status}`);
-  const d = await res.json();
-  const now = Date.now() / 1000;
-  const h = d.hourly;
-  let rainAt: number | undefined;
-  for (let i = 0; i < h.time.length; i++) {
-    if (h.time[i] + 3600 < now || h.time[i] > now + 6 * 3600) continue;
-    if (h.precipitation[i] >= 0.2 || h.precipitation_probability[i] >= 60) {
-      rainAt = Math.max(h.time[i], now);
-      break;
-    }
-  }
-  const code = d.current.weather_code;
+  return readWeather(await res.json(), Date.now() / 1000);
+}
+
+// what the service answers, as columns of values
+type Column = (number | null)[] | undefined;
+interface Answer {
+  current: Record<string, number | null | undefined>;
+  hourly: {time: number[]} & Record<string, Column>;
+  daily: {time: number[]} & Record<string, Column>;
+}
+
+const isWet = (h: WeatherHour) => h.mm >= 0.2 || h.percent >= 60;
+
+export function readWeather(d: Answer, now: number): Weather {
+  const c = d.current;
+  const hours = d.hourly.time.map((at, i): WeatherHour => {
+    const value = (name: string) => d.hourly[name]?.[i] ?? 0;
+    return {
+      at,
+      temp: value('temperature_2m'),
+      code: value('weather_code'),
+      day: !!value('is_day'),
+      percent: value('precipitation_probability'),
+      mm: value('precipitation'),
+      snow: value('snowfall'),
+    };
+  });
+  const days = d.daily.time.map((at, i): WeatherDay => {
+    const value = (name: string) => d.daily[name]?.[i] ?? 0;
+    return {
+      at,
+      code: value('weather_code'),
+      max: value('temperature_2m_max'),
+      min: value('temperature_2m_min'),
+      percent: value('precipitation_probability_max'),
+      mm: value('precipitation_sum'),
+      snow: value('snowfall_sum'),
+      gusts: value('wind_gusts_10m_max'),
+      sunrise: value('sunrise'),
+      sunset: value('sunset'),
+    };
+  });
+  const code = c.weather_code ?? 0;
+  // the service counts snow as precipitation too
+  const rainCode = ['drizzle', 'rain', 'thunder'].includes(weatherKind(code));
+  const snowing = isSnow(code) || (!rainCode && (c.snowfall ?? 0) > 0);
+  const raining = !snowing && (rainCode || (c.precipitation ?? 0) > 0);
+  const wet = raining || snowing;
+  // the first hour that's different, from the one going on
+  const turn = hours.find((h) => h.at + 3600 > now && isWet(h) !== wet);
+  const at = turn && Math.max(turn.at, now);
   return {
-    temp: d.current.temperature_2m,
+    at: now,
+    temp: c.temperature_2m ?? 0,
     code,
-    day: !!d.current.is_day,
-    max: d.daily.temperature_2m_max[0],
-    min: d.daily.temperature_2m_min[0],
-    raining: d.current.precipitation > 0 || (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95,
-    rainAt,
-    rainSoon: rainAt !== undefined && rainAt - now < 1800,
+    day: !!c.is_day,
+    max: days[0].max,
+    min: days[0].min,
+    wind: c.wind_speed_10m ?? 0,
+    gusts: c.wind_gusts_10m ?? 0,
+    raining,
+    snowing,
+    snowDepth: c.snow_depth ?? 0,
+    next: turn && at && !wet ? {at, snow: isSnow(turn.code), soon: at - now < 1800} : undefined,
+    // wet now although its hour is forecast dry: until the next full hour
+    until: turn && wet ? (turn.at > now ? turn.at : turn.at + 3600) : undefined,
+    hours,
+    days,
   };
 }
 

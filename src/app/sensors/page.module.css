@@ -17,7 +17,7 @@
 }
 
 .main h1 {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 28px;
 }
 
@@ -29,37 +29,9 @@
   color: var(--error);
 }
 
-.chip {
-  display: inline-block;
-  padding: 4px 14px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.chip-success {
-  background: var(--success);
-  color: #0b2413;
-}
-
-.chip-warning {
-  background: var(--warning);
-  color: #241a03;
-}
-
-.chip-error {
-  background: var(--error);
-  color: #fff;
-}
-
-.chip-accent {
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
 /* no connection or no fresh state: the state and the values are old (as on the dashboard) */
 .stale {
-  opacity: 0.45;
+  opacity: var(--stale-opacity);
 }
 
 .text-success {
@@ -130,17 +102,6 @@
 /* the title and the weather */
 .titleRow {
   margin-bottom: 16px;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.header h1 {
-  margin: 0;
 }
 
 .grid {

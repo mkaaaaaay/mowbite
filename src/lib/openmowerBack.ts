@@ -36,10 +36,13 @@ export const BACK_FAILED: Record<BackFailed, string> = {
   stop: "MowBite OS couldn't be stopped. Continuing picks up where it stopped.",
   back: "OpenMower didn't start. Continuing picks up where it stopped.",
   keep: "A step couldn't be saved, for example because the storage is full. Continuing picks up where it stopped.",
-  other: 'Try again. If it fails again, make a support package.',
+  other: 'Try again. If it fails again, create a support package.',
 };
 // these go on from where they stopped
 export const BACK_GOES_ON: BackFailed[] = ['stop', 'back', 'keep'];
+// what OpenMower does once it runs again, before every way back
+export const BACK_STARTS =
+  "After that, OpenMower uses its schedule from before the switch again. If a start is scheduled or OpenMower is in automatic mode, the mower will start moving on its own. The locks from MowBite OS don't apply in OpenMower.";
 // what OpenMower got of the map at the last way back
 export const BACK_MAP: Record<BackMap, string> = {
   os: 'OpenMower got the map of MowBite OS.',

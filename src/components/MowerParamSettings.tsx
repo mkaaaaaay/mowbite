@@ -1,12 +1,16 @@
 'use client';
 
+import {useGroupOpen} from '@/hooks/useGroupOpen';
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
+import {useUpdaterStatus} from '@/hooks/useUpdaterStatus';
 import {tr} from '@/lib/i18n';
+import {MODE_SHORT, modeState, writeMode, type ModeSent} from '@/lib/modeFile';
 import {
   fitHeight,
   groupFields,
   loadKept,
   mowsIntoNight,
+  choiceNow,
   choiceQuestion,
   choiceShown,
   onOs,
@@ -17,6 +21,7 @@ import {
   paramValue,
   paramError,
   parseParam,
+  rainText,
   saveKept,
   setParams,
   showParam,
@@ -26,11 +31,13 @@ import {
 } from '@/lib/mowerParams';
 import {isMowbiteOs, systemInfo, useBladeHeight, useMowbiteOs, useOsApi} from '@/lib/mowerOs';
 import {RPC} from '@/lib/openmower';
+import {loadSchedule} from '@/lib/schedule';
 import {sunTimes} from '@/lib/sun';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {answerError} from '@/lib/rpcText';
-import {useState, useSyncExternalStore} from 'react';
+import {useEffect, useState, useSyncExternalStore} from 'react';
 import InfoTip from './InfoTip';
+import Switch, {SwitchLine} from './Switch';
 import local from './MowerParamSettings.module.css';
 
 type Styles = Record<string, string>;
@@ -138,6 +145,37 @@ export async function setOpenMowerParam(key: string, value: number | boolean) {
   if (f) await apply(f, value);
 }
 
+// OpenMower's mode in its mower_params.yaml, written there by the updater, and the line about it. running: the mode now, kept:
+// set again after a restart
+const ANSWER_MS = 180_000;
+function useModeFile(on: boolean, running: number, kept: boolean) {
+  const [sent, setSent] = useState<ModeSent | null>(null);
+  const [sending, setSending] = useState(0);
+  const {status, loaded, again} = useUpdaterStatus('mode', sent?.before ?? null, on);
+  // (an updater that never answers: what the file has counts again, and it can be sent once more)
+  useEffect(() => {
+    if (sent?.before === undefined) return;
+    const t = setTimeout(() => setSent({}), ANSWER_MS);
+    return () => clearTimeout(t);
+  }, [sent]);
+  const write = async (mode: number) => {
+    setSending((n) => n + 1);
+    setSent(await writeMode(mode));
+    setSending((n) => n - 1);
+    again();
+  };
+  return {write, line: on && loaded && !sending ? modeState({status, sent, running, kept}) : null};
+}
+
+// whether MowBite OS's schedule doesn't start the mower yet because its setup is open: it doesn't go on by itself then either
+function useSetupOpen(on: boolean) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (on) void loadSchedule().then((s) => setHeld(s?.os?.reason === 'platform_off'));
+  }, [on]);
+  return held;
+}
+
 // one setting: its value on the mower, changed right there. os: on MowBite OS
 export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
   const f = onOs(field, os, useOsApi());
@@ -155,6 +193,11 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
   const sun = datum ? sunTimes(datum.lat, datum.lon) : null;
   const blade = useBladeHeight();
   const heights = f.bladeHeight ? blade : null;
+  const open = useGroupOpen();
+  const starts = f.key === 'automatic_mode';
+  const isKept = !!k?.enabled && f.key in k.values;
+  const file = useModeFile(starts && open, value as number, isKept);
+  const held = useSetupOpen(f.key === 'auto_continue' && open) && value;
   if (f.bladeHeight && !heights) return null;
 
   const set = async (v: number | boolean) => {
@@ -168,6 +211,7 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
     try {
       await apply(f, v, os);
       if (v === false) f.off?.();
+      if (starts) void file.write(v as number);
     } catch (e) {
       setError(e instanceof NotKept ? e.message : answerError(e));
     } finally {
@@ -188,7 +232,6 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
     if (text) setAskTo({to: v, text});
     else void set(v);
   };
-  const isKept = !!k?.enabled && f.key in k.values;
   const above = f.under && paramField(f.under);
   const locked = !!above && !paramValue(params, above);
   const label = tr(f.label);
@@ -202,16 +245,9 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
           {help && <InfoTip>{tr(help)}</InfoTip>}
         </span>
         {f.type === 'bool' ? (
-          <input
-            type="checkbox"
-            className={local.check}
-            checked={(value as boolean) && !asking}
-            disabled={busy || locked}
-            onChange={(e) => (!e.target.checked && f.confirmOff ? setAsking(true) : void set(e.target.checked))}
-            aria-label={label}
-          />
+          <Switch checked={value as boolean} disabled={busy || locked} onChange={(on) => (!on && f.confirmOff ? setAsking(true) : void set(on))} aria-label={label} />
         ) : f.type === 'choice' ? (
-          <select className={local.select} value={String(value)} disabled={busy} onChange={(e) => choose(Number(e.target.value))} aria-label={label}>
+          <select className={local.select} value={String(choiceNow(f, value as number))} disabled={busy} onChange={(e) => choose(Number(e.target.value))} aria-label={label}>
             {f.choices!.map(
               (c, i) =>
                 choiceShown(f, i, value as number) && (
@@ -244,6 +280,11 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
         </span>
       )}
       {sun && <span className={local.kept}>{value ? tr('today at {set}', {set: sun.set}) : tr('off: mows on after sunset (today {set})', {set: sun.set})}</span>}
+      {held && (
+        <span className={local.kept} data-setup-open>
+          {tr('Only takes effect once setup, including the docking test, is complete.')}
+        </span>
+      )}
       {asking && (
         <span className={local.ask}>
           {tr(f.confirmOff!)}
@@ -266,6 +307,7 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
         <span className={local.kept}>
           {tr('set again after a restart')}
           <button
+            data-flat
             onClick={() =>
               storeKept((k) => {
                 const values = {...k.values};
@@ -276,6 +318,12 @@ export function ParamRow({field, os}: {field: ParamField; os: boolean}) {
           >
             {tr('no longer')}
           </button>
+        </span>
+      )}
+      {file.line && (
+        <span className={local.kept} data-om-mode-file={file.line.what}>
+          {file.line.text}
+          {file.line.what === 'differs' && <button data-flat onClick={() => void file.write(value as number)}>{tr('Write to file too')}</button>}
         </span>
       )}
       {error && <span className={local.error}>{error}</span>}
@@ -301,8 +349,8 @@ export function ParamFix({keys}: {keys: string[]}) {
 }
 
 // the values that matter most of a group, read in its folded line
-export function summary(group: ParamGroup, params: Record<string, unknown>, os: boolean): string {
-  const v = (key: string) => paramValue(params, onOs(paramField(key)!, os));
+export function summary(group: ParamGroup, params: Record<string, unknown>, os: boolean, api: number): string {
+  const v = (key: string) => paramValue(params, onOs(paramField(key)!, os, api));
   const n = (key: string) => showParam(paramField(key)!, v(key) as number);
   switch (group) {
     case 'mowing':
@@ -311,9 +359,9 @@ export function summary(group: ParamGroup, params: Record<string, unknown>, os: 
       // a value it doesn't know (a newer OpenMower) is left out
       const known = (t: string | undefined) => (t === undefined ? [] : [tr(t)]);
       return [
-        ...known(paramField('rain_mode')!.choices![v('rain_mode') as number]),
+        ...known(rainText(params, os, api)),
         ...(mowsIntoNight(params) ? [tr('mows on after sunset')] : []),
-        ...(os ? [] : known(AUTOMATIC_SHORT[v('automatic_mode') as number])),
+        ...(os ? [] : known(MODE_SHORT[v('automatic_mode') as number])),
       ].join(' · ');
     }
     case 'gps':
@@ -336,7 +384,6 @@ export function summary(group: ParamGroup, params: Record<string, unknown>, os: 
       ].join(', ');
   }
 }
-const AUTOMATIC_SHORT = ['starts by hand', 'semi-automatic', 'automatic'];
 const OBSTACLE_SHORT = ['off', 'on the map', 'stops for them', 'drives around them'];
 const SENSITIVITY_SHORT = ['careful', '', 'relaxed'];
 
@@ -349,10 +396,9 @@ export function OpenMowerMowing({styles}: {styles: Styles}) {
     <div className={local.rows}>
       <p className={styles.dim}>{tr("OpenMower's own values from mower_params.yaml, for every area without its own. A change applies right away.")}</p>
       {k && !k.enabled && (
-        <label className={styles.check}>
-          <input type="checkbox" checked={false} onChange={() => switchKeeping(true, params).catch(() => {})} />
+        <SwitchLine checked={false} onChange={() => switchKeeping(true, params).catch(() => {})}>
           {tr('MowBite sets what you change here again after a restart')}
-        </label>
+        </SwitchLine>
       )}
       {PARAM_FIELDS.filter((f) => f.group === 'mowing').map((f) => (
         <ParamRow key={f.key} field={f} os={os} />
@@ -372,10 +418,9 @@ export function OpenMowerNote({styles, params, os}: {styles: Styles; params: Rec
           : tr("These values are in mower_params.yaml. A change applies right away, after a restart the file's values are back.")}
       </p>
       {k && (
-        <label className={styles.check}>
-          <input type="checkbox" checked={k.enabled} onChange={(e) => switchKeeping(e.target.checked, params).catch(() => {})} />
+        <SwitchLine checked={k.enabled} onChange={(on) => switchKeeping(on, params).catch(() => {})}>
           {tr('MowBite sets what you change here again after a restart')}
-        </label>
+        </SwitchLine>
       )}
     </>
   );
@@ -398,9 +443,10 @@ export function ParamGroupRows({
   offered?: Record<string, number[]>;
 }) {
   const methods = useRpcMethods();
+  const api = useOsApi();
   return (
     <div className={`${local.rows} ${local.inGroup}`}>
-      {groupFields(group, params, os).map((f) => {
+      {groupFields(group, params, os, api).map((f) => {
         if (f.method && !methods?.has(f.method)) return null;
         const m = max?.[f.key];
         const o = offered?.[f.key];

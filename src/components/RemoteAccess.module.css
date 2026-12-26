@@ -1,0 +1,92 @@
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.state[data-tone]::before {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--soft-good);
+}
+
+.state[data-tone='warn']::before {
+  background: var(--soft-warn);
+}
+
+.state[data-tone='bad']::before {
+  background: var(--soft-bad);
+}
+
+.text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.small {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.text[data-tone='warn'],
+.note [data-tone='warn'] {
+  color: var(--soft-warn);
+}
+
+/* what is known, name and value in two columns */
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 14px;
+  margin: 0;
+  font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.facts div {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--text-secondary);
+}
+
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.note p {
+  margin: 0;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

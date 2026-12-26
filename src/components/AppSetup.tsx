@@ -67,15 +67,15 @@ export default function AppSetup() {
         {failed && (
           <p className={styles.error}>
             {tr("MowBite doesn't answer there. Check the address and that MowBite runs on the mower.")}{' '}
-            <button className={styles.link} onClick={() => save()}>
+            <button className={styles.link} data-flat onClick={() => save()}>
               {tr('Use it anyway')}
             </button>
           </p>
         )}
-        <button className={styles.connect} onClick={() => void connect()} disabled={!clean || busy}>
+        <button className={styles.connect} data-primary onClick={() => void connect()} disabled={!clean || busy}>
           {busy ? tr('connecting…') : tr('Connect')}
         </button>
-        <button className={styles.link} onClick={() => selectMower(DEMO_ID)}>
+        <button className={styles.link} data-flat onClick={() => selectMower(DEMO_ID)}>
           {tr('No mower at hand? Look around with a demo mower')}
         </button>
       </div>

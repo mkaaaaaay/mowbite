@@ -28,13 +28,13 @@ export function useRecentRuns(bump?: string, enabled = true): RecentRuns | null 
   const lastBump = useRef(bump);
 
   useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    // the state changed, so there's something new in the history: don't reuse a recent answer
+    // the state changed, so there's something new in the history: don't reuse a recent answer, once asked again neither
     if (bump !== lastBump.current) {
       lastBump.current = bump;
       forgetToday();
     }
+    if (!enabled) return;
+    let alive = true;
     const load = async () => {
       const files = await historyDays();
       const todayKey = fileDay(new Date());

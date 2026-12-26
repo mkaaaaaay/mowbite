@@ -54,14 +54,21 @@ export function infosFrom(text: string): SensorInfo[] {
 const infoStore = topicStore<SensorInfo[]>(TOPIC.sensorInfos, [], (payload) => infosFrom(payload.toString()));
 // ms, when the last sensor value came (0: none yet, or no page asked for them)
 let sensorsAt = 0;
+// the same for each sensor
+const cameAt: Record<string, number> = {};
 const valueStore = topicStore<Record<string, string>>(TOPIC.sensorData, {}, (payload, prev, topic) => {
   const id = topic.match(/^sensors\/(.+)\/data$/)?.[1];
-  if (id) sensorsAt = Date.now();
+  if (id) cameAt[sensorId(id)] = sensorsAt = Date.now();
   return id ? {...prev, [sensorId(id)]: sensorValue(id, payload.toString())} : prev;
 });
 
 // the sensors come from OpenMower's monitoring, also while mower_logic isn't running
 export const lastSensorAt = () => sensorsAt;
+
+// a sensor this long behind the newest one has stopped, its value is old
+const SILENT_MS = 10_000;
+export const isSilent = (at: number | undefined, newest: number) => at !== undefined && newest - at > SILENT_MS;
+export const sensorSilent = (id: string) => isSilent(cameAt[id], sensorsAt);
 
 // which sensors the mower has, without their values
 export const useSensorInfos = () => useSyncExternalStore(infoStore.subscribe, infoStore.get, infoStore.initial);

@@ -1,4 +1,5 @@
 import AppSetup from "@/components/AppSetup";
+import AwayBadge from "@/components/AwayBadge";
 import DemoBadge from "@/components/DemoBadge";
 import Grass from "@/components/Grass";
 import MapKeeper from "@/components/MapKeeper";
@@ -59,6 +60,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Nav />
           <div className={styles.content} data-page>
             <DemoBadge />
+            <AwayBadge />
             {children}
             {/* the map editor, kept while other pages are open (the /map route is empty) */}
             <MapKeeper />

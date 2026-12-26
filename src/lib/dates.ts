@@ -1,4 +1,5 @@
 import {locale, monthStyle} from './i18n';
+import {upperFirst} from './text';
 
 // a day as YYYY-MM-DD in local time; the scheduler compares it with its own date in the browser's time zone
 export function localDay(d = new Date()): string {
@@ -19,6 +20,8 @@ const dayFormats = new Map<
     numeric: Intl.DateTimeFormat;
     short: Intl.DateTimeFormat;
     month: Intl.DateTimeFormat;
+    weekday: Intl.DateTimeFormat;
+    weekdayLong: Intl.DateTimeFormat;
   }
 >();
 function dayFormat() {
@@ -31,6 +34,8 @@ function dayFormat() {
       numeric: new Intl.DateTimeFormat(locale(), {day: '2-digit', month: '2-digit', year: 'numeric'}),
       short: new Intl.DateTimeFormat(locale(), {day: '2-digit', month: '2-digit'}),
       month: new Intl.DateTimeFormat(locale(), {month: 'long'}),
+      weekday: new Intl.DateTimeFormat(locale(), {weekday: 'short'}),
+      weekdayLong: new Intl.DateTimeFormat(locale(), {weekday: 'long'}),
     };
     dayFormats.set(locale(), f);
   }
@@ -45,6 +50,12 @@ export const dayDate = (d: Date) => dayFormat().date.format(d);
 
 // for a day that can lie further back: with its year when that's not this one, "Di., 11.11.2025" or "Tue, 11 Nov 2025"
 export const dayDateYear = (d: Date) => (d.getFullYear() === new Date().getFullYear() ? dayFormat().date : dayFormat().year).format(d);
+
+// the weekday of a moment (unix s), "So" or "Sonntag"
+export const weekday = (t: number, long = false) => dayFormat()[long ? 'weekdayLong' : 'weekday'].format(new Date(t * 1000));
+
+// "morgen" or "tomorrow"
+export const tomorrow = () => dayFormat().rel.format(1, 'day');
 
 // a day (unix s) in numbers with its year, "09.11.2026" or "09/11/2026"
 export const numericDay = (t: number) => dayFormat().numeric.format(new Date(t * 1000));
@@ -64,9 +75,8 @@ export function dayLabel(d: Date) {
   const today = new Date();
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
   const f = dayFormat();
-  const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-  if (dayKey(d) === dayKey(today)) return cap(f.rel.format(0, 'day'));
-  if (dayKey(d) === dayKey(yesterday)) return cap(f.rel.format(-1, 'day'));
+  if (dayKey(d) === dayKey(today)) return upperFirst(f.rel.format(0, 'day'));
+  if (dayKey(d) === dayKey(yesterday)) return upperFirst(f.rel.format(-1, 'day'));
   return f.date.format(d);
 }
 

@@ -5,6 +5,8 @@ import {MAX_NOTE, PIECE_BYTES} from '../incidentLimits';
 import {RPC} from '../openmower';
 import {demoFlags} from './flags';
 import {sha256Js} from '../sha256';
+import {entriesIn} from '../stopEntries';
+import type {Stops} from '../stops';
 
 // The journal and the incidents of a mower with MowBite OS for the click tests (journal.status, incidents.*), like the
 // Tron answers them. The demo is an OpenMower and has none, a test switches them on before the page loads
@@ -85,9 +87,11 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
   };
   const bytes = (k: Kept) => (stateOf(k) === 'done' ? 300000 : 0);
 
-  const stopBook = () => ({
+  // deleted (stats.stops.delete): it counts anew
+  let cleared = false;
+  const stopBook = (): Stops => ({
     schema: 1,
-    weeks: [
+    weeks: cleared ? [] : [
       {
         week: 'last',
         start: monday(1),
@@ -113,7 +117,7 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
         ],
       },
     ],
-    last: [
+    last: cleared ? [] : [
       {t: stopped, activity: 'MOWING', kind: 'stop', reason: 'UNKNOWN', class: 'symptom', explained: false, incident: stop?.id ?? ''},
       {t: stopped - 600, activity: 'MOWING', kind: 'standstill', reason: 'STANDSTILL', class: 'symptom', explained: false, incident: ''},
       {t: stopped - 3600, activity: 'DOCKING', kind: 'stop', reason: 'EMERGENCY/COLLISION', class: 'cause', explained: true, incident: ''},
@@ -203,7 +207,16 @@ export function demoIncidents(now: () => number, emit: (e: Event) => void, stops
         const piece = all.bytes.subarray(offset, offset + size);
         return {ready: true, size: all.bytes.length, offset, data: toBase64(piece), sha256: sha256Js(piece), archive_sha256: all.sha256};
       },
-      ...(stops ? {[RPC.statsStops]: stopBook} : {}),
+      ...(stops
+        ? {
+            [RPC.statsStops]: stopBook,
+            [RPC.statsStopsDelete]: () => {
+              const deleted = entriesIn(stopBook().weeks);
+              cleared = true;
+              return {deleted};
+            },
+          }
+        : {}),
       [RPC.incidentsMark]: (params: unknown) => {
         const note = (params as {note?: unknown})?.note;
         if (typeof note !== 'string' || [...note].length > MAX_NOTE) throw new Error(`note: a text of at most ${MAX_NOTE} characters`);

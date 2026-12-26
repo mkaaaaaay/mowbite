@@ -36,9 +36,21 @@
   gap: 8px;
 }
 
+/* where it gets narrow the weather's line about rain breaks first, the name is cut short last */
 .top .brand {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.top .word {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.top .weather {
+  flex-shrink: 100000;
+  min-width: min-content;
 }
 
 @media (min-width: 900px) {
@@ -111,9 +123,8 @@
 
 /* offline or no fresh state: everything in the card is old, the line under the headline says since when */
 .stale .statusTop > :first-child,
-.stale .headline h2,
-.stale .facts {
-  opacity: 0.45;
+.stale .headline h2 {
+  opacity: var(--stale-opacity);
 }
 
 .offline {
@@ -151,9 +162,25 @@
   color: var(--tone);
 }
 
+/* what to do in an emergency stop, over the whole width of the card */
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.careful {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
 /* a reset MowBite OS didn't let go for */
 .refused {
-  font-size: 14px;
   color: var(--warning);
 }
 
@@ -164,7 +191,7 @@
   height: 84px;
 }
 
-.ring svg {
+.ring .ringArc {
   width: 100%;
   height: 100%;
   transform: rotate(-90deg);
@@ -197,6 +224,10 @@
   --ring: var(--error);
 }
 
+.ring-quiet {
+  --ring: var(--text-secondary);
+}
+
 .ring > div {
   position: absolute;
   inset: 0;
@@ -206,99 +237,18 @@
   justify-content: center;
 }
 
+.ring > div svg {
+  color: var(--ring);
+}
+
 .ring strong {
   font-size: 19px;
+  line-height: 1.15;
 }
 
 .ring span {
   font-size: 10px;
   color: var(--text-secondary);
-}
-
-.factBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-/* two to a row and both as wide, one alone gets the whole row */
-.facts {
-  container: facts / inline-size;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.facts > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.1);
-  font-size: 13px;
-  /* the same line for label and value, so both sit at one height */
-  line-height: 17px;
-  white-space: nowrap;
-}
-
-/* every one on a single line: on a screen too small a label is cut short rather than the value wrapping */
-.facts span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-/* the value at the right end */
-.facts strong {
-  flex-shrink: 0;
-  max-width: 100%;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.facts strong small {
-  font-size: inherit;
-  font-weight: 500;
-  opacity: 0.75;
-}
-
-/* over the whole row the value is in the middle */
-.facts > .whole {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-}
-
-.facts > .whole strong {
-  grid-column: 2;
-  margin-left: 0;
-}
-
-.facts > .whole > button {
-  justify-self: start;
-}
-
-/* a note goes under the value */
-.facts > div > span ~ span {
-  grid-column: 1 / -1;
-  white-space: normal;
-  text-align: center;
-}
-
-/* small phones and a narrow column on a computer: one to a row, so label and value fit on one line */
-@container facts (max-width: 339px) {
-  .facts > div {
-    grid-column: 1 / -1;
-  }
-}
-
-.facts .warn {
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
-  color: var(--warning);
 }
 
 .controls {
@@ -335,6 +285,12 @@
   box-shadow: none;
   color: var(--locked-ink);
   cursor: default;
+}
+
+/* the values under the emergency stop's reset */
+.factsUnder {
+  grid-column: 1 / -1;
+  margin-top: 8px;
 }
 
 /* only what the mower offers now, together as wide as the card */
@@ -394,8 +350,14 @@
 .controls .reset {
   grid-column: 1 / -1;
   border-color: var(--error);
-  background: color-mix(in srgb, var(--error) 18%, transparent);
-  color: var(--error);
+  background: color-mix(in srgb, var(--error) 26%, transparent);
+  color: var(--foreground);
+}
+
+/* the emergency stop's, not the ones in a question */
+.controls > .reset {
+  min-height: 52px;
+  font-size: 16px;
 }
 
 /* the reset of a stop that came with the blade, for after switching off only: plain */
@@ -797,7 +759,7 @@ button.cameraSwitch {
 }
 
 @media (min-width: 900px) {
-  .mowerSwitch {
+  span.mowerSwitch {
     display: none;
   }
 }

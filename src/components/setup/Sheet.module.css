@@ -30,6 +30,7 @@
 }
 
 .grip {
+  flex: none;
   align-self: center;
   width: 40px;
   height: 5px;
@@ -53,6 +54,36 @@
 .head p {
   margin: 0;
   color: var(--text-secondary);
+}
+
+/* only read: a × at the end of the title's line, a finger's size without making the line higher */
+.read .head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin: -6px 0 -8px;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin-right: -10px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+}
+
+@media (min-width: 900px) {
+  .read {
+    gap: 18px;
+    padding: 12px 28px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .read .head {
+    margin: -4px 0 -10px;
+  }
 }
 
 .list {
@@ -199,12 +230,6 @@
   color: var(--foreground);
   font-size: 15px;
   font-weight: 600;
-}
-
-.button[data-primary] {
-  background: var(--accent);
-  box-shadow: var(--btn-glass);
-  color: var(--accent-foreground, #fff);
 }
 
 .button:disabled {

@@ -83,15 +83,6 @@
   cursor: default;
 }
 
-/* the one to tap, in the accent like the updater's page */
-.primary {
-  font-weight: 600;
-  border-color: var(--accent);
-  background: var(--accent);
-  box-shadow: var(--btn-3d);
-  color: var(--accent-foreground);
-}
-
 /* the small note on the dashboard */
 .banner {
   display: flex;

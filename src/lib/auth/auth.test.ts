@@ -1,11 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import {fromB64url, toB64url} from '../base64';
-import {boxKeys, deviceName, grant, grantMac, keyHash, newDeviceKey, open, seal} from './box';
+import {boxKeys, deviceName, grant, grantMac, keyHash, mowerKnowsKey, newDeviceKey, open, seal} from './box';
 import boxVectors from './box_vectors.json';
+import mowerVectors from './mower_vectors.json';
 import {element, KDF, kdfOk, mowerProof, newClient, newVerifier, passwordX, prove} from './srp';
 import srpVectors from './srp_vectors.json';
 
-// srp_vectors.json and box_vectors.json as MowBite OS has them (host/test, the host checks itself against the same)
+// srp_vectors.json, box_vectors.json and mower_vectors.json as MowBite OS has them (host/test, the host checks itself against the same)
 const num = (b64: string) => BigInt('0x' + Buffer.from(fromB64url(b64)).toString('hex'));
 
 describe('srp against the vectors of MowBite OS', () => {
@@ -79,5 +80,20 @@ describe('box, grant and device key against the vectors of MowBite OS', () => {
     expect(deviceName('ä')).toBe('ä');
     expect(['', ' ', 'x'.repeat(65), 'a\nb', 'a​b'].map(deviceName)).toEqual([null, null, null, null, null]);
     expect(deviceName('😀'.repeat(64))).not.toBeNull();
+  });
+});
+
+describe('the mower knows the key of this device, against the vectors of MowBite OS', () => {
+  it.each(mowerVectors.ok)('$name', (v) => {
+    const said = {salt: v.salt, rounds: v.rounds, proof: v.proof};
+    const knows = (a: object = {}, s: unknown = said, nonce = v.nonce) => mowerKnowsKey({mower_id: v.mower_id, user: v.user, key: v.key, ...a}, nonce, s);
+    expect(knows()).toBe(true);
+    expect(keyHash(v.key, fromB64url(v.salt))).toBe(v.key_hash);
+    // another key, account or mower, an answer to another question
+    for (const a of [{key: newDeviceKey()}, {user: 'd-zzzzzzzzzz'}, {mower_id: 'other'}]) expect(knows(a)).toBe(false);
+    expect(knows({}, said, newDeviceKey())).toBe(false);
+    // costs or a form of its own
+    for (const s of [{...said, rounds: 2}, {...said, rounds: '1'}, {...said, salt: 'AAAA'}, {...said, proof: ''}, {...said, proof: said.proof.slice(0, -1)}, {...said, proof: '*'}, {salt: said.salt, rounds: 1}, {}, null, 'x'])
+      expect(knows({}, s)).toBe(false);
   });
 });

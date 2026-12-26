@@ -2,7 +2,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react';
 import {DOCK_TEST_RUNS_API, MOWBITE_OS, RPC, SETUP_WIFI_API, SETUP_WIFI_MINUTES, SETUP_WIFI_PRESSES, SETUP_WIFI_WITHIN_S, TRON_PLATFORM} from './openmower';
 import {noteMqtt} from './mqttClient';
 import {keptOs, noteOs, noteSetupWifi} from './mowers';
-import {askUntilAnswered, callRpc, isMissingMethod, methodsUnknown, onMethodsChanged, RpcError, rpcMethods} from './rpc';
+import {askUntilAnswered, callRpc, isMissingMethod, knownMethods, methodsUnknown, onMethodsChanged, RpcError, rpcMethods} from './rpc';
 
 // What runs on the mower, from system.info. Only MowBite OS answers it, on OpenMower there's none. On MowBite OS the
 // planner is the one place for what makes the plan: the values for all areas in planner.settings, an area's own in
@@ -107,6 +107,13 @@ export const isMowbiteOs = (i: SystemInfo | null | undefined) => i?.name === MOW
 export const runsMowbiteOs = (): boolean => isMowbiteOs(known);
 export const knownSystemInfo = () => known;
 
+// the same once it answered. without an answer OpenMower only by its list of methods, which has no system.info, or by
+// what it was here last time
+export async function askRunsMowbiteOs(): Promise<boolean> {
+  const i = known === undefined ? await systemInfo() : known;
+  return i === undefined ? (knownMethods()?.has(RPC.systemInfo) ?? keptOs() === true) : isMowbiteOs(i);
+}
+
 // MowBite OS says -32601 too for a method it lists when the node that answers it is gone (the planner, the cameras'
 // process): away for now, not a method the mower doesn't have. OpenMower keeps what it listed, there the error stays
 // what it was
@@ -158,11 +165,12 @@ export function useStopRelease(): StopRelease | null {
   return r && [r.free_s, r.hold_s, r.max_hold_s].every((v) => typeof v === 'number' && v >= 0) && r.max_hold_s > r.hold_s ? r : null;
 }
 
-// MowBite OS's api version, 0 on OpenMower and until it's known
-export function useOsApi(): number {
+// MowBite OS's api version, 0 on OpenMower, null until it's known
+export function useKnownOsApi(): number | null {
   const i = useSystemInfo();
-  return isMowbiteOs(i) ? (i!.api ?? 0) : 0;
+  return i === undefined ? null : isMowbiteOs(i) ? (i!.api ?? 0) : 0;
 }
+export const useOsApi = (): number => useKnownOsApi() ?? 0;
 
 // whether a docking test takes several dockings in a row: MowBite OS from that api on, and a mower that lists the test
 // without a system.info. one while system.info hasn't answered

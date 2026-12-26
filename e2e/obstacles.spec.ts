@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {demoDocked, demoEmergency, demoFlag, demoHas, demoState, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoEmergency, demoFlag, demoParams, demoState, demoWith, expect, SIM, tab, test, type DemoMower} from './app';
 
 // what the obstacle sensors of a mower with MowBite OS saw: the demo is an OpenMower and has none until a test switches
 // them on. four entries, the hedgehog and the ball with a photo, the person without, all of the job under way; the cat of
@@ -71,16 +71,66 @@ test.describe('obstacles', () => {
     await tab(page, '/settings').click();
     await page.locator('#obstacles summary').click();
     const group = page.locator('#obstacles');
-    const keep = group.getByRole('checkbox', {name: 'Photo at each emergency stop'});
+    const keep = group.getByRole('switch', {name: 'Photo at each emergency stop'});
     await expect(keep).toBeChecked();
-    await keep.uncheck();
+    await keep.click();
     await expect(group).toContainText('All emergency stop photos on the mower are deleted right away.');
+    // on until the answer
+    await expect(keep).toBeChecked();
     await group.getByRole('button', {name: 'Turn off'}).click();
     await expect(keep).not.toBeChecked();
 
     await tab(page, '/activity').click();
     await problem.getByRole('button', {expanded: false}).click();
     await expect(photo).toContainText('Photo gone: the mower no longer has this photo.');
+  });
+
+  test('an emergency stop between mows opens in the list, with its photo', async ({page}) => {
+    await page.clock.install();
+    await demoWith(page, 'Os', 'Obstacles');
+    await page.goto('/settings/');
+    await page.waitForFunction(() => 'mowbiteDemo' in window);
+    // home and stopped at once, events asked for in between are kept for a while
+    await page.evaluate(() => {
+      const demo = (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo;
+      demo.published('action', 'mower_logic:mowing/abort_mowing');
+      demo.ahead(1800);
+      demo.emergency(['MOWER_RPM_TIMEOUT']);
+    });
+    await tab(page, '/activity').click();
+    const entry = page.locator('li').filter({hasText: "Emergency stop: mow motor didn't reach its speed"});
+    const head = entry.getByRole('button', {name: 'with photo'});
+    await expect(head).toHaveAttribute('aria-expanded', 'false');
+    // between mows the time comes without seconds
+    await expect(head).toHaveText(/^\d+:\d\d( [AP]M)?Emergency/);
+
+    await head.focus();
+    await page.keyboard.press('Enter');
+    await expect(head).toHaveAttribute('aria-expanded', 'true');
+    await expect(entry.locator('p').first()).toContainText('mow motor');
+    const photo = entry.locator('[data-emergency-photo]');
+    await expect(photo.getByRole('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+    await expect(entry.getByRole('link', {name: 'Show on map'})).toHaveAttribute('href', /^\/map\/?\?at=[-\d.,]+&msg=/);
+    // the page asks again: one more comes on top, this one stays open
+    await demoEmergency(page, ['HIGH_LEVEL']);
+    await page.clock.fastForward(31000);
+    await expect(page.locator('[class*=looseGroup] li')).toHaveCount(2);
+    await expect(head).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press(' ');
+    await expect(photo).toHaveCount(0);
+
+    // gone on the mower: said once opened, the sign keeps it after closing
+    await tab(page, '/settings').click();
+    await page.locator('#obstacles summary').click();
+    await page.locator('#obstacles').getByRole('switch', {name: 'Photo at each emergency stop'}).click();
+    await page.locator('#obstacles').getByRole('button', {name: 'Turn off'}).click();
+    await tab(page, '/activity').click();
+    await head.click();
+    await expect(photo).toContainText(/^Photo gone: the mower no longer has this photo\..*deletes them all\.$/);
+    await expect(photo).not.toContainText('Kept on the mower only.');
+    const gone = entry.getByRole('button', {name: 'Photo gone'});
+    await gone.click();
+    await expect(gone).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('in the settings: only the modes the mower can do, the photos, how often it would have stopped, deleting all', async ({page}) => {
@@ -92,7 +142,7 @@ test.describe('obstacles', () => {
     const group = page.locator('#obstacles');
     const mode = group.getByRole('combobox', {name: 'Obstacles the sensors see'});
     await expect(mode.locator('option')).toHaveText(['Off', 'Show on the map', 'Stop for them', 'Drive around them']);
-    await expect(group.getByRole('checkbox', {name: 'Keep a photo of each'})).toBeChecked();
+    await expect(group.getByRole('switch', {name: 'Keep a photo of each'})).toBeChecked();
     await expect(group).toContainText('at most 200 entries and 20 MB, each for 14 days');
     // the cat of yesterday's job is in the list, not on the map
     await expect(group).toContainText('4 entries on the mower · it would have stopped for 1');
@@ -194,9 +244,9 @@ test.describe('obstacles', () => {
     await tab(page, '/settings').click();
     await page.locator('#obstacles summary').click();
     const group = page.locator('#obstacles');
-    const photos = group.getByRole('checkbox', {name: 'Keep a photo of each'});
-    const people = group.getByRole('checkbox', {name: 'Keep photos of people'});
-    const kept = async () => (await demoHas<Record<string, unknown>>(page, 'params/json'))['/mower_logic/obstacle_photos_people'];
+    const photos = group.getByRole('switch', {name: 'Keep a photo of each'});
+    const people = group.getByRole('switch', {name: 'Keep photos of people'});
+    const kept = async () => (await demoParams(page))['/mower_logic/obstacle_photos_people'];
     await expect(people).not.toBeChecked();
     expect(await kept()).toBeFalsy();
     await people.check();

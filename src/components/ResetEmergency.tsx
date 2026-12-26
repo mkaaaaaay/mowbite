@@ -1,6 +1,8 @@
 'use client';
 
 import {WarningIcon} from '@/components/icons';
+import {AwayReset} from '@/components/AwayReset';
+import {useAway} from '@/hooks/useAway';
 import type {BladeStop} from '@/hooks/useBladeStop';
 import {useSure} from '@/hooks/useSure';
 import {tr} from '@/lib/i18n';
@@ -23,6 +25,7 @@ export default function ResetEmergency({
   icon: number;
 }) {
   const {sure, confirm} = useSure();
+  if (useAway()) return <AwayReset className={red ?? plain} disabled={disabled} onReset={onReset} icon={icon} />;
   const offFirst = bladeStop === 'recording';
   const asking = offFirst && sure === 'reset';
   return (

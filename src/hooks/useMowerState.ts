@@ -2,9 +2,17 @@
 
 import {isObj} from '@/lib/mergeChanges';
 import {getMqttClient, onTopic} from '@/lib/mqttClient';
+import type {Waiting} from '@/lib/waiting';
 import {useSyncExternalStore} from 'react';
 import {TOPIC} from '@/lib/openmower';
+import {aligning, chargeVolts} from '@/lib/status';
 import {lastSensorAt, useSensorValue} from './useMowerSensors';
+
+export interface Announced {
+  by: string;
+  command: string;
+  seconds_left: number;
+}
 
 export interface MowerState {
   battery_percentage: number;
@@ -21,6 +29,14 @@ export interface MowerState {
   emergency: number;
   is_charging: number;
   rain_detected: number;
+  // MowBite OS (api 119): what it waits for to go on or home by itself (lib/waiting), unix s
+  waiting?: Waiting | null;
+  // MowBite OS (api 120): standing, it says with light and sound that it drives in seconds_left, null otherwise
+  announced?: Announced | null;
+  // MowBite OS (api 120): 1 once STOP was pressed or the mower was lifted in this emergency (lib/awayRelease)
+  emergency_home_only?: number;
+  // MowBite OS (api 132): whether it looks behind itself backing out of a strip, off or none it's blind there
+  rear_watch?: 'watching' | 'off' | 'none';
   // MowBite OS: 1 while the blade may turn, 0 once it is off (lib/manualMowing reads it while mowing by hand)
   blade_running?: number;
   pose: {
@@ -28,6 +44,9 @@ export interface MowerState {
     y: number;
     heading: number;
     pos_accuracy: number;
+    // MowBite OS: how far off the heading may be (rad), and 1 once it's known
+    heading_accuracy?: number;
+    heading_valid?: number;
   };
 }
 
@@ -41,20 +60,32 @@ export interface MowerLink {
   lastAt: number;
   // just back from the background and connecting again, for a few seconds that's not a lost connection
   resuming: boolean;
-  // the rest of OpenMower answers (its sensors come), only mower_logic sends no state: it isn't running, starting again
+  // connected, but no state for longer than OpenMower takes to start again
+  overdue: boolean;
+  // overdue while the rest of OpenMower answers (its sensors come), only mower_logic sends no state: it isn't running, starting again
   // or waiting for something (the MowBite Planner with OM_PLANNER=external)
   silent: boolean;
+  // no connection for a while: the mower is off, elsewhere or the address is wrong
+  unreachable: boolean;
 }
 
 // mower_logic sends its state once a second, this long without one means none is coming
 const STALE_MS = 5000;
 // OpenMower starting again takes a while, mower_logic waiting for a planner gives up after 60 s
 const SILENT_MS = 20000;
+// a first connection takes a few seconds at most
+const UNREACHABLE_MS = 12000;
 
-// no state from mower_logic for SILENT_MS (since the last one or since connecting) while the sensors still come
+// no state from mower_logic for SILENT_MS, since the last one or since connecting
+export const stateOverdue = (connected: boolean, since: number, now = Date.now()) => connected && since > 0 && now - since > SILENT_MS;
+
+// the same while the sensors still come
 export function logicSilent(connected: boolean, since: number, sensorsAt: number, now = Date.now()): boolean {
-  return connected && since > 0 && now - since > SILENT_MS && sensorsAt > 0 && now - sensorsAt < STALE_MS;
+  return stateOverdue(connected, since, now) && sensorsAt > 0 && now - sensorsAt < STALE_MS;
 }
+
+// without a connection for UNREACHABLE_MS, since it was lost or first tried
+export const outOfReach = (connected: boolean, since: number, now = Date.now()) => !connected && now - since > UNREACHABLE_MS;
 
 // robot_state/json with what every page reads (its state and pose), throws for one without, it's left out then
 export function stateFrom(text: string): MowerState {
@@ -63,14 +94,20 @@ export function stateFrom(text: string): MowerState {
   return s as unknown as MowerState;
 }
 
-const NONE: MowerLink = {state: null, connected: false, stale: false, lastAt: 0, resuming: false, silent: false};
+const NONE: MowerLink = {state: null, connected: false, stale: false, lastAt: 0, resuming: false, overdue: false, silent: false, unreachable: false};
 const RESUME_MS = 8000;
 // one store for every page, so remounting doesn't flash "waiting" or "connection lost"
 let link = NONE;
 let started = false;
 let resumedAt = 0;
 let connectedAt = 0;
+// since when there's no connection
+let downAt = 0;
 const listeners = new Set<() => void>();
+// each state as it comes
+const hears = new Set<(s: MowerState) => void>();
+// undocking or docking, when it last said so
+let onWay = {state: '', at: 0};
 
 function update(patch: Partial<MowerLink>) {
   if ((Object.keys(patch) as (keyof MowerLink)[]).every((k) => link[k] === patch[k])) return;
@@ -82,29 +119,40 @@ function start() {
   if (started) return;
   started = true;
   const c = getMqttClient();
+  downAt = Date.now();
   c.on('connect', () => {
     connectedAt = Date.now();
-    update({connected: true});
+    update({connected: true, unreachable: false});
   });
-  c.on('close', () => update({connected: false}));
+  // (each try that fails closes too)
+  c.on('close', () => {
+    if (link.connected) downAt = Date.now();
+    update({connected: false});
+  });
   if (c.connected) {
     connectedAt = Date.now();
     update({connected: true});
   }
   onTopic(TOPIC.robotState, (payload) => {
+    let state: MowerState;
     try {
-      // back once a state comes over a connection made after the return, one still queued on the old one doesn't count
-      const back = link.resuming && connectedAt >= resumedAt;
-      update({
-        state: stateFrom(payload.toString()),
-        lastAt: Date.now(),
-        stale: false,
-        silent: false,
-        ...(back ? {resuming: false} : {}),
-      });
+      state = stateFrom(payload.toString());
     } catch {
       // ignore malformed payloads
+      return;
     }
+    if (state.current_state === 'UNDOCKING' || state.current_state === 'DOCKING') onWay = {state: state.current_state, at: Date.now()};
+    // back once a state comes over a connection made after the return, one still queued on the old one doesn't count
+    const back = link.resuming && connectedAt >= resumedAt;
+    update({
+      state,
+      lastAt: Date.now(),
+      stale: false,
+      overdue: false,
+      silent: false,
+      ...(back ? {resuming: false} : {}),
+    });
+    hears.forEach((l) => l(state));
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
@@ -112,12 +160,15 @@ function start() {
     update({resuming: true});
   });
   setInterval(() => {
+    // counted from the later of the last state and the connection, after connecting the sensors can come first
+    const since = Math.max(link.state ? link.lastAt : 0, connectedAt);
     update({
       stale: !!link.state && Date.now() - link.lastAt > STALE_MS,
       resuming: link.resuming && Date.now() - resumedAt < RESUME_MS,
-      // counted from the later of the last state and the connection, after connecting the sensors can come first
-      silent:
-        !link.resuming && logicSilent(link.connected, Math.max(link.state ? link.lastAt : 0, connectedAt), lastSensorAt()),
+      overdue: !link.resuming && stateOverdue(link.connected, since),
+      silent: !link.resuming && logicSilent(link.connected, since, lastSensorAt()),
+      // back from the background it's tried anew
+      unreachable: outOfReach(link.connected, Math.max(downAt, resumedAt)),
     });
   }, 1000);
 }
@@ -151,7 +202,7 @@ export function useMowerStateValue<T>(select: (link: MowerLink) => T): T {
 export function useDocked(): boolean {
   const idle = useMowerStateValue((l) => l.state?.current_state === 'IDLE');
   const charging = useMowerStateValue((l) => !!l.state?.is_charging);
-  const voltage = useSensorValue('om_v_charge', (v) => Number(v) > 20);
+  const voltage = useSensorValue('om_v_charge', chargeVolts);
   return idle && (charging || voltage);
 }
 
@@ -173,6 +224,15 @@ export function stateNow(): MowerState | null {
   start();
   return link.state;
 }
+// each state that comes from now on, outside a page. returns the stop
+export function onState(l: (s: MowerState) => void): () => void {
+  start();
+  hears.add(l);
+  return () => void hears.delete(l);
+}
+// which of undocking and docking it was at up to a moment ago, null for neither
+export const onWayJustNow = (): string | null => (Date.now() - onWay.at <= STALE_MS ? onWay.state : null);
 // the states in which the mower is out: paused counts too, it's standing somewhere on the lawn then. recording drives
 // with gps as well
-export const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
+const DRIVING = new Set(['MOWING', 'PAUSED', 'DOCKING', 'UNDOCKING', 'AREA_RECORDING']);
+export const isOut = (s: MowerState) => DRIVING.has(s.current_state) || aligning(s);
