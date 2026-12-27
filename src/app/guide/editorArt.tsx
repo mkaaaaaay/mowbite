@@ -2,6 +2,7 @@
 
 import {MergePanel, RestorePanel, SimplifyPanel, SnapPanel, SplitPanel, SubtractPanel} from '@/app/map/Panels';
 import DecorPanel from '@/app/map/DecorPanel';
+import FrameAsk from '@/app/map/FrameAsk';
 import EditorToolbar from '@/app/map/EditorToolbar';
 import OrderBox from '@/app/map/OrderBox';
 import {SimPlayer, SimulationView} from '@/app/map/PlanSimulation';
@@ -9,6 +10,7 @@ import {AREA_TYPES, DEG, pinSquare} from '@/app/map/editing';
 import {AngleCompass, AngleOnMap, AngleSlider, AngleStep} from '@/app/map/MowSettings';
 import mapPage from '@/app/map/page.module.css';
 import {BackIcon, MagnetIcon, MergeIcon, ScissorsIcon, SimplifyIcon, SubtractIcon, TrashIcon} from '@/components/icons';
+import SelectField from '@/components/SelectField';
 import MapBackups from '@/components/MapBackups';
 import {LIFE} from '@/components/MapLookSettings';
 import look from '@/components/MapLookSettings.module.css';
@@ -216,7 +218,7 @@ function Stage({t, map, selected, picking, pending, preview, view, extra, under,
   // more for the map: the plan's lanes and loops, the mowing order, a mower's body for the real edges, a spot to zoom to
   view?: Pick<
     React.ComponentProps<typeof MapView>,
-    'stripes' | 'loops' | 'orderLabels' | 'bodyOverride' | 'focus' | 'focusSpan' | 'mapStyle' | 'snap' | 'decor' | 'sim' | 'leftPieces' | 'marginPlaces'
+    'stripes' | 'loops' | 'orderLabels' | 'bodyOverride' | 'focus' | 'focusSpan' | 'mapStyle' | 'snap' | 'decor' | 'sim' | 'leftPieces' | 'marginPlaces' | 'overlay'
   >;
   extra?: (toStage: (p: Point) => [number, number]) => React.ReactNode;
   under: React.ReactNode;
@@ -404,13 +406,13 @@ function AreaCard({a}: {a: MapArea}) {
       </span>
       <div className={mapPage.areaHead}>
         <input className={mapPage.nameInput} value={a.properties.name ?? ''} readOnly tabIndex={-1} />
-        <select className={mapPage.typeSelect} value={a.properties.type} onChange={noop} tabIndex={-1}>
+        <SelectField title={tr('Area type')} className={mapPage.typeSelect} value={a.properties.type} onChange={noop} tabIndex={-1}>
           {AREA_TYPES.map((x) => (
             <option key={x.value} value={x.value}>
               {tr(x.label)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </div>
       <div className={mapPage.areaMeta}>
         <label className={mapPage.toggle}>
@@ -904,7 +906,7 @@ function AngleSettings({deg}: {deg: number}) {
   return (
     <details className={mapPage.fold} open>
       <summary>{tr('Mowing settings')}</summary>
-      <div className={mapPage.foldBody}>
+      <div>
         <div className={mapPage.mowSettings}>
           <p className={mapPage.dim}>{tr('Only for this area, saved with the map ("Save map").')}</p>
           <div className={mapPage.areaDirection}>
@@ -1104,7 +1106,7 @@ function Simulate() {
               <small>{tr('Mowing direction, plan and more for this area')}</small>
             </span>
           </summary>
-          <div className={mapPage.foldBody}>
+          <div>
             <SimulationView
               model="realistic"
               locked={driving}
@@ -1335,4 +1337,52 @@ function Save() {
   );
 }
 
-export const EDITOR_ART = [Select, Types, Switches, Points, Snap, Split, Merge, Subtract, Lay, Reduce, Direction, Order, Edges, Simulate, Style, Decorate, Save];
+// how an area came about: the answer shows where it would lie (dashed), saving moves it there
+const TURNED = BORDER.outline.map((p) => pt(p.x + 0.7, p.y - 0.5));
+// (kept, so the map is only drawn anew when it changes)
+const ORIGIN_VIEW = {focus: pt(-0.8, 5), focusSpan: 9};
+const ORIGIN_MOVED = {...ORIGIN_VIEW, overlay: [{points: TURNED, color: 'blue' as const, closed: true}]};
+
+function Origin() {
+  const t = useLoop(10, 0.45);
+  const picked = t >= 0.32;
+  const saved = t >= 0.62;
+  const map = cached(`origin ${saved}`, () => withBorder(saved ? TURNED : BORDER.outline));
+  const answer = tr('Recorded with MowBite OS');
+  return (
+    <Stage
+      t={t}
+      map={map}
+      selected={BORDER.id}
+      view={picked && !saved ? ORIGIN_MOVED : ORIGIN_VIEW}
+      under={
+        saved ? (
+          <AreaCard a={map.areas[5]} />
+        ) : (
+          <FrameAsk
+            part={{id: BORDER.id, name: BORDER.properties.name ?? '', dock: false, frame: {points: TURNED}}}
+            choice={picked ? 'driven' : null}
+            idle
+            unsaved={false}
+            onChoice={noop}
+            onSelect={noop}
+          />
+        )
+      }
+      hand={{
+        moves: [
+          [0, 'off'],
+          [0.24, {label: answer}],
+          [0.4, {label: answer}],
+          [0.54, {button: tr('Save')}],
+          [0.7, {button: tr('Save')}],
+        ],
+        press: tap(0.3, 0.6),
+        taps: [0.3, 0.6],
+        show: [0.06, 0.68],
+      }}
+    />
+  );
+}
+
+export const EDITOR_ART = [Select, Types, Switches, Points, Snap, Split, Merge, Subtract, Lay, Reduce, Direction, Order, Edges, Simulate, Style, Decorate, Origin, Save];

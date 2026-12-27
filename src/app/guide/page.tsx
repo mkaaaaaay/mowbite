@@ -15,7 +15,7 @@ const STEPS: (GuideStep & {osText?: string; undoText?: string})[] = [
   },
   {
     title: 'Driving',
-    text: "Tap Start recording mode, if it's out mowing tap Send it home first: its mow ends once you record an area, the next start plans on the new map. In portrait you drive with the joystick. Held in landscape the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Landscape. After an emergency stop or when the connection was gone, let go and press again to drive on. This doesn't apply when you mow by hand with the blade: then don't reset the emergency stop, turn the mower off completely first, otherwise the blade can start again.",
+    text: "Tap Start recording mode, if it's out mowing tap Send it home first: its mow ends once you record an area, the next start plans on the new map. In portrait you drive with the joystick. Held in landscape the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Landscape. After an emergency stop or when the connection was gone, let go and press again to drive on. This doesn't apply when you mow by hand with the blade: then don't reset the emergency stop, turn the mower off completely first, otherwise the blade can start again. If the mower doesn't hear the app for more than 6 seconds while you mow like that, MowBite switches the blade off. That only works while MowBite runs and reaches the mower, so in an emergency always press STOP on the mower. For up to 2 minutes after a restart of MowBite it can also hit a blade that another app switched on.",
     osText:
       "Tap Start recording mode, if it's out mowing tap Send it home first: its mow ends once you record an area, the next start plans on the new map. In portrait you drive with the joystick. Held in landscape the phone becomes a remote control: the left pad drives forward and back, the right one steers, the steps are buttons at the bottom. If your phone doesn't rotate, tap Landscape. After an emergency stop or when the connection was gone, let go and press again to drive on.",
   },
@@ -35,7 +35,7 @@ const STEPS: (GuideStep & {osText?: string; undoText?: string})[] = [
   },
   {
     title: 'Paths and the way to the dock',
-    text: "The mower only drives on mowing and navigation areas. If two lawns don't touch, record the path between them the same way and tap Save as navigation area. The spot in front of the dock where it lines up (Settings, Docking: Approach in a straight line from) has to lie in one of them too: from there it drives straight in.",
+    text: "The mower only drives on mowing and navigation areas. If two lawns don't touch, record the path between them the same way and tap Save as navigation area. The spot in front of the dock where it lines up (Settings › Mower › Docking › Approach in a straight line from) has to lie in one of them too: from there it drives straight in.",
   },
   {
     title: 'Tips',

@@ -34,17 +34,35 @@ export const forgetImage = (method: string, sha256: string) => void images.delet
 export const forgetImages = (method: string) => [...images.keys()].forEach((k) => k.startsWith(`${method} `) && images.delete(k));
 
 async function fetchImage(method: string, ref: ImageRef, type: string, piece: number, max: number): Promise<string> {
-  if (ref.bytes > max) throw new Error(`image ${ref.name} too large`);
+  const what = `image ${ref.name}`;
+  if (ref.bytes > max) throw new Error(`${what} too large`);
+  const bytes = await rpcPieces(method, {name: ref.name}, {what, sha256: ref.sha256, piece, max, fits: (r) => r.type === type});
+  return `data:${type};base64,${toBase64(bytes)}`;
+}
+
+interface Piece {
+  data: string;
+  // where it begins and how large the whole is
+  offset?: number;
+  size?: number;
+  type?: string;
+}
+// what MowBite OS gives in pieces, whole: refused when a piece is off, it's too large or its checksum doesn't fit
+export async function rpcPieces(
+  method: string,
+  params: object,
+  {what, sha256, piece, max, fits}: {what: string; sha256: string; piece: number; max: number; fits?: (r: Piece) => boolean},
+): Promise<Uint8Array> {
   const pieces: Uint8Array[] = [];
   let got = 0;
   for (;;) {
-    const r = await callRpc<{size: number; offset: number; data: string; sha256: string; type: string}>(method, {name: ref.name, offset: got, size: piece});
-    if (r.type !== type || r.size > max || r.offset !== got) throw new Error(`image ${ref.name} unusable`);
+    const r = await callRpc<Piece>(method, {...params, offset: got, size: piece});
+    if ((fits && !fits(r)) || (r.size ?? got) > max || (r.offset ?? got) !== got) throw new Error(`${what} unusable`);
     const part = fromBase64(r.data);
     if (!part.length) break;
     pieces.push(part);
     got += part.length;
-    if (got >= r.size) break;
+    if (got >= (r.size ?? Infinity)) break;
   }
   const bytes = new Uint8Array(got);
   let at = 0;
@@ -52,6 +70,6 @@ async function fetchImage(method: string, ref: ImageRef, type: string, piece: nu
     bytes.set(part, at);
     at += part.length;
   }
-  if ((await sha256Hex(bytes)) !== ref.sha256) throw new Error(`image ${ref.name} damaged`);
-  return `data:${type};base64,${toBase64(bytes)}`;
+  if ((await sha256Hex(bytes)) !== sha256) throw new Error(`${what} damaged`);
+  return bytes;
 }

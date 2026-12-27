@@ -1,5 +1,6 @@
 import {LookSwatch, type Look} from '@/components/gardenLook';
 import {GROUND_KEYS, PICTURES} from '@/components/gardenPictures';
+import {compass} from '@/lib/compass';
 import {fmt, tr} from '@/lib/i18n';
 import {saveSettings, settingsStore} from '@/lib/settings';
 import {useEffect, useRef, useSyncExternalStore} from 'react';
@@ -72,7 +73,6 @@ export default function PictureRows({id, look, autoSize, autoDeg, grounded, size
   // a parasol open or folded up
   const folds = sizable && !!pic.folds;
   const closed = folds && settings.lookClosed?.[id] === true;
-  const compass = (deg: number) => ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
   return (
     <>
       {variants && (

@@ -33,7 +33,6 @@
 }
 
 .antenna {
-  fill: #4caf50;
   stroke: var(--foreground);
   stroke-width: 1;
 }

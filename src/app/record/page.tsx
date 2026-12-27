@@ -3,16 +3,19 @@
 import DriveView, {driveStyles as ds, useDrive} from '@/components/DriveView';
 import InfoTip from '@/components/InfoTip';
 import {AutoPointsIcon, BladeIcon, CheckIcon, CloseIcon, HomeIcon, OutlineDoneIcon, PinIcon, RecordIcon, RouteIcon, TrashIcon, UndoIcon} from '@/components/icons';
-import {TitleMark} from '@/components/Logo';
+import {HomeOnlyPage} from '@/components/HomeOnly';
+import NoConnection from '@/components/NoConnection';
+import PressButton from '@/components/PressButton';
 import RemoteStop from '@/components/RemoteStop';
 import {TitleRow} from '@/components/TopWeather';
 import {useHeadingDrift} from '@/hooks/useHeadingDrift';
 import {useMapOverlay} from '@/hooks/useMapOverlay';
-import {bladeStarted} from '@/hooks/useBlade';
+import {bladeLeft, bladeStart, useBladeMayTurn, useBladeTaken} from '@/hooks/useBlade';
 import {afterBladeStop, useBladeStop, useBladeTurning} from '@/hooks/useBladeStop';
 import {useJustReset} from '@/hooks/useEmergencyReset';
 import {useCommandNote, useMowerActions, useTapLock} from '@/hooks/useMowerActions';
 import {useMowerMap, type DockingStation, type MowerMap} from '@/hooks/useMowerMap';
+import {BLADE_AWAY_MS} from '@/lib/blade';
 import {recordedIn} from '@/lib/sameMap';
 import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {isLive, useMowerState} from '@/hooks/useMowerState';
@@ -25,7 +28,7 @@ import StationGuide from './Station';
 import styles from './page.module.css';
 import {stationChange, type Station} from '@/lib/dockGuide';
 import {fmt, tr, useLang} from '@/lib/i18n';
-import {ACTION, RPC, TOPIC, TRON_PLATFORM, UNDO_METERS} from '@/lib/openmower';
+import {ACTION, JOB_KEPT, keepsPausedJob, RPC, TOPIC, TRON_PLATFORM, UNDO_METERS} from '@/lib/openmower';
 import {useOsPlatform, usePlatform} from '@/lib/mowerOs';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useSure} from '@/hooks/useSure';
@@ -73,9 +76,11 @@ const ICONS: Record<string, React.ReactNode> = {
 // useSearchParams needs a suspense boundary in a static export
 export default function RecordPage() {
   return (
-    <Suspense>
-      <Record />
-    </Suspense>
+    <HomeOnlyPage title="Record an area" styles={styles}>
+      <Suspense>
+        <Record />
+      </Suspense>
+    </HomeOnlyPage>
   );
 }
 
@@ -155,7 +160,7 @@ function Record() {
   const hasOutline = overlay.some((l) => l.closed && l.color === 'green');
   // an OpenMower with rpcs has mowing by hand too, its actions are only told once recording mode was on
   const methods = useRpcMethods();
-  const newer = !!methods;
+  const bladeHere = (knowsAction(A('start_manual_mowing')) || !!methods) && !tron;
   // MowBite OS takes the end of the line back, the mower stays where it is
   const undo = !!methods?.has(RPC.recordingUndo);
 
@@ -188,6 +193,9 @@ function Record() {
   // mower stands still
   const turning = useBladeTurning();
   const bladeOn = recordingMode && turning;
+  const mayTurn = useBladeMayTurn();
+  // the container switched it off, this page wasn't heard for too long
+  const taken = useBladeTaken() && !bladeOn;
   const bladeStop = useBladeStop() === 'recording';
   const justReset = useJustReset(!!state?.emergency);
   const [bladeTapped, bladeTap] = useTapLock();
@@ -227,6 +235,7 @@ function Record() {
     return () => {
       document.removeEventListener('visibilitychange', hidden);
       if (blade.current.on()) blade.current.off();
+      bladeLeft();
     };
   }, []);
 
@@ -435,7 +444,8 @@ function Record() {
     hasAction(A(id)) && (
       <button
         key={id}
-        className={kind && ds[kind]}
+        className={kind === 'danger' ? ds.danger : undefined}
+        data-primary={kind === 'primary' || undefined}
         disabled={!live}
         onClick={
           ask ??
@@ -621,9 +631,8 @@ function Record() {
       onClick={() =>
         confirm('blade', () => {
           bladeTap('on');
-          bladeStarted();
           bladeAsked.current = true;
-          act('start_manual_mowing');
+          bladeStart(() => act('start_manual_mowing'));
         })
       }
     >
@@ -632,15 +641,10 @@ function Record() {
     </button>
   );
   const bladeOffButton = blades && (
-    <button
-      key="blade_off"
-      className={ds.danger}
-      disabled={!connected}
-      onClick={bladeOff}
-    >
+    <PressButton key="blade_off" className={ds.danger} disabled={!connected} onPress={bladeOff} now>
       {ICONS.stop_manual_mowing}
       {tr('Blade off')}
-    </button>
+    </PressButton>
   );
   // while it turns the whole warning behind the (i) of what to do now, in an emergency stop that came with it its sentence
   // about that in place of how to go on
@@ -667,6 +671,11 @@ function Record() {
           ),
         }
       : undefined;
+  const takenLine = taken && (
+    <em className={ds.missed}>
+      {tr('Blade switched off for safety: the connection to the app was gone for more than {n} seconds. Switch it on again to go on mowing.', {n: BLADE_AWAY_MS / 1000})}
+    </em>
+  );
   // the station the guide saved, how far from the one before
   const change = station?.before ? stationChange(station.before, station.station) : null;
   const stationLine = station && (
@@ -684,14 +693,11 @@ function Record() {
   return (
     <div className={styles.page}>
       <main className={styles.main}>
-        <TitleRow className={recordingMode ? styles.hideOnPhone : undefined}>
-          <h1>
-            <TitleMark />
-            {tr(guiding ? 'Record dock' : 'Record')}
-          </h1>
+        <TitleRow back className={recordingMode ? styles.hideOnPhone : undefined} still={recordingMode}>
+          <h1>{tr(guiding ? 'Record dock' : 'Record')}</h1>
         </TitleRow>
 
-        {!state && <p className={styles.dim}>{connected ? tr('waiting for the mower…') : tr('connecting…')}</p>}
+        {!state && <NoConnection />}
 
         {state && phase === 'off' && guide && <p className={styles.dim}>{tr('Starting recording mode…')}</p>}
         {state && phase === 'off' && !guide && (
@@ -707,9 +713,13 @@ function Record() {
               {tr('How it works, step by step')}
             </Link>
             <p className={styles.dim}>
-              {tr('Keep the mower in sight. It stops as soon as you let go of the joystick, switch apps or lose the connection.')}
+              {tr(
+                bladeHere && !os
+                  ? 'Keep the mower in sight. The wheels stop when you let go, switch apps or lose the connection, but the blade may keep turning. In an emergency, always press STOP on the mower.'
+                  : 'Keep the mower in sight. It stops as soon as you let go of the joystick, switch apps or lose the connection.',
+              )}
             </p>
-            {(knowsAction(A('start_manual_mowing')) || newer) && !tron && (
+            {bladeHere && (
               <p className={styles.dim}>
                 {tr('Recording mode is also for mowing by hand: turn the blade on and drive with the joystick, without recording anything.')}
               </p>
@@ -727,7 +737,8 @@ function Record() {
                 )}
               </p>
             )}
-            <button className={styles.primary} disabled={!live || !hasAction(START)} onClick={() => start(false)}>
+            {!os && keepsPausedJob(knowsAction) && <p className={styles.warn}>{tr(JOB_KEPT)}</p>}
+            <button data-primary disabled={!live || !hasAction(START)} onClick={() => start(false)}>
               <RecordIcon size={18} />
               {tr('Start recording mode')}
             </button>
@@ -777,7 +788,7 @@ function Record() {
             say={say}
             step={saved ? `${phase}-saved` : phase}
             keep={keep}
-            missed={driftLine}
+            missed={(driftLine || takenLine) && <>{driftLine}{takenLine}</>}
             ok={closing !== null}
             status={status}
             tone={bladeOn && !(blades && drive.remote) ? 'hand' : undefined}
@@ -798,6 +809,7 @@ function Record() {
             close={{label: tr('End recording mode'), onClick: endRecording}}
             remoteRef={setRemote}
             blade={bladeNote}
+            offlineNote={blades && (bladeOn || (recordingMode && mayTurn)) ? tr('No connection! The wheels stop, but the blade may keep turning. Press STOP on the mower now.') : null}
             bladeOff={blades ? {turning: bladeOn, disabled: !connected, onClick: bladeOff} : undefined}
             bottom={
               <div className={ds.remoteButtons}>
@@ -878,7 +890,7 @@ function Record() {
               <div className={styles.buttons}>
                 {canExit ? (
                   // (it wouldn't get out without a connection)
-                  <button className={phase === 'empty' ? styles.primary : styles.danger} disabled={!live} onClick={() => leave(true)}>
+                  <button className={phase === 'empty' ? undefined : styles.danger} data-primary={phase === 'empty' || undefined} disabled={!live} onClick={() => leave(true)}>
                     {tr(phase === 'empty' ? 'End recording mode' : 'Discard and end')}
                   </button>
                 ) : leaving ? (
@@ -911,7 +923,7 @@ function Record() {
                 )}
               </p>
               <div className={styles.buttons}>
-                <button className={styles.primary} onClick={() => setEarly(false)}>
+                <button data-primary onClick={() => setEarly(false)}>
                   {tr('Keep recording')}
                 </button>
                 <button

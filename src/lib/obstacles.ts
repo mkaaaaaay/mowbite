@@ -1,9 +1,10 @@
 import {nearClock} from './dates';
 import {reasonText, type MowerEvent} from './events';
 import {tr} from './i18n';
-import {OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
+import {ALIGNING, OBSTACLE_MODES, OBSTACLE_SENSITIVITIES, RPC} from './openmower';
 import {callRpc} from './rpc';
 import {forgetImage, rpcImage, type ImageRef} from './rpcImage';
+import {upperFirst} from './text';
 
 // What MowBite OS's obstacle sensors saw (vision.obstacles.*, api 50, only where the platform has such a sensor): a list
 // kept on the mower, each entry with a photo where obstacle_photos is on. x, y and r in meters like map/json
@@ -90,6 +91,8 @@ export const obstaclePhoto = (image: ObstacleImage) => rpcImage(RPC.obstaclesIma
 // the photo from just before an emergency (EMERGENCY_PHOTO, api 103), in pieces like an obstacle's; only to look at, never
 // for a support package, a backup or an export
 export const emergencyPhoto = (image: ImageRef) => rpcImage(RPC.emergencyImage, image, 'image/jpeg', PHOTO_PIECE, PHOTO_BYTES);
+// the reason of a photo the mower no longer has
+export const PHOTO_GONE = 'PHOTO_GONE';
 // the photo of an EMERGENCY among the events around it, by its id
 export function photoOf(emergency: MowerEvent, events: MowerEvent[]): ImageRef | null {
   if (emergency.type !== 'EMERGENCY') return null;
@@ -107,14 +110,15 @@ const newestFirst = (a: Obstacle, b: Obstacle) => b.last_t - a.last_t || b.id - 
 export const lostSince = (sight: Sight | undefined, before: number | undefined, now: number) => (!sight || sight.ok ? undefined : (before ?? now));
 // whether the banner warns in that state: not while the mower leaves the dock without a heading yet, the note before
 // the start said so and the heading comes on the way out
-export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && state === 'UNDOCKING');
-// the sensor os_obstacle_sight in words: ok, off, or why it can't see (STATUS_MISSING: the logic gets no status, api 101)
-export function sightValue(v: string): string {
-  if (v === 'ok') return tr('Sees');
-  if (v === 'off') return tr('Off');
-  if (v === 'STATUS_MISSING') return tr('Obstacle detection not reporting');
-  const text = reasonText({id: '', t: 0, type: 'OBSTACLE_SIGHT', reason: v});
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export const sightWarns = (sight: Pick<Sight, 'reason'>, state: string) => !(sight.reason === NO_POSE && (state === 'UNDOCKING' || state === ALIGNING));
+// the sensor os_obstacle_sight in words: ok, off, or that it can't see and why (STATUS_MISSING: the logic gets no status,
+// api 101)
+export function sightRow(v: string | undefined): {state: string; note?: string} {
+  if (!v) return {state: '–'};
+  if (v === 'ok') return {state: tr('Running')};
+  if (v === 'off') return {state: tr('Off')};
+  const why = v === 'STATUS_MISSING' ? tr('Obstacle detection not reporting') : upperFirst(reasonText({id: '', t: 0, type: 'OBSTACLE_SIGHT', reason: v}));
+  return {state: tr("Can't see"), note: why};
 }
 // the head once vision.obstacles.* is gone from the methods (the detection process stopped): the sensors can't see, said
 // like any sight lost. none where the mower never had detection

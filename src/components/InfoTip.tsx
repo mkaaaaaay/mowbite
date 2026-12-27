@@ -16,15 +16,17 @@ type Place = {left: number; width: number; top?: number; bottom?: number; into: 
 // rendered into body, the panels scroll and use backdrop-filter which would clip it, on the side of the (i) with more room.
 // inside `within` (a layout over the whole screen, maybe drawn turned) it goes there instead, by that one's own coordinates, wider.
 // with `within` it lies over controls: a tap on it only closes it, nothing under it gets the tap. onOpen: told when the
-// bubble opens and closes
+// bubble opens and closes. big: with more room for a finger
 export default function InfoTip({
   children,
   className,
+  big = false,
   within,
   onOpen,
 }: {
   children: React.ReactNode;
   className?: string;
+  big?: boolean;
   within?: React.RefObject<HTMLElement | null>;
   onOpen?: (open: boolean) => void;
 }) {
@@ -86,7 +88,7 @@ export default function InfoTip({
       <button
         ref={ref}
         type="button"
-        className={className ? `${styles.icon} ${className}` : styles.icon}
+        className={[styles.icon, big ? styles.big : '', className].filter(Boolean).join(' ')}
         aria-label={tr('More info')}
         onPointerEnter={(e) => e.pointerType === 'mouse' && show()}
         onPointerLeave={(e) => e.pointerType === 'mouse' && setPos(null)}

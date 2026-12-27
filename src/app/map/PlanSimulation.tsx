@@ -179,7 +179,7 @@ export function SimulationView({model, locked, wait, error, result, shown, canCa
       {wait !== null && (
         <span className={styles.dim}>
           {wait}{' '}
-          <button className={styles.simLink} onClick={onStop}>
+          <button className={styles.simLink} data-flat onClick={onStop}>
             {canCancel ? tr('Stop simulating') : tr("Don't wait")}
           </button>
         </span>
@@ -221,7 +221,7 @@ export function SimulationView({model, locked, wait, error, result, shown, canCa
               {tr('Deviation from the plan on the lanes: usually {usual} cm, at most {max} cm.', {usual: fmt(r.offPlan.usual * 100, 1), max: fmt(r.offPlan.max * 100, 0)})}
             </span>
           )}
-          <button className={styles.simLink} onClick={() => onShow(!shown)}>
+          <button className={styles.simLink} data-flat onClick={() => onShow(!shown)}>
             {shown ? tr('Hide it on the map') : tr('Show it on the map')}
           </button>
         </>

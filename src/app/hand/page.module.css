@@ -31,10 +31,6 @@
   composes: buttons from '../record/page.module.css';
 }
 
-.primary {
-  composes: primary from '../record/page.module.css';
-}
-
 .danger {
   composes: danger from '../record/page.module.css';
 }
@@ -51,7 +47,7 @@
 }
 
 /* the question before it starts: the words scroll, the answers stay at its foot, also on a low screen held sideways */
-.ask {
+section.ask {
   display: flex;
   flex-direction: column;
   width: min(440px, 100%);

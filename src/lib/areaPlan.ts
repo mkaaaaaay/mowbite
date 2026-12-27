@@ -2,9 +2,10 @@ import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import type {MowPlan, PlanChecks, PlanChosen, PlanDuration, PlanPiece, PlanZone} from './mowPlan';
 import {planPieces, type PlanPath, type PlanSegment, type SegmentType} from './planProgress';
 import {loadPlannerSettings, slic3rPlans} from './mowerBody';
+import {isStrip} from './narrowStrip';
 import {RPC} from './openmower';
 import {askPlan} from './plannerProgress';
-import {callRpc, rpcMethods} from './rpc';
+import {callRpc, RpcError, rpcMethods} from './rpc';
 
 // The real plan for an area, once the mower offers it (RPC.areaPlan). Read like the planner answers
 // inside ROS: paths, each an outline pass or a run of stripes, as poses or plain points.
@@ -208,11 +209,19 @@ export function areaPlanRequest(
 // null when this mower can't tell, then the editor works it out itself (lib/mowPlan). With the MowBite Planner on the
 // mower it plans the area directly (planner.plan, the same settings mower_logic's plans get): it takes the area's
 // planner settings as edited and says what it planned with (the lane spacing it picked). mowing.plan only knows
-// OpenMower's area settings. The map shows its waiting itself (planAsker)
+// OpenMower's area settings: its plan for a narrow strip would be the usual lanes, that counts as none. The map shows its
+// waiting itself (planAsker)
 export async function mowerPlan(req: PlanRequest): Promise<MowPlan | null> {
   const asked = await mowerPlanAnswer(req, false);
-  return asked ? readPlan(asked.answer as PlanAnswer) : null;
+  if (!asked || (isStrip(req.settings) && asked.method !== RPC.plannerPlan)) return null;
+  return readPlan(asked.answer as PlanAnswer);
 }
+
+// the planner's no to what was asked (invalid params), with its word for why where it has one. null for an error of its
+// own, no answer, or a planner that isn't ready to plan yet
+export type PlanRefusal = {why?: unknown};
+export const planRefusal = (e: unknown): PlanRefusal | null =>
+  e instanceof RpcError && e.code === -32602 && e.data?.code !== 'NOT_READY' ? {why: e.data?.why} : null;
 
 // The plans the map editor asks the mower for, one at a time (an area takes it seconds, a big one with the body checked
 // minutes): the one the map wants goes first, the newest of the ones it wanted meanwhile next (the ones in between are

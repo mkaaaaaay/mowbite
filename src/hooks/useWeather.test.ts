@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {watchWeather, type Weather} from './useWeather';
+import {readWeather, watchWeather, type Weather} from './useWeather';
 
 const EVERY = 20 * 60 * 1000;
 const answer = {
   current: {temperature_2m: 18, weather_code: 1, is_day: 1, precipitation: 0},
   hourly: {time: [], precipitation: [], precipitation_probability: []},
-  daily: {temperature_2m_max: [21], temperature_2m_min: [9]},
+  daily: {time: [0], temperature_2m_max: [21], temperature_2m_min: [9]},
 };
 
 describe('the weather', () => {
@@ -94,5 +94,52 @@ describe('the weather', () => {
     await vi.advanceTimersByTimeAsync(EVERY);
     expect(asked).toBe(3);
     stop();
+  });
+});
+
+describe('rain and snow', () => {
+  const H = 3600;
+  const start = 1798153200;
+  // the hours from midnight on, all dry but these: hour -> its values
+  const read = (hour: number, current: object, wet: Record<number, object> = {}) => {
+    const time = Array.from({length: 168}, (_, i) => start + i * H);
+    const column = (name: string, dry: number) => time.map((_, i) => (wet[i] as Record<string, number>)?.[name] ?? dry);
+    return readWeather(
+      {
+        current: {temperature_2m: 5, weather_code: 3, is_day: 1, precipitation: 0, ...current},
+        hourly: {
+          time,
+          weather_code: column('weather_code', 3),
+          precipitation: column('precipitation', 0),
+          precipitation_probability: column('precipitation_probability', 0),
+        },
+        daily: {time: [start], temperature_2m_max: [8], temperature_2m_min: [2]},
+      },
+      start + hour * H,
+    );
+  };
+
+  it('counts falling snow as snow, not as rain', () => {
+    expect(read(12, {weather_code: 73, precipitation: 0.5})).toMatchObject({snowing: true, raining: false});
+    expect(read(12, {weather_code: 3, precipitation: 0.2, snowfall: 0.14})).toMatchObject({snowing: true, raining: false});
+    expect(read(12, {weather_code: 61, precipitation: 0.5, snowfall: 0.07})).toMatchObject({snowing: false, raining: true});
+    expect(read(12, {weather_code: 3, precipitation: 0.1})).toMatchObject({snowing: false, raining: true});
+    expect(read(12, {weather_code: 3})).toMatchObject({snowing: false, raining: false, snowDepth: 0});
+  });
+
+  it('says when it gets wet, with rain or with snow', () => {
+    expect(read(12.2, {}, {15: {precipitation: 0.5, weather_code: 61}}).next).toEqual({at: start + 15 * H, snow: false, soon: false});
+    expect(read(14.6, {}, {15: {precipitation_probability: 60, weather_code: 73}}).next).toEqual({at: start + 15 * H, snow: true, soon: true});
+    expect(read(12.2, {}, {12: {precipitation: 0.5}}).next).toMatchObject({at: start + 12.2 * H, soon: true});
+    expect(read(12.2, {}, {11: {precipitation: 0.5}, 90: {precipitation: 0.2}}).next?.at).toBe(start + 90 * H);
+    expect(read(12.2, {}).next).toBeUndefined();
+  });
+
+  it('says when it stops', () => {
+    const rain = {weather_code: 61, precipitation: 0.5};
+    const wet = (from: number, to: number) => Object.fromEntries(Array.from({length: to - from}, (_, i) => [from + i, {precipitation: 0.5}]));
+    expect(read(12.2, rain, wet(12, 17))).toMatchObject({until: start + 17 * H, next: undefined});
+    expect(read(12.2, rain).until).toBe(start + 13 * H);
+    expect(read(12.2, rain, wet(0, 168)).until).toBeUndefined();
   });
 });

@@ -31,19 +31,7 @@
 }
 
 .back {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border-radius: 13px;
-  border: 1px solid var(--card-border);
-  background: var(--card);
-  backdrop-filter: var(--card-blur, none);
-  box-shadow: var(--btn-3d);
-  color: var(--foreground);
-  cursor: pointer;
+  composes: back from '../../components/TopWeather.module.css';
 }
 
 .back svg {
@@ -227,12 +215,8 @@
   margin-right: var(--stop-room, 0px);
   padding: 15px;
   border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 45%, var(--background));
-  box-shadow: var(--btn-3d);
-  color: var(--foreground);
+  border: 1px solid;
   font-size: 17px;
-  font-weight: 700;
   cursor: pointer;
 }
 

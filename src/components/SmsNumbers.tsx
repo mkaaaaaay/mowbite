@@ -20,7 +20,7 @@ interface Props {
   saved?: SmsNumber[];
   held?: number;
   events: Shown;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
   unlock: () => void;
   styles: Record<string, string>;
 }

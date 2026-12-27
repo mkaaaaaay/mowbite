@@ -51,6 +51,12 @@ describe('ownSettings', () => {
     expect(own.map((o) => o.key)).toEqual(['obstacle_margin']);
   });
 
+  it('lists a narrow strip like a switch that is on', () => {
+    const planner7 = {...all, drive: setting('forward', {choices: ['forward', 'slope', 'reverse', 'strip'], ignored: 'MowBite OS: drives forwards only'})};
+    expect(ownSettings({drive: 'strip'}, {}, planner7, false)).toEqual([{key: 'drive', label: 'Narrow strip', value: 'on', idle: null}]);
+    expect(ownSettings({drive: 'reverse'}, {}, planner7, false)).toEqual([]);
+  });
+
   it("counts OpenMower's own values while the area has no planner setting for them", () => {
     const own = ownSettings({}, {outline_count: 3, outline_offset: 0.2}, all, false);
     expect(own.map((o) => [o.label, o.value, o.idle])).toEqual([

@@ -2,7 +2,7 @@ import {pinSquare} from '@/app/map/editing';
 import type {MapArea} from '@/hooks/useMowerMap';
 import {demoMap} from '@/lib/demo/garden';
 import de from '@/lib/i18n/de';
-import {isPin, pinAt} from '@/lib/mowerBody';
+import {isPin, pinAt, sizesBody} from '@/lib/mowerBody';
 import {createElement, Fragment} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
@@ -539,5 +539,88 @@ describe('lifeScene', () => {
     expect(after).toHaveLength(2);
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
+  });
+
+  it('cuts as wide as the blade is, 18 cm where that is not known', () => {
+    const width = (blade?: number) => {
+      const scene = lifeScene({areas: [lawn], garden: {growth: true}, fit, uid: 'u', blade, track: [[{x: 1, y: 1}, {x: 5, y: 1}]]});
+      return Number(renderToStaticMarkup(createElement(Fragment, null, scene?.lawn)).match(/stroke-width="([\d.]+)"/)?.[1]);
+    };
+    expect(width(0.4)).toBeCloseTo(0.4 * fit.m);
+    expect(width()).toBeCloseTo(0.18 * fit.m);
+  });
+});
+
+describe('the weather on the lawn', () => {
+  const at = (x: number, y: number, s: number) => [{x, y}, {x: x + s, y}, {x: x + s, y: y + s}, {x, y: y + s}];
+  const areas: MapArea[] = [
+    {id: 'l', properties: {name: 'Lawn', type: 'mow'}, outline: at(0, 0, 10)},
+    {id: 'off', properties: {name: 'Back', type: 'mow', active: false}, outline: at(12, 0, 5)},
+    {id: 'w', properties: {name: 'Path', type: 'nav'}, outline: at(8, 4, 4)},
+    {id: 't', properties: {name: 'Tree', type: 'obstacle'}, outline: at(2, 2, 3)},
+  ];
+  const fit = {minX: 0, minY: 0, m: 20, padX: 0, padY: 0};
+  const [january, march] = [Date.UTC(2026, 0, 10, 11), Date.UTC(2026, 2, 10, 11)];
+  const datum = {lat: 52.4, lon: 9.7};
+  const clear = {code: 1, temp: 8, raining: false, snowing: false, snowDepth: 0};
+  const scene = (o: object) => lifeScene({areas, garden: {season: true}, fit, uid: 'u', now: march, datum, weather: clear, ...o})!;
+  const lying = (weather: object | null, o?: object) => scene({weather: weather && {...clear, ...weather}, ...o}).weather;
+
+  it('is one at a time: snow, else rain, else frost', () => {
+    expect(lying({})).toBeNull();
+    expect(lying({raining: true, temp: -1})).toBe('wet');
+    expect(lying({}, {rain: true})).toBe('wet');
+    expect(lying({snowing: true, code: 73})).toBe('snow');
+    // the home assistant card may only know the code
+    expect(lying({snowing: undefined, snowDepth: undefined, code: 85, raining: true})).toBe('snow');
+  });
+
+  it('keeps the snow while it lies there, also with the rain sensor wet', () => {
+    expect(lying({snowDepth: 0.01})).toBe('snow');
+    expect(lying({snowDepth: 0.05}, {rain: true})).toBe('snow');
+    expect(lying({snowDepth: 0.004})).toBeNull();
+  });
+
+  it('has frost from 0° down in any month, without the weather only at a cold time', () => {
+    expect(lying({temp: -2})).toBe('frost');
+    expect(lying({temp: 0})).toBe('frost');
+    expect(lying({temp: 2}, {now: january})).toBeNull();
+    expect(lying(null, {now: Date.UTC(2026, 0, 10, 22)})).toBe('frost');
+    expect(lying(null)).toBeNull();
+  });
+
+  it('is only there with the season switched on', () => {
+    expect(scene({garden: {sun: true}, weather: {...clear, snowing: true}})).toMatchObject({weather: null, weatherLayer: null});
+  });
+
+  it('lies on the grass, less on a lawn switched off, not on the ways', () => {
+    const html = renderToStaticMarkup(createElement(Fragment, null, scene({weather: {...clear, raining: true}}).defs));
+    const mask = html.match(/<mask id="ugrass".*?<\/mask>/)![0];
+    expect([...mask.matchAll(/<polygon [^>]*fill="(#\w+)"(?: fill-opacity="([\d.]+)")?/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['#fff', undefined],
+      ['#fff', '0.45'],
+      ['#000', undefined],
+      ['#fff', undefined],
+    ]);
+  });
+
+  it('is as faint round what stands on a lawn switched off, up to its real edge too', () => {
+    const table: MapArea = {id: 'b', properties: {name: 'Table', type: 'obstacle'}, outline: at(13, 1, 3)};
+    const body = sizesBody({width: 0.4, front: 0.4, rear: 0.15});
+    const mask = (list: MapArea[]) => {
+      const html = renderToStaticMarkup(createElement(Fragment, null, scene({areas: list, body, weather: {...clear, raining: true}}).defs));
+      const shapes = html.match(/<mask id="ugrass".*?<\/mask>/)![0];
+      return {fills: [...shapes.matchAll(/<polygon [^>]*fill="(#\w+)"/g)].map((m) => m[1]), edge: /<path [^>]*fill="#737373" clip-path="url\(#ufaded\)"/.test(shapes), clip: html.includes('<clipPath id="ufaded">')};
+    };
+    // biggest first: both lawns, the path, the tree and the table
+    expect(mask([...areas, table])).toEqual({fills: ['#fff', '#fff', '#000', '#fff', '#737373'], edge: true, clip: true});
+    // on a lawn that's on nothing is faint
+    expect(mask([...areas, {...table, outline: at(5, 5, 3)}])).toMatchObject({edge: false, clip: false});
+  });
+
+  it('makes the crowns as dark as the garden under them', () => {
+    const crowns = (now: number) => renderToStaticMarkup(createElement(Fragment, null, scene({garden: {sun: true}, now, mower: {x: 1, y: 1}}).canopies));
+    expect(crowns(Date.UTC(2026, 2, 10, 22))).toMatch(/crownLight[^>]*color="#0d1636" opacity="0.45" mask="url\(#unight\)"/);
+    expect(crowns(march)).not.toContain('crownLight');
   });
 });

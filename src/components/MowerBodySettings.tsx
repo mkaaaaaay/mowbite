@@ -2,6 +2,7 @@
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -29,7 +30,6 @@ import {
   type BodySetting,
   type Geometry,
   type MowerSizes,
-  type Outline,
   type PlannerSetting,
 } from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';
@@ -41,6 +41,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react';
 import local from './MowerBodySettings.module.css';
 import {ANTENNA_LABELS, useAntennaFields} from './AntennaFields';
 import {useJobAsk} from './AskSheet';
+import SelectField from './SelectField';
 import {MowerSketch} from './MowerSketch';
 
 // The mower's sizes for the MowBite Planner on the mower (planner.settings): it keeps the body clear of the edges in
@@ -173,12 +174,12 @@ export function NoSizesWarning() {
               l: Math.round((own.front + own.rear) * 100),
             })}
           </span>
-          <button type="button" disabled={state.busy} onClick={() => void take()}>
+          <button type="button" data-flat disabled={state.busy} onClick={() => void take()}>
             {state.busy ? tr('Saving…') : tr('Give these dimensions to the planner')}
           </button>
         </>
       )}
-      <button type="button" onClick={() => router.push('/settings#sizes')}>
+      <button type="button" data-flat onClick={() => router.push('/settings#sizes')}>
         {own ? tr('Or set them in the settings') : tr('Set them in the settings')}
       </button>
       {state.error && <span>{state.error}</span>}
@@ -433,14 +434,14 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       {state.offline && !loaded && <span className={styles.error}>{tr('The mower did not answer.')}</span>}
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
-        <select value={model} onChange={(e) => pick(e.target.value)}>
+        <SelectField title={tr('Model')} value={model} onChange={(e) => pick(e.target.value)}>
           <option value="">{tr('Other mower: enter the dimensions below')}</option>
           {MOWER_MODELS.map((m) => (
             <option key={m.key} value={m.key}>
               {m.label}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       {sketch && <MowerSketch body={sketch} antenna={antenna} />}
       {outline && (
@@ -455,7 +456,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} disabled={state.busy} onClick={() => void toRectangle()}>
+          <button className={styles.linkButton} data-flat disabled={state.busy} onClick={() => void toRectangle()}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -470,6 +471,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             disabled={state.busy}
             onClick={() => {
               setOutline(offered.outline ?? null);

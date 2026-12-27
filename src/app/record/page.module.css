@@ -127,13 +127,8 @@
   cursor: default;
 }
 
-.card .primary {
+.card [data-primary] {
   width: 100%;
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
-  backdrop-filter: var(--card-blur, none);
-  box-shadow: var(--btn-3d);
-  color: var(--foreground);
 }
 
 .card .danger {

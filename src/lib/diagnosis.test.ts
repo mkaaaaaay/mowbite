@@ -4,6 +4,25 @@ import {buildDiagnosis, collapse, type DiagnosisInput, gpsChanges, gpsSummary, m
 import {readGpsLog} from './gpslog';
 import type {Run} from './events';
 
+// a bundle with nothing in it but what a test puts there
+const BLANK: Omit<DiagnosisInput, 'span' | 'events'> = {
+  appVersion: '1',
+  created: 0,
+  methods: null,
+  params: {},
+  kept: null,
+  map: null,
+  planner: null,
+  gps: null,
+  gpsLimit: 0.2,
+  ros: [],
+  plannerLines: [],
+  sensors: [],
+  snapshot: null,
+  startMap: null,
+  plans: [],
+};
+
 describe('diagnosis', () => {
   it('counts lines that come again within seconds, also flipping back and forth', () => {
     const l = (t: number, text: string) => ({t, src: 'ros WARN', text});
@@ -61,49 +80,45 @@ describe('diagnosis', () => {
   it('a bump right before docking is a note, not a problem', () => {
     const run: Run = {start: 0, end: 100, events: [{id: 'd', type: 'DOCKED', t: 50.7}], areas: [], bladeSeconds: 0, problems: 0, outcome: 'done'};
     const text = buildDiagnosis({
+      ...BLANK,
       run,
       span: {from: run.start - 60, to: run.end + 60},
       events: run.events,
-      appVersion: '1',
-      created: 0,
-      methods: null,
-      params: {},
-      kept: null,
-      map: null,
-      planner: null,
-      gps: null,
-      gpsLimit: 0.2,
       ros: [{t: 50, level: 'WARN', text: "mower_comms_v2: Emergency reason changed from: '' to: 'LATCH, COLLISION_MULTIPLE'"}],
-      plannerLines: [],
-      sensors: [],
-      snapshot: null,
-      startMap: null,
-      plans: [],
     });
     expect(text).toContain('COLLISION_MULTIPLE while docking, docked 0.7 s later');
+    expect(text).toMatch(/Problems\n-+\nnone/);
+  });
+
+  it("a mower paused while it undocks doesn't head home, sent home from mowing it does", () => {
+    const e = (t: number, type: string, more = {}) => ({t, type, id: `${t}`, ...more});
+    const run: Run = {start: 1000, end: 1100, events: [], areas: [], bladeSeconds: 0, problems: 0, outcome: 'returned'};
+    const text = buildDiagnosis({
+      ...BLANK,
+      run,
+      span: {from: 940, to: 1160},
+      events: [
+        e(1000, 'STATE', {state: 'UNDOCKING'}),
+        ...[1005, 1005.5, 1006].map((t) => e(t, 'DOCKING', {reason: 'Manual pause'})),
+        e(1007, 'STATE', {state: 'MOWING'}),
+        e(1007.5, 'DOCKING', {reason: 'Manual pause'}),
+        e(1007.5, 'NAVIGATION_ERROR'),
+        e(1007.6, 'STATE', {state: 'DOCKING'}),
+      ],
+    });
+    // (once, from mowing: repeats would be counted in its line)
+    expect(text.match(/.*Sent home.*/g)).toEqual([expect.stringMatching(/:47\.5 .*DOCKING Sent home$/)]);
+    // the drive canceled for it is none of the problems
     expect(text).toMatch(/Problems\n-+\nnone/);
   });
 
   it('a time span instead of a run: dates in the timeline, no raw data, no private parameter', () => {
     const run: Run = {start: 0, end: 90000, events: [{id: 'd', type: 'DOCKED', t: 86500}], areas: [], bladeSeconds: 0, problems: 0, outcome: 'done'};
     const text = buildDiagnosis({
+      ...BLANK,
       span: {from: 0, to: 90000},
       events: run.events,
-      appVersion: '1',
-      created: 0,
-      methods: null,
       params: {'/mower_logic/tool_width': 0.18, '/mower_logic/ntrip_password': 'x1', '/xbot_positioning/datum_lat': 52.1},
-      kept: null,
-      map: null,
-      planner: null,
-      gps: null,
-      gpsLimit: 0.2,
-      ros: [],
-      plannerLines: [],
-      sensors: [],
-      snapshot: null,
-      startMap: null,
-      plans: [],
     });
     expect(text).toMatch(/^Time: \S+ \S+ to \S+ \S+, not one run$/m);
     expect(text).not.toContain('run starts');
@@ -120,24 +135,12 @@ describe('diagnosis', () => {
     const gnome = {id: 'z', properties: {type: 'decor', pin: true, name: 'Gartenzwerg'}, outline: [{x: 1, y: 1}, {x: 1.1, y: 1}, {x: 1.1, y: 1.1}, {x: 1, y: 1.1}]};
     const text = (map: {areas: (typeof lawn)[]; docking_stations: []}) =>
       buildDiagnosis({
+        ...BLANK,
         run,
         span: {from: run.start - 60, to: run.end + 60},
         events: run.events,
-        appVersion: '1',
-        created: 0,
-        methods: null,
-        params: {},
-        kept: null,
         map,
-        planner: null,
-        gps: null,
-        gpsLimit: 0.2,
-        ros: [],
-        plannerLines: [],
-        sensors: [],
-        snapshot: null,
         startMap: {areas: [lawn], docking_stations: []},
-        plans: [],
       });
     expect(text({areas: [lawn], docking_stations: []})).toContain('Map: as the run left the dock, unchanged since');
     expect(text({areas: [lawn, gnome], docking_stations: []})).toContain('Map: as the run left the dock, only pictures (pins) changed since');
@@ -148,23 +151,13 @@ describe('diagnosis', () => {
   it('leftovers only when the planner handed them out during the run', () => {
     const run: Run = {start: 1000, end: 2000, events: [], areas: ['Garten'], bladeSeconds: 900, problems: 0, outcome: 'done'};
     const input = (plannerLines: {t: number; level: string; msg: string}[]) => ({
+      ...BLANK,
       run,
       span: {from: run.start - 60, to: run.end + 60},
       events: run.events,
-      appVersion: '1',
       created: 3000,
-      methods: null,
-      params: {},
-      kept: null,
       map: {areas: [{id: 'g', outline: [], properties: {type: 'mow', name: 'Garten'}}], docking_stations: []},
-      planner: null,
-      gps: null,
-      gpsLimit: 0.2,
-      ros: [],
       plannerLines,
-      sensors: [],
-      snapshot: null,
-      startMap: null,
       plans: [{t: 1001, areaId: 'g', paths: [{points: [], poseIndex: [], poses: 10, segments: []}], kept: true}],
     });
     // armed by the check after the run, under the minimum, so it stayed in

@@ -1,0 +1,22 @@
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.buttons button {
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

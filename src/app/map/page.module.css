@@ -41,6 +41,11 @@
   color: var(--error);
 }
 
+/* as far from the buttons as they are from the text above them */
+.underButtons {
+  margin-top: 12px;
+}
+
 .inlineRow {
   display: flex;
   align-items: center;
@@ -230,23 +235,10 @@
   min-height: var(--tap);
   font-size: 14px;
   font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
-
-.otherAreas > summary::-webkit-details-marker {
-  display: none;
 }
 
 .otherAreas > summary::after {
-  content: '▾';
   margin-left: auto;
-  color: var(--text-secondary);
-  transition: transform 0.2s ease;
-}
-
-.otherAreas[open] > summary::after {
-  transform: rotate(180deg);
 }
 
 .count {
@@ -652,13 +644,13 @@
 }
 
 .compass line {
-  stroke: var(--c-stripes);
+  stroke: var(--c-selected);
   stroke-width: 2.5;
   stroke-linecap: round;
 }
 
 .compass polygon {
-  fill: var(--c-stripes);
+  fill: var(--c-selected);
 }
 
 .compass text {
@@ -848,6 +840,10 @@
   position: relative;
 }
 
+.mapCol:has([data-tools-left]) {
+  --tools-left: 1;
+}
+
 /* the planner's waiting bar under the map (24px): the angle slider and the sim player stay on the map */
 .underMap:not(:empty) {
   padding-top: 6px;
@@ -911,9 +907,11 @@
     display: none;
   }
 
-  /* and leaves the map's buttons free on its right, a bit smaller so all of them fit above it on a small phone */
+  /* and leaves the map's buttons free on its right (or left, MapView), a bit smaller so all of them fit above it on a
+     small phone */
   .mapCol .angleOnMap {
-    right: 50px;
+    left: calc(10px + 40px * var(--tools-left, 0));
+    right: calc(50px - 40px * var(--tools-left, 0));
   }
 
   .mapCol:has(.angleOnMap) [data-map-tools] {
@@ -971,8 +969,6 @@
   padding: 10px 16px;
   font-size: 15px;
   font-weight: 600;
-  cursor: pointer;
-  list-style: none;
   user-select: none;
 }
 
@@ -990,20 +986,6 @@
   font-weight: 400;
 }
 
-.fold > summary::-webkit-details-marker {
-  display: none;
-}
-
-.fold > summary::after {
-  content: '▾';
-  color: var(--text-secondary);
-  transition: transform 0.2s ease;
-}
-
-.fold[open] > summary::after {
-  transform: rotate(180deg);
-}
-
 /* the cards inside lose their own frame and title, the fold has them */
 .fold .mowSettings {
   margin-top: 0;
@@ -1019,22 +1001,17 @@
 }
 
 @media (max-width: 899px) {
-  /* the map stays at the top while the settings under it scroll, unless it's unpinned */
+  /* the map stays at the top while the settings under it scroll, unless it's unpinned. what scrolls under it is blurred
+     where it shows (round corners, the garden map style's paving): on a ::before, on the column itself chrome no longer
+     blurs behind the angle slider and buttons in it */
   .pinned .mapCol {
     position: sticky;
-    top: 0;
+    top: env(safe-area-inset-top);
     z-index: 4;
-    padding-top: 6px;
-    background: var(--background);
+    margin-top: 6px;
   }
 
-  /* the garden map style's paving is see-through: the page shows behind the pinned map, what scrolls under it blurred.
-     the blur sits on a ::before, on the column itself chrome no longer blurs behind the angle slider and buttons in it */
-  .pinned .mapCol:has([data-garden]) {
-    background: transparent;
-  }
-
-  .pinned .mapCol:has([data-garden])::before {
+  .pinned .mapCol::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -1050,6 +1027,11 @@
     z-index: 2;
     display: flex;
     gap: 6px;
+  }
+
+  .mapCol:has([data-tools-left]) .mapSave {
+    left: auto;
+    right: 10px;
   }
 
   .mapSave button {
@@ -1399,7 +1381,7 @@
   white-space: nowrap;
 }
 
-/* one that says more, on more than a line, clear of the buttons down the right */
+/* one that says more, on more than a line, clear of the buttons down the side */
 .mapToastLong {
   width: max-content;
   max-width: calc(100% - 112px);
@@ -1492,6 +1474,11 @@
   color: var(--text-secondary);
 }
 
+/* it takes the corner of the grid label */
+.mapCol:has(.simPlayer) [data-grid-label] {
+  display: none;
+}
+
 .simPlayer input {
   flex: 1;
   min-width: 0;
@@ -1533,7 +1520,25 @@
   color: var(--foreground);
 }
 
-/* the player takes the corner of the grid label */
-.mapCol:has(.simPlayer) [data-grid-label] {
-  display: none;
+.frameAsk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+}
+
+.frameAsk legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.frameChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
 }

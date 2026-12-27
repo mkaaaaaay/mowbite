@@ -5,15 +5,16 @@ import {duration} from '@/lib/dates';
 import {fmt, tr} from '@/lib/i18n';
 import styles from './MapView.module.css';
 
-// the buttons along the right edge, the switch with its legend at the top, about how tall the box is (px)
+// the buttons along the edge, the other one's margin, the switch with its legend at the top, about how tall the box is (px)
 const BUTTONS = 56;
+const MARGIN = 8;
 const TOP = 72;
 const HEIGHT = 104;
 
 // on the side of the square with more room, below it when there's no room above under the switch
-function placeBeside(at: {x: number; y: number; size: number}): React.CSSProperties {
-  const right = at.size - BUTTONS - (at.x + 12);
-  const left = at.x - 12 - 8;
+function placeBeside(at: {x: number; y: number; size: number}, toolsLeft?: boolean): React.CSSProperties {
+  const right = at.size - (toolsLeft ? MARGIN : BUTTONS) - (at.x + 12);
+  const left = at.x - 12 - (toolsLeft ? BUTTONS : MARGIN);
   const toRight = right >= left;
   const below = at.y - 12 < TOP + HEIGHT;
   return {
@@ -27,7 +28,7 @@ function placeBeside(at: {x: number; y: number; size: number}): React.CSSPropert
 
 // the numbers behind a coverage square that was tapped, next to it when at says where it is in the map (px), else
 // bottom left. raised: over the angle bar the map page puts at the bottom on a phone while an area is picked
-export function CoverInfo({cell, mode, raised, at, onClose}: {cell: CoverageCell; mode: 'gps' | 'wifi'; raised?: boolean; at?: {x: number; y: number; size: number} | null; onClose: () => void}) {
+export function CoverInfo({cell, mode, raised, toolsLeft, at, onClose}: {cell: CoverageCell; mode: 'gps' | 'wifi'; raised?: boolean; toolsLeft?: boolean; at?: {x: number; y: number; size: number} | null; onClose: () => void}) {
   const share = Math.round((cell.noFix / cell.seconds) * 100);
   const lines =
     mode === 'gps'
@@ -43,8 +44,8 @@ export function CoverInfo({cell, mode, raised, at, onClose}: {cell: CoverageCell
   return (
     <div
       className={[styles.coverInfo, raised && !at ? styles.coverInfoRaised : ''].join(' ')}
-      // beside the square, clear of the map's buttons on the right and the switch at the top
-      style={at ? placeBeside(at) : undefined}
+      // beside the square, clear of the map's buttons and the switch at the top
+      style={at ? placeBeside(at, toolsLeft) : undefined}
     >
       <strong>{mode === 'gps' ? 'GPS' : tr('Wi-Fi')}</strong>
       {lines.filter(Boolean).map((l) => (

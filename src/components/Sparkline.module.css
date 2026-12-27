@@ -13,6 +13,11 @@
   fill: var(--accent, #64b5f6);
 }
 
+.svg polygon {
+  fill: var(--accent, #64b5f6);
+  opacity: 0.22;
+}
+
 .svg polyline {
   fill: none;
   stroke: var(--accent, #64b5f6);

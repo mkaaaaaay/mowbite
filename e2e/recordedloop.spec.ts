@@ -13,7 +13,7 @@ test.describe('recorded outline pass', () => {
     await expect(page.locator('#fold-plannerAll')).toBeAttached();
     await unfoldAll(page);
   };
-  const loopSwitch = (page: Page) => page.getByRole('checkbox', {name: /Recorded outline pass/});
+  const loopSwitch = (page: Page) => page.getByRole('switch', {name: /Recorded outline pass/});
   // the demo is out mowing: a change for all areas asks once more before it's saved
   const saveAnyway = (page: Page) =>
     page.getByRole('alertdialog', {name: 'Save during a mow?'}).getByRole('button', {name: 'Save anyway'}).click();

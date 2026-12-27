@@ -1,12 +1,12 @@
 import type {Page} from '@playwright/test';
-import {demoDocked, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoFlag, demoFlagNow, demoHas, demoWith, expect, SIM, tab, test} from './app';
 
 // the demo's emergency stop, as a press of a button on the mower
 const press = (page: Page, reason: string) => page.evaluate((r) => (window as unknown as {mowbiteDemo: {emergency: (r: string[]) => void}}).mowbiteDemo.emergency([r]), reason);
 const step = (page: Page, id: string) => page.locator(`[data-step="${id}"]`);
 // within the app: a new load starts the demo over. the phone shows the overview on its own, the desktop beside the step
 const overview = async (page: Page) => {
-  const back = page.getByRole('link', {name: 'Overview'});
+  const back = page.getByRole('link', {name: 'Overview', exact: true});
   if (!(await back.isVisible())) return;
   await back.click();
   // the stages open by the chosen step until the overview is there
@@ -280,6 +280,27 @@ test.describe('setup', () => {
     await expect(step(page, 'wheels')).not.toHaveAttribute('data-state', 'running', {timeout: 4000});
   });
 
+  test('left by its tab or by the arrow at the title a running step is no longer kept alive, the wheels stop', async ({page, isMobile}) => {
+    await demoWith(page, 'Setup');
+    await page.goto('/setup/?step=wheels');
+    await expect(step(page, 'wheels').locator('[data-blocked="SAFETY_INPUTS"]')).toBeVisible();
+    await inputsPassed(page);
+    const state = async () => (await demoHas<{steps: {id: string; state: string}[]}>(page, 'setup/json')).steps.find((s) => s.id === 'wheels')?.state;
+    const arrow = page.getByRole('link', {name: 'Back', exact: true});
+    // the phone shows the step without the title, its own arrow leads to the overview
+    if (isMobile) await expect(arrow).toHaveCount(0);
+    for (const way of isMobile ? [tab(page, '/settings')] : [tab(page, '/settings'), arrow]) {
+      await goWheels(page);
+      await expect.poll(state).toBe('running');
+      await way.click();
+      await expect(page).toHaveURL(/\/settings\/$/);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await expect.poll(state, {timeout: 5000}).toBe('failed');
+      await page.goBack();
+      await expect(step(page, 'wheels')).toContainText('The app stopped following the step');
+    }
+  });
+
   test('turns the wheels jacked up while the page follows, asks which wheel, a wrong one closes the lock', async ({page}) => {
     await demoWith(page, 'Setup');
     await page.goto('/setup/?step=wheels');
@@ -494,6 +515,8 @@ test.describe('setup: hardware and firmware', () => {
   // the steps of the measurement by their place in its stage: two of them share a name
   const MEASURE = ['fw_link', 'fw_stop', 'fw_lift', 'fw_bumper', 'fw_latch', 'fw_wheels', 'fw_stop_moving', 'fw_no_command', 'fw_silence', 'fw_setpoint', 'fw_driver_end', 'fw_blade'];
   const toMeasure = async (page: Page, id: string) => {
+    // a touch keeps the step that just passed open, the next one would open by itself on a slow machine meanwhile
+    await page.locator('main[data-view]').dispatchEvent('pointerdown');
     await openStage(page, 'Measure firmware');
     await page.locator('li:has(> button[aria-expanded="true"]) ol button').nth([...MEASURE, 'fw_release'].indexOf(id)).click();
     await expect(step(page, id)).toBeVisible();

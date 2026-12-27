@@ -1,6 +1,7 @@
 import {strFromU8, unzipSync} from 'fflate';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MowerMap} from '@/hooks/useMowerMap';
+import {noteCall, noteLink} from '../callLog';
 import {demoFetch} from '../demo/api';
 import {demoMap, DEMO_PARAMS} from '../demo/garden';
 import {createWorld, type World} from '../demo/world';
@@ -258,6 +259,25 @@ describe('a support package from the demo mower', () => {
     expect(files.some((f) => f.text.includes(C.lan))).toBe(false);
   });
 
+  it('says how long the last calls to the mower took and when the connection was gone', async () => {
+    noteLink(true);
+    const call = noteCall('planner.settings');
+    call.sent();
+    noteLink(false);
+    call.sent();
+    call.end('timeout');
+    noteCall('planner.plan');
+    const b = await make();
+    const {calls} = JSON.parse(b.parts.find((p) => p.name === 'state.json')!.text) as {calls: string[]};
+    const said = calls.map((l) => l.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d /, ''));
+    expect(said).toEqual([
+      'connection there',
+      expect.stringMatching(/^planner\.settings: timeout after \d\.\d s, sent 2 times$/),
+      'connection lost',
+      'planner.plan: no answer yet, sent 0 times',
+    ]);
+  });
+
   it('leaves out none of the planted values: the canary', async () => {
     plant = true;
     const b = await make({}, PLANTED_PARAMS, plantedMap());
@@ -273,13 +293,16 @@ describe('a support package from the demo mower', () => {
     expect(all.find((f) => f.name === 'events.json')!.text).toContain('<area-1>');
   });
 
-  it('gives no package when something slips past the filters', async () => {
+  it('marks the package when something slips past the filters', async () => {
     plant = true;
     const b = await make({}, PLANTED_PARAMS, plantedMap());
     b.parts.find((x) => x.name === 'log.txt')!.text += `\nconnected to ${C.ssid.toLowerCase()} via ${C.caster}`;
     const p = await pack(b);
     expect(p.ok).toBe(false);
     expect(!p.ok && 'hits' in p && p.hits).toEqual(expect.arrayContaining([{part: 'log.txt', kind: 'host'}]));
+    // the zip is there all the same, for the owner to look at and save anyway
+    expect('zip' in p && p.zip.length).toBeGreaterThan(0);
+    expect('files' in p && p.files.map((f) => f.name)).toContain('log.txt');
   });
 
   it('looks again at a part whose text changed since it was packed', async () => {

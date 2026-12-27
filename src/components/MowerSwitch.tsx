@@ -3,6 +3,7 @@
 import {useMowerChoice} from '@/hooks/useMowerChoice';
 import {tr, useLang} from '@/lib/i18n';
 import {DEMO_ID, selectMower} from '@/lib/mowers';
+import SelectField from './SelectField';
 import styles from './MowerSwitch.module.css';
 
 // picks the mower this device looks at, only there once other mowers are set up in the settings. round: a round
@@ -13,11 +14,11 @@ export default function MowerSwitch({className, round}: {className?: string; rou
   const {app, current, others, name, thisLabel, many} = useMowerChoice();
   if (!many) return null;
   const select = (
-    <select
+    <SelectField
+      title={tr('Mower')}
       className={round ? styles.over : [styles.select, className].filter(Boolean).join(' ')}
       value={current === DEMO_ID || others.some((m) => m.id === current) ? current : ''}
       onChange={(e) => selectMower(e.target.value)}
-      aria-label={tr('Mower')}
     >
       {!app && <option value="">{thisLabel}</option>}
       {/* looking at the demo mower: it's the one picked, the others switch away from it */}
@@ -27,7 +28,7 @@ export default function MowerSwitch({className, round}: {className?: string; rou
           {m.name || m.host}
         </option>
       ))}
-    </select>
+    </SelectField>
   );
   if (!round) return select;
   return (

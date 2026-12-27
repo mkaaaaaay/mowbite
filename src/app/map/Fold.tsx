@@ -27,7 +27,7 @@ export function Fold({id, title, hint, children}: {id: string; title: string; hi
           {hint && <small>{hint}</small>}
         </span>
       </summary>
-      <div className={styles.foldBody}>{children}</div>
+      <div>{children}</div>
     </details>
   );
 }
