@@ -1,21 +1,21 @@
 import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import {numParam, type MowerParams} from '@/hooks/useMowerParams';
 import type {PastJob} from '@/hooks/useMowHistory';
-import {areaPlanRequest, mowerPlan, planAsker, type PlanRequest} from '@/lib/areaPlan';
+import {areaPlanRequest, mowerPlan, planAsker, planRefusal, type PlanRefusal, type PlanRequest} from '@/lib/areaPlan';
 import {angleChangedSince} from '@/lib/backups';
 import {measuredStripeAngle, stripeAngleDiff} from '@/lib/mowDirection';
 import {mowAroundHoles, nestedAreas} from '@/lib/mowAround';
 import {linkStripes, mowPlan, ownCount, type MowPlan, type PlanChosen} from '@/lib/mowPlan';
 import {slic3rPlans, usePlannerSettings} from '@/lib/mowerBody';
 import {osSpacing, usePlatform} from '@/lib/mowerOs';
+import {isStrip, stripOffer, stripProblem} from '@/lib/narrowStrip';
 import {plannerAngle} from '@/lib/plannerOwn';
 import type {PlannerEstimateInput} from '@/lib/plannerEstimate';
 import {showWait} from '@/lib/plannerProgress';
 import {usePlannerEstimate} from '@/lib/usePlannerEstimate';
 import {angleInRange, autoMowAngle} from '@/lib/mowStripes';
 import {PARAM} from '@/lib/openmower';
-import {savePlanDuration} from '@/lib/planDurations';
-import {RpcError} from '@/lib/rpc';
+import {dropPlanDuration, savePlanDuration} from '@/lib/planDurations';
 import {length} from '@/lib/planProgress';
 import {dayDateYear} from '@/lib/dates';
 import {useEffect, useMemo, useRef, useState} from 'react';
@@ -24,11 +24,11 @@ import type {AngleMismatch} from './MowSettings';
 
 // plans the mower worked out, by what was asked and what else they depend on: an area picked again, an angle tried
 // before or an area worked out ahead (see prefetching below) is there at once
-const PLANS = new Map<string, MowPlan | null>();
+const PLANS = new Map<string, {plan: MowPlan | null; refused?: PlanRefusal}>();
 const KEEP_PLANS = 40;
-function remember(key: string, plan: MowPlan | null) {
+function remember(key: string, plan: MowPlan | null, refused?: PlanRefusal) {
   PLANS.delete(key);
-  PLANS.set(key, plan);
+  PLANS.set(key, {plan, refused});
   if (PLANS.size > KEEP_PLANS) PLANS.delete(PLANS.keys().next().value!);
 }
 // the saved map's version: the planner reads where an area lies from it
@@ -44,6 +44,25 @@ const mapVersion = (map: object | null) => {
 type PlanJob = {areaId: string | null; key: string; cacheKey: string; angleKey: string; saved: boolean};
 // what the planner last planned an area with (the lane spacing it picked), for the estimate until it's asked again
 const CHOSEN = new Map<string, PlanChosen>();
+
+// the direction of the last mow in an outline by its track, null for none: newest stretch first, a job that got
+// interrupted can resume with different settings. the last one worked out is kept, it's asked for with every degree the
+// angle is turned
+let lastAsked: {jobs: PastJob[]; outline: Point[]; margin: number; mow: {angleDeg: number; at: number} | null} | null = null;
+function lastMowIn(jobs: PastJob[], outline: Point[], margin: number) {
+  if (lastAsked?.jobs !== jobs || lastAsked.outline !== outline || lastAsked.margin !== margin)
+    lastAsked = {jobs, outline, margin, mow: findLastMow(jobs, outline, margin)};
+  return lastAsked.mow;
+}
+function findLastMow(jobs: PastJob[], outline: Point[], margin: number) {
+  for (const job of jobs) {
+    for (const seg of [...job.segments].reverse()) {
+      const m = measuredStripeAngle([seg], outline, margin);
+      if (m) return {angleDeg: m.angleDeg, at: job.timestamp};
+    }
+  }
+  return null;
+}
 
 // The mowing plan shown for the selected area: the mower's own when it offers one (mowing.plan, also for unsaved
 // changes), otherwise worked out here like its planner does. Plus the angle it really mows at and whether the last
@@ -96,22 +115,36 @@ export function useMowPlan({
   // area that isn't mowed too
   const [angleEditing, setAngleEditing] = useState(false);
   const angleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // moving: right now, for the estimate that follows the slider without waiting for the mower
-  const [angleMoving, setAngleMoving] = useState(false);
+  // moving: right now, for the estimate that follows the slider without waiting for the mower. the map as it was before
+  const [stillMap, setStillMap] = useState<MowerMap | null>(null);
+  const angleMoving = stillMap !== null;
   const movingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const touchAngle = () => {
     setAngleEditing(true);
-    setAngleMoving(true);
+    setStillMap((still) => still ?? shownMap);
     clearTimeout(angleTimer.current);
     clearTimeout(movingTimer.current);
     angleTimer.current = setTimeout(() => setAngleEditing(false), 3000);
-    movingTimer.current = setTimeout(() => setAngleMoving(false), 700);
+    movingTimer.current = setTimeout(() => setStillMap(null), 700);
   };
+  // what waits meanwhile still has the map from before: a tap or a key elsewhere brings it up to date first, else it
+  // would put the old angle back
+  useEffect(() => {
+    if (!angleMoving) return;
+    const events = ['pointerdown', 'keydown', 'click'];
+    const catchUp = (e: Event) => {
+      if (!(e.target instanceof Element && e.target.closest('[data-turns]'))) setStillMap(null);
+    };
+    events.forEach((name) => window.addEventListener(name, catchUp, true));
+    return () => events.forEach((name) => window.removeEventListener(name, catchUp, true));
+  }, [angleMoving]);
   // an inactive area isn't mowed either
   const mowed = shownArea?.properties.mowable !== false && shownArea?.properties.active !== false;
   const planned = isMowArea && (mowed || angleEditing);
   const stripesOn = showStripes || angleEditing;
   const autoAngle = shownArea ? autoMowAngle(shownArea.outline) : 0;
+  // a narrow strip: only the planner's own plan shows, never an estimate (without the planner the setting doesn't count)
+  const strip = planner !== null && isStrip(shownArea?.properties.planner);
 
   // the angle mower_logic asks the planner for, see MowingBehavior.cpp: the area's own (or its outline's) and
   // mow_angle_offset
@@ -138,27 +171,22 @@ export function useMowPlan({
   const plannerPicks =
     !!planner &&
     (typeof ownSaved?.angle === 'number' || typeof ownSaved?.angle_strategy === 'string' || (!!planner.own_angle && savedArea?.properties.angle === undefined));
+  const compares = om && savedArea?.properties.type === 'mow' && !turning && !plannerPicks;
+  const passes = ownCount(savedArea?.properties.outline_count) ?? numParam(params, PARAM.outlineCount) ?? 0;
+  const margin = passes * (toolWidth ?? 0.2) + 0.2;
+  const lastMow = compares && pastJobs ? lastMowIn(pastJobs, savedArea.outline, margin) : null;
   let mismatch: AngleMismatch | null = null;
-  if (om && savedArea?.properties.type === 'mow' && pastJobs && !turning && !plannerPicks) {
-    const passes = ownCount(savedArea.properties.outline_count) ?? numParam(params, PARAM.outlineCount) ?? 0;
-    const margin = passes * (toolWidth ?? 0.2) + 0.2;
-    // newest mowing stretch first, a job that got interrupted can resume with different settings
-    const stretches = pastJobs.flatMap((job) => [...job.segments].reverse().map((seg) => ({job, seg})));
-    for (const {job, seg} of stretches) {
-      const m = measuredStripeAngle([seg], savedArea.outline, margin);
-      if (!m) continue;
-      const planned = (((plannedAngle(savedArea) / DEG) % 180) + 180) % 180;
-      const diff = stripeAngleDiff(planned, m.angleDeg);
-      if (Math.abs(diff) > 8) {
-        mismatch = {
-          measured: m.angleDeg,
-          planned,
-          diff,
-          date: dayDateYear(new Date(job.timestamp * 1000)),
-          since: job.timestamp,
-        };
-      }
-      break;
+  if (lastMow && savedArea) {
+    const planned = (((plannedAngle(savedArea) / DEG) % 180) + 180) % 180;
+    const diff = stripeAngleDiff(planned, lastMow.angleDeg);
+    if (Math.abs(diff) > 8) {
+      mismatch = {
+        measured: lastMow.angleDeg,
+        planned,
+        diff,
+        date: dayDateYear(new Date(lastMow.at * 1000)),
+        since: lastMow.at,
+      };
     }
   }
   // not a leftover in checkpoint.bag if the angle got changed on purpose since that mow: a backup from after it
@@ -201,12 +229,13 @@ export function useMowPlan({
   // what the mower is asked for an area (lib/areaPlan): by its id while it's as saved, with its values as edited
   const requestFor = (area: MapArea, map: MowerMap, asSaved: boolean): PlanRequest =>
     areaPlanRequest(area, liveMap?.areas.find((a) => a.id === area.id)?.properties, asSaved, !!planner, () => obstaclesFor(area, map));
+  // (a strip is asked for with the plan hidden too: its switch says when there's none)
   const planRequest = useMemo((): PlanRequest | null => {
     // the planner's settings first (nested_areas changes the obstacles), not one plan before them and one after
-    if (!stripesOn || !planned || !shownArea || !shownMap || planner === undefined) return null;
+    if (!(stripesOn || strip) || !planned || !shownArea || !shownMap || planner === undefined) return null;
     return requestFor(shownArea, shownMap, unchanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stripesOn, planned, shownArea, shownMap, areaProps, planner, unchanged, liveMap]);
+  }, [stripesOn, strip, planned, shownArea, shownMap, areaProps, planner, unchanged, liveMap]);
   // what else a plan depends on: the planner's settings and how far it turned the lanes after finished mows, the mower's
   // mowing settings, the saved map
   const contextKey = useMemo(
@@ -238,7 +267,7 @@ export function useMowPlan({
   const [fromMower, setFromMower] = useState<(PlanJob & {plan: MowPlan | null}) | null>(null);
   const [asker] = useState(() =>
     planAsker<PlanJob>({
-      known: (job) => (PLANS.has(job.cacheKey) ? PLANS.get(job.cacheKey)! : undefined),
+      known: (job) => PLANS.get(job.cacheKey)?.plan,
       ask: (job) =>
         mowerPlan(JSON.parse(job.key)).then(
           (plan) => {
@@ -251,7 +280,12 @@ export function useMowPlan({
           (e: unknown) => {
             // the planner's no for what's asked (invalid params, e.g. nothing to mow there, found after a minute of
             // planning) isn't asked for again with the same area and settings. an internal error or no answer is
-            if (e instanceof RpcError && e.code === -32602) remember(job.cacheKey, null);
+            const refused = planRefusal(e);
+            if (refused) {
+              remember(job.cacheKey, null, refused);
+              // a strip that isn't mowed takes no time in the schedule
+              if (job.areaId && job.saved && isStrip(JSON.parse(job.key).settings)) dropPlanDuration(job.areaId);
+            }
             throw e;
           },
         ),
@@ -293,13 +327,16 @@ export function useMowPlan({
   }, [showStripes, liveMap, planner, contextKey, asker]);
   // the mower's plan for exactly this, or the estimate (worked out like its planner does) until it's there
   const answered = fromMower?.areaId === selectedAreaId && fromMower.cacheKey === cacheKey ? fromMower : null;
-  const realPlan = (cacheKey ? PLANS.get(cacheKey) : undefined) ?? answered?.plan ?? null;
+  const offer = stripOffer(plannerSettings?.settings, platform);
+  const kept = PLANS.get(cacheKey);
+  const problem = strip ? stripProblem(offer, kept?.refused) : null;
+  const realPlan = stripesOn && !problem ? (kept?.plan ?? answered?.plan ?? null) : null;
   // OpenMower's own plan (mowing.plan) has the angle it really mows at, a leftover increment included, nothing to warn
   // about then. the MowBite Planner's (planner.plan) leaves that increment out, mower_logic adds it while mowing
   if (realPlan && !planner) mismatch = null;
 
   // otherwise where the mower will drive, worked out like its planner does (lib/mowPlan)
-  const wantPlan = !!(shownMap && shownArea && planned && stripesOn && toolWidth);
+  const wantPlan = !!(shownMap && shownArea && planned && stripesOn && toolWidth) && !strip;
   const global = (key: string) => numParam(params, PARAM.mowerLogic(key));
   // with the MowBite Planner on the mower: worked out like it does, with its settings (the area's own on top), in a
   // worker so the map stays smooth
@@ -477,5 +514,21 @@ export function useMowPlan({
   }, [plan, stripes]);
 
 
-  return {toolWidth, angleOffset, offsetIsAbsolute, angleIncrement, shownArea, autoAngle, touchAngle, mismatch, realPlan, plan, stripes, planLength, planRequest};
+  return {
+    toolWidth,
+    angleOffset,
+    offsetIsAbsolute,
+    angleIncrement,
+    shownArea,
+    autoAngle,
+    touchAngle,
+    stillMap,
+    mismatch,
+    realPlan,
+    plan,
+    stripes,
+    planLength,
+    planRequest: stripesOn && !problem ? planRequest : null,
+    strip: {on: strip, offer, problem},
+  };
 }

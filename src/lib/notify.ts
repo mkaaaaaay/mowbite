@@ -5,6 +5,7 @@ import {apiBase, keptOs, mowerFetch} from './mowers';
 import {NOTIFY_OFFERED_API, RPC} from './openmower';
 import {callRpc, methodsUnknown, rpcMethods, RpcError} from './rpc';
 import {sha256Js} from './sha256';
+import {bareUrl} from './text';
 import {containerFetch} from './updates';
 
 // Push messages through ntfy, sent by the mower when it needs someone: to a topic, and to the phones signed up in
@@ -108,14 +109,20 @@ export const defaultNotify = (lang: 'de' | 'en', url: string, name = ''): Notify
 // with the mower's own address, for settings saved before while looking at it from another mower's page (they took
 // that page's)
 export function withMowerUrl(c: NotifyConfig, url: string, page: string): NotifyConfig {
-  return url !== page && c.url.replace(/\/+$/, '') === page ? {...c, url} : c;
+  return url !== page && bareUrl(c.url) === page ? {...c, url} : c;
 }
+
+// what the switch shows: off too without anywhere to send to, a topic, a phone or an SMS number. those held back by the
+// login count as there
+export const notifyOn = (c: NotifyConfig) =>
+  c.enabled && [c.topic, c.pushes.length, c.sms?.length, c.hidden?.topic, c.hidden?.pushes, c.hidden?.sms].some(Boolean);
 
 const KNOWN = new Set<string>(NOTIFY_EVENTS.map((e) => e.key));
 
 export function parseNotify(text: string, fallback: NotifyConfig): NotifyConfig {
-  const c: NotifyConfig = {...fallback, token: '', hasToken: false, snooze: 0, pushes: []};
+  const c: NotifyConfig = {...fallback, topic: '', token: '', hasToken: false, snooze: 0, pushes: []};
   let events: NotifyEvent[] | null = null;
+  let named = false;
   for (const line of text.split('\n')) {
     const at = line.indexOf(' ');
     if (at < 0) continue;
@@ -126,8 +133,10 @@ export function parseNotify(text: string, fallback: NotifyConfig): NotifyConfig 
     else if (key === 'topic') c.topic = value;
     else if (key === 'token') c.hasToken = value === 'set';
     else if (key === 'lang' && (value === 'de' || value === 'en')) c.lang = value;
-    else if (key === 'name') c.name = value;
-    else if (key === 'url') c.url = value;
+    else if (key === 'name') {
+      c.name = value;
+      named = true;
+    } else if (key === 'url') c.url = value;
     else if (key === 'events') events = value.split(',').filter((e): e is NotifyEvent => KNOWN.has(e));
     else if (key === 'remind') c.remind = Number(value) || 0;
     else if (key === 'emergency_wait') c.emergencyWait = Number(value) || 0;
@@ -138,6 +147,8 @@ export function parseNotify(text: string, fallback: NotifyConfig): NotifyConfig 
   c.stored = !!events;
   if (events) c.events = events;
   else if (c.topic) c.events = [];
+  // an empty name has no line
+  if (events && !named) c.name = '';
   return c;
 }
 
@@ -172,6 +183,13 @@ export const validTopic = (t: string) => /^[A-Za-z0-9_-]{1,64}$/.test(t);
 export const validServer = (s: string) => /^https?:\/\/[A-Za-z0-9.:/_-]{1,200}$/.test(s.trim());
 // a bearer token as notify.cgi takes it, ntfy's own are tk_ and letters
 export const validToken = (t: string) => /^[A-Za-z0-9._~+/=-]{1,200}$/.test(t.trim());
+
+// where a topic opens: in ntfy's Android app, which subscribes to it (docs.ntfy.sh/subscribe/phone), and in a browser.
+// null for a server with a path, an ntfy:// link has no place for one
+export function topicLinks(server: string, topic: string): {app: string; web: string} | null {
+  const m = bareUrl(server).match(/^(https?):\/\/([A-Za-z0-9.:_-]+)$/);
+  return m && validTopic(topic) ? {app: `ntfy://${m[2]}/${topic}${m[1] === 'http' ? '?secure=false' : ''}`, web: `${m[0]}/${topic}`} : null;
+}
 
 // a setting notify.cgi turned down (400): its key, e.g. token or url
 export class NotifyRejected extends Error {
@@ -220,7 +238,7 @@ export interface OsNotify {
 // never saved: what's shown is the fallback, with what the OS keeps apart from the settings
 export function fromOs(r: OsNotify, fallback: NotifyConfig): NotifyConfig {
   const hidden =
-    r.topic === undefined || r.pushes === undefined
+    r.topic === undefined || r.pushes === undefined || (!r.topic && r.has_topic)
       ? {topic: !!r.has_topic, pushes: r.push_count ?? 0, ...(r.sms_count === undefined ? {} : {sms: r.sms_count})}
       : undefined;
   const more = r.events.filter((e) => !KNOWN.has(e));
@@ -255,11 +273,11 @@ export function toOs(c: NotifyConfig, api?: number) {
   const has = (key: string) => api === undefined || !NOTIFY_EVENTS.some((e) => e.key === key && 'since' in e && e.since > api);
   return {
     enabled: c.enabled,
-    server: c.server.trim().replace(/\/+$/, '') || DEFAULT_SERVER,
+    server: bareUrl(c.server) || DEFAULT_SERVER,
     topic: c.topic.trim(),
     lang: c.lang,
     name: c.name.replace(/["\\\n\r]/g, '').trim().slice(0, 40),
-    url: c.url.trim().replace(/\/+$/, ''),
+    url: bareUrl(c.url),
     events: [...c.events.filter(has), ...(c.more ?? [])],
     remind: Math.max(0, Math.round(c.remind)),
     emergency_wait: Math.max(0, Math.round(c.emergencyWait)),
@@ -310,6 +328,50 @@ export async function saveNotify(c: NotifyConfig): Promise<NotifyConfig> {
   if (res.status === 400) throw new NotifyRejected((await res.text()).trim().replace(/^bad /, ''));
   if (!res.ok) throw new Error(`notify ${res.status}`);
   return parseNotify(await res.text(), c);
+}
+
+// a change worked out from what the mower has at that moment
+export type NotifyChange = (there: NotifyConfig) => Partial<NotifyConfig>;
+
+// the password is needed and wasn't asked for
+export class PasswordNeeded extends Error {}
+
+// read afresh, changed and saved: what another device changed stays. held back by the login, the password comes before
+// the reading that counts. without a full answer nothing is changed. ask: false changes nothing where it needs the
+// password
+export async function changeNotify(
+  read: () => ReturnType<typeof loadNotify>,
+  change: NotifyChange,
+  ask = true,
+): Promise<{there: NotifyConfig; now: NotifyConfig}> {
+  if (!ask && loginOn() && !confirmedUntil()) throw new PasswordNeeded();
+  let there = await read();
+  if (there?.hidden) there = await withPassword(RPC.notifySet, read);
+  if (!there || there.hidden) throw new RpcError(RPC.notifyGet, 'timeout', 'no answer');
+  return {there, now: await saveNotify({...there, ...change(there)})};
+}
+
+// the switch turned on by hand, the only time a topic is made: whoever knows it reads along, one there is stays
+export const turnedOn: NotifyChange = (there) => ({enabled: true, ...(there.topic || there.hidden ? {} : {topic: randomTopic()})});
+
+// another device changed the server a token was typed for
+export class ServerMoved extends Error {}
+
+// the server and token fields as typed, saved together: a token only goes to the server shown beside it. null: nothing
+// new in them
+export function accessChange(shown: NotifyConfig, typed: {server?: string; token?: string}): {wrong: 'server' | 'token'} | {change: NotifyChange} | null {
+  const {server = shown.server} = typed;
+  const token = typed.token?.trim();
+  const moved = bareUrl(server) !== bareUrl(shown.server);
+  if (!moved && !token) return null;
+  if (moved && !validServer(server)) return {wrong: 'server'};
+  if (token && !validToken(token)) return {wrong: 'token'};
+  return {
+    change: (there) => {
+      if (!moved && bareUrl(there.server) !== bareUrl(shown.server)) throw new ServerMoved();
+      return {...(moved ? {server} : {}), ...(token ? {token} : {})};
+    },
+  };
 }
 
 // notify.test, to all or to one phone (its address in the box while the login is on), with the container's word for

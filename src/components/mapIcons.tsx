@@ -3,21 +3,13 @@
 // mower heads left so it stays upright. A figure (upright: true) isn't turned at all, only faces left or right.
 // A real mower from above (fit: its width over its length) fills -1..1 both ways from its back to its front: with the
 // mower's sizes set the map stretches it onto the body exactly, otherwise it's drawn that much narrower.
-// Dock icons are drawn upright in the same unit box.
-import {wheelBoxes, type ShapePart} from '@/lib/robotShape';
-import {TRON_SHAPE, TRON_WHEELS} from '@/lib/tronShape';
-import {useId} from 'react';
+// Docks are in the same unit box, signs upright, a real station (real) from above with its tower at +x. The signs of both
+// are in mapSigns.tsx.
+import {memo} from 'react';
+import {clipped, type DockLook, driving, f, fromAbove, halting, loop, type Look, move, pace, rolling, SCALING, Shaded, shade, type Stop, stops} from './iconArt';
+import * as animals from './mapAnimals';
+import * as signs from './mapSigns';
 import {OPENMOWER_EDGE, OPENMOWER_PATHS} from './openmowerArt';
-
-const mouth = (deg: number) => {
-  const a = (deg * Math.PI) / 180;
-  const x = Math.cos(a).toFixed(3);
-  const y = Math.sin(a).toFixed(3);
-  return `M0,0 L${x},${y} A1,1 0 1,1 ${x},${-y} Z`;
-};
-
-// strokes in the icon's own units, the map and the settings draw lines non-scaling
-const SCALING = {vectorEffect: 'none'} as const;
 
 // a leg from the hip at 0,0, black trousers and a brown shoe unless told otherwise, swinging while the mower drives,
 // one step cycle per half metre
@@ -43,7 +35,7 @@ const pushWheel = (cx: number, cy: number, r: number, speed: number) => (
   <g>
     <circle cx={cx} cy={cy} r={r} fill="#212121" />
     <g>
-      {speed > 0.05 && (
+      {driving(speed) && (
         <animateTransform
           attributeName="transform"
           type="rotate"
@@ -78,7 +70,8 @@ export const pushMower = (speed: number, hood = 'var(--c-mower)') => (
       strokeWidth={0.05}
       style={SCALING}
     />
-    <path d="M0.4,0.42 Q0.62,0.34 0.94,0.46" stroke="#fff" strokeOpacity={0.5} strokeWidth={0.04} fill="none" style={SCALING} />
+    <path d="M0.325,0.62 V0.52 H1 L1.005,0.62 Z" fill="#000" fillOpacity={0.18} />
+    <path d="M0.4,0.42 Q0.62,0.34 0.94,0.46" stroke="#fff" strokeOpacity={0.6} strokeWidth={0.04} fill="none" style={SCALING} />
     <rect x={0.52} y={0.2} width={0.22} height={0.09} rx={0.03} fill="#212121" />
     <circle cx={0.69} cy={0.245} r={0.018} fill="#76ff03" />
     <rect x={0.28} y={0.58} width={0.76} height={0.08} rx={0.03} fill="#263238" />
@@ -101,24 +94,20 @@ const BOX_CLIPPINGS = [
   </circle>
 ));
 
-// speed in m/s, for icons that move along with the mower, emergency while the emergency stop is active
 type MowerIcon = {
   key: string;
   label: string;
   side?: boolean;
   upright?: boolean;
   fit?: number;
-  // blades: the blade is running, as far as the mower tells (position/json)
-  // shape: how the mower looks from above where it gives that (robot_shape), for the icon of its model
-  // px: how long it's drawn on screen, where it's known
-  draw: (o?: {speed?: number; emergency?: boolean; blades?: boolean; shape?: ShapePart[] | null; px?: number}) => React.ReactNode;
+  draw: (o?: Look) => React.ReactNode;
 };
 
 // the wheel of the openmower logo is its second part, turning around its middle while the mower drives. the
 // other parts are passed through as they are
 const OPENMOWER_WHEEL = '416.751 153.017';
 const wheel = (part: number, speed: number, el: React.ReactElement, key: string) =>
-  part === 1 && speed > 0.05 ? (
+  part === 1 && driving(speed) ? (
     <g key={key}>
       <animateTransform
         attributeName="transform"
@@ -147,35 +136,27 @@ const CLIPPINGS = [
   </circle>
 ));
 
-// the yard force models OpenMower is built into, from above with their colours. Lines stay thin at any size
-const BLACK = '#262626';
-const ORANGE = '#f57c00';
-const WHEEL = '#9e9e9e';
-const SILVER = '#cfd8dc';
-const STOP = '#e53935';
 const line = {stroke: '#000', strokeWidth: 0.75, strokeOpacity: 0.6} as const;
-
-// the red stop button, blinking on an emergency stop
-const stopButton = (x: number, w: number, h: number, emergency: boolean) => (
-  <rect x={x} y={-h / 2} width={w} height={h} rx={0.05} fill={STOP} {...line}>
-    {emergency && <animate attributeName="fill" values={`${STOP};#fff;${STOP}`} dur="0.8s" repeatCount="indefinite" />}
-  </rect>
-);
-
-const rearWheels = (x: number, len: number, inner: number) => (
+// around what's black, so it shows on a dark map
+const lightEdge = {stroke: '#9aa0a6', strokeWidth: 0.75, strokeOpacity: 0.5} as const;
+const soft = {stroke: '#000', strokeWidth: 0.6, strokeOpacity: 0.25} as const;
+// the stop button, flashing white on an emergency stop
+const stopButton = (place: React.SVGProps<SVGRectElement>, look: React.SVGProps<SVGRectElement>, emergency: boolean) => (
   <>
-    <rect x={x} y={-1} width={len} height={1 - inner} rx={0.04} fill={WHEEL} {...line} />
-    <rect x={x} y={inner} width={len} height={1 - inner} rx={0.04} fill={WHEEL} {...line} />
+    <rect {...place} {...look} />
+    {emergency && (
+      <rect {...place} fill="#fff" opacity={0}>
+        <animate attributeName="opacity" values="0;1;0" dur="0.8s" repeatCount="indefinite" />
+      </rect>
+    )}
   </>
 );
-
-const soft = {stroke: '#000', strokeWidth: 0.6, strokeOpacity: 0.25} as const;
-const stopText = {
-  fill: '#fff',
-  fontFamily: 'Arial Black, Arial, Helvetica, sans-serif',
-  fontWeight: 900,
-  textAnchor: 'middle',
-} as const;
+// its word upright across a mower as wide over its length as fit, the tops of the letters to the front
+const stopWord = (fit: number, x: number, fontSize: number, letterSpacing = 0.004) => (
+  <text transform={`matrix(0 1 ${-fit} 0 ${x} 0)`} fontSize={fontSize} letterSpacing={letterSpacing} fill="#fff" fontFamily="Arial Black, Arial, Helvetica, sans-serif" fontWeight={900} textAnchor="middle">
+    STOP
+  </text>
+);
 
 type Pt = readonly [number, number];
 
@@ -183,7 +164,6 @@ type Pt = readonly [number, number];
 function outline(pts: readonly Pt[], corners: readonly number[] = []): string {
   const n = pts.length;
   const at = (i: number) => pts[(i + n) % n];
-  const f = (v: number) => +v.toFixed(3);
   let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
   for (let i = 0; i < n; i++) {
     const [a, b, c, e] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
@@ -207,16 +187,18 @@ function both(half: readonly Pt[], corners: readonly number[] = []): string {
   return outline([...half, ...right], [...corners, ...corners.filter((i) => i > 0 && i < n - 1).map((i) => 2 * n - 2 - i)]);
 }
 
-// gradients need ids of their own on the page, one inside a hidden svg would paint nothing
-function Shaded({draw}: {draw: (id: string) => React.ReactNode}) {
-  return draw(useId());
-}
-
 // the left and the right one of a part drawn for the left
 const SIDES = [1, -1];
+const Mirrored = ({children, ...look}: React.SVGProps<SVGGElement>) =>
+  SIDES.map((s) => (
+    <g key={s} transform={`scale(1 ${s})`} {...look}>
+      {children}
+    </g>
+  ));
 
 // a Classic 500B, traced from a photo from straight above. Symmetric parts as their left half from the front round to
 // the back, both() adds the right one
+const C500_FIT = 42.5 / 57;
 const C500 = {
   base: both(
     [
@@ -305,54 +287,50 @@ const C500 = {
   ),
 };
 
-function classic500(id: string, emergency: boolean) {
+function classic500(id: string, {emergency = false, speed}: Look) {
+  const tread = (more: boolean) =>
+    (more ? [-1, 0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 5]).map((i) => <rect key={i} x={-0.579 - i * 0.065} y={-0.856} width={0.03} height={0.141} rx={0.007} ry={0.009} fill="#3d3d3d" />);
   return (
     <>
       <defs>
-        <linearGradient id={id + 's'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#d9520b" />
-          <stop offset="0.2" stopColor="#f4650f" />
-          <stop offset="0.5" stopColor="#ff7016" />
-          <stop offset="0.8" stopColor="#f4650f" />
-          <stop offset="1" stopColor="#d9520b" />
-        </linearGradient>
-        <linearGradient id={id + 'h'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f96a12" />
-          <stop offset="0.5" stopColor="#ff7d26" />
-          <stop offset="1" stopColor="#f96a12" />
-        </linearGradient>
-        <linearGradient id={id + 'p'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#ff8a3a" />
-          <stop offset="0.55" stopColor="#ff8030" />
-          <stop offset="1" stopColor="#ff7a26" />
-        </linearGradient>
+        {shade(id + 's', 'across', [
+          [0, '#d9520b'],
+          [0.2, '#f4650f'],
+          [0.5, '#ff7016'],
+          [0.8, '#f4650f'],
+          [1, '#d9520b'],
+        ])}
+        {shade(id + 'h', 'across', [
+          [0, '#f96a12'],
+          [0.5, '#ff7d26'],
+          [1, '#f96a12'],
+        ])}
+        {shade(id + 'p', 'along', [
+          [0, '#ff8a3a'],
+          [0.55, '#ff8030'],
+          [1, '#ff7a26'],
+        ])}
         <radialGradient id={id + 'k'} cx="0.42" cy="0.4" r="0.7">
           <stop offset="0" stopColor="#4a4f57" />
           <stop offset="1" stopColor="#1f2226" />
         </radialGradient>
-        <linearGradient id={id + 'r'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#f23a52" />
-          <stop offset="1" stopColor="#c8132f" />
-        </linearGradient>
+        {shade(id + 'r', 'along', [
+          [0, '#f23a52'],
+          [1, '#c8132f'],
+        ])}
       </defs>
       {/* the rear wheels with their tread and the rim outside */}
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <rect x={-0.945} y={-0.902} width={0.49} height={0.208} rx={0.024} ry={0.033} fill="#232323" {...line} />
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <rect key={i} x={-0.579 - i * 0.065} y={-0.856} width={0.03} height={0.141} rx={0.007} ry={0.009} fill="#3d3d3d" />
-          ))}
-          <rect x={-0.935} y={-0.902} width={0.47} height={0.023} rx={0.008} ry={0.011} fill="#a9abad" />
-        </g>
-      ))}
+      <Mirrored>
+        <rect x={-0.945} y={-0.902} width={0.49} height={0.208} rx={0.024} ry={0.033} fill="#232323" {...line} />
+        {rolling(id + 't', <rect x={-0.935} y={-0.9} width={0.47} height={0.2} />, '0.065 0', speed, tread)}
+        <rect x={-0.935} y={-0.902} width={0.47} height={0.023} rx={0.008} ry={0.011} fill="#a9abad" />
+      </Mirrored>
       <path d={C500.base} fill="#2a2d32" {...line} />
       <path d={C500.bumper} fill="#474b52" />
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <path d={C500.fender} fill="#2e3137" {...line} />
-          <path d={C500.fenderTop} fill="#50545b" />
-        </g>
-      ))}
+      <Mirrored>
+        <path d={C500.fender} fill="#2e3137" {...line} />
+        <path d={C500.fenderTop} fill="#50545b" />
+      </Mirrored>
       <path d={C500.shell} fill={`url(#${id}s)`} {...line} />
       <path d={C500.hood} fill={`url(#${id}h)`} {...soft} />
       <path d={C500.spine} fill={`url(#${id}p)`} {...soft} />
@@ -390,22 +368,15 @@ function classic500(id: string, emergency: boolean) {
       {/* the panel at the back with the stop button */}
       <rect x={-0.999} y={-0.399} width={0.351} height={0.799} rx={0.018} ry={0.024} fill="#2b2e33" {...line} />
       <rect x={-0.89} y={-0.223} width={0.174} height={0.446} rx={0.02} ry={0.027} fill="#8f0f22" />
-      <rect x={-0.867} y={-0.207} width={0.142} height={0.413} rx={0.015} ry={0.02} fill={`url(#${id}r)`} />
-      {emergency && (
-        <rect x={-0.867} y={-0.207} width={0.142} height={0.413} rx={0.015} ry={0.02} fill="#fff" opacity={0}>
-          <animate attributeName="opacity" values="0;1;0" dur="0.8s" repeatCount="indefinite" />
-        </rect>
-      )}
+      {stopButton({x: -0.867, y: -0.207, width: 0.142, height: 0.413, rx: 0.015, ry: 0.02}, {fill: `url(#${id}r)`}, emergency)}
       {/* upright on the button: across the mower, the tops of the letters to the front */}
-      <text transform={`matrix(0 1 ${-42.5 / 57} 0 -0.839 0)`} fontSize={0.154} letterSpacing={0.004} {...stopText}>
-        STOP
-      </text>
+      {stopWord(C500_FIT, -0.839, 0.154)}
     </>
   );
 }
 
 // a John Deere Tango E5 (the same as a SABO MOWiT 500F), traced from a photo from straight above. Symmetric parts as
-// their left half from the front round to the back, both() adds the right one; vent, stripe, panel, faces and ear are
+// their left half from the front round to the back, both() adds the right one; vent, stripe, panel and faces are
 // the left ones, the right ones are drawn mirrored
 const TANGO = {
   base: both(
@@ -491,19 +462,6 @@ const TANGO = {
   ),
   handle: both([[-0.867, 0], [-0.868, -0.376], [-0.901, -0.379], [-0.953, -0.348], [-0.957, 0]], [1]),
   lip: both([[-0.959, 0], [-0.958, -0.331], [-0.985, -0.318], [-0.993, 0]]),
-  ear: outline(
-    [
-      [0.072, 0.055], [0.072, 0.078], [0.078, 0.102], [0.091, 0.122], [0.104, 0.139], [0.054, 0.156], [0.06, 0.132],
-      [0.064, 0.107], [0.061, 0.082], [0.052, 0.062],
-    ],
-    [0, 4, 5, 9],
-  ),
-  earHole: outline(
-    [
-      [0.081, 0.156], [0.068, 0.159], [0.058, 0.159], [0.054, 0.156], [0.057, 0.15], [0.065, 0.144], [0.077, 0.139],
-      [0.09, 0.136], [0.099, 0.136], [0.104, 0.139], [0.101, 0.145], [0.093, 0.151],
-    ],
-  ),
   // the warning triangles on the stickers
   warn: [
     'M-0.29,-0.322L-0.339,-0.286L-0.339,-0.358L-0.29,-0.322Z',
@@ -527,21 +485,21 @@ const TANGO_DEER = outline(
   [0, 9, 23, 24, 25, 26, 27, 28, 29, 30, 32, 41],
 );
 
-function johnDeereTango(id: string, emergency: boolean, blades: boolean) {
+function johnDeereTango(id: string, {emergency = false}: Look) {
   return (
     <>
       <defs>
-        <linearGradient id={id + 's'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#2c7a23" />
-          <stop offset="0.22" stopColor="#3b922f" />
-          <stop offset="0.5" stopColor="#46a237" />
-          <stop offset="0.78" stopColor="#3b922f" />
-          <stop offset="1" stopColor="#2c7a23" />
-        </linearGradient>
-        <linearGradient id={id + 'r'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#ef3b44" />
-          <stop offset="1" stopColor="#c4161f" />
-        </linearGradient>
+        {shade(id + 's', 'across', [
+          [0, '#2c7a23'],
+          [0.22, '#3b922f'],
+          [0.5, '#46a237'],
+          [0.78, '#3b922f'],
+          [1, '#2c7a23'],
+        ])}
+        {shade(id + 'r', 'along', [
+          [0, '#ef3b44'],
+          [1, '#c4161f'],
+        ])}
         <linearGradient id={id + 'l'} x1="1" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#a7b19a" />
           <stop offset="1" stopColor="#7d8873" />
@@ -552,13 +510,11 @@ function johnDeereTango(id: string, emergency: boolean, blades: boolean) {
       <path d={TANGO.shell} fill={`url(#${id}s)`} {...line} />
       {/* its faces: the wheel arches in the light, the side panels and the faces sloping down at the back darker, the
           hood in the middle lighter */}
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <path d={TANGO.haunch} fill="#fff" fillOpacity={0.1} />
-          <path d={TANGO.panel} fill="#000" fillOpacity={0.1} />
-          <path d={TANGO.rearFace} fill="#000" fillOpacity={0.24} />
-        </g>
-      ))}
+      <Mirrored>
+        <path d={TANGO.haunch} fill="#fff" fillOpacity={0.1} />
+        <path d={TANGO.panel} fill="#000" fillOpacity={0.1} />
+        <path d={TANGO.rearFace} fill="#000" fillOpacity={0.24} />
+      </Mirrored>
       <path d={TANGO.hood} fill="#fff" fillOpacity={0.1} {...soft} />
       <path d={TANGO.brow} fill="#fff" fillOpacity={0.28} />
       {/* the maker's badge */}
@@ -567,48 +523,19 @@ function johnDeereTango(id: string, emergency: boolean, blades: boolean) {
       <rect x={0.647} y={-0.091} width={0.099} height={0.182} rx={0.009} ry={0.013} fill="#151515" />
       <path d={TANGO_DEER} fill="#ffd400" />
       {/* the slots beside the hood's front with their silver edge, the yellow stripes along the shoulders */}
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <path d={TANGO.vent} fill="#14301a" />
-          <path d={TANGO.chrome} fill="#dfe4e8" />
-          <path d={TANGO.stripeEdge} fill="#111" />
-          <path d={TANGO.stripe} fill="#ffd400" />
-        </g>
-      ))}
-      {/* the GPS antenna, with the ears of the ogre this mower was named after, wiggling while it mows */}
+      <Mirrored>
+        <path d={TANGO.vent} fill="#14301a" />
+        <path d={TANGO.chrome} fill="#dfe4e8" />
+        <path d={TANGO.stripeEdge} fill="#111" />
+        <path d={TANGO.stripe} fill="#ffd400" />
+      </Mirrored>
+      {/* the GPS antenna */}
       <ellipse cx={0.038} cy={-0.013} rx={0.064} ry={0.086} fill="#000" fillOpacity={0.3} />
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <g>
-            {blades && (
-              <animateTransform
-                attributeName="transform"
-                type="rotate"
-                values="0 0.063 0.061;10 0.063 0.061;0 0.063 0.061"
-                dur="0.5s"
-                repeatCount="indefinite"
-              />
-            )}
-            <path d={TANGO.ear} fill="#a6cf3f" stroke="#4d6814" strokeWidth={0.6} />
-            <path d={TANGO.earHole} fill="#55741a" />
-          </g>
-        </g>
-      ))}
       <ellipse cx={0.061} cy={0} rx={0.059} ry={0.08} fill="#17191b" {...line} />
       <ellipse cx={0.066} cy={0} rx={0.047} ry={0.063} fill="#2c3034" />
       <ellipse cx={0.084} cy={-0.025} rx={0.013} ry={0.018} fill="#fff" fillOpacity={0.3} />
       {/* the console: the plate, the bezel with the stop button between the stickers, the display and keypad, the handle */}
       <path d={TANGO.plate} fill="#1c1f22" {...line} />
-      {/* and the name of the mower it was drawn from on the plate, where the real one says what it is, the same way round */}
-      <text
-        transform={`matrix(0 -1 ${53.5 / 77.5} 0 -0.042 0)`}
-        fontSize={0.15}
-        letterSpacing={0.004}
-        {...stopText}
-        fill="#ffd400"
-      >
-        Shrek
-      </text>
       <path d={TANGO.bezel} fill="#6d7479" {...line} />
       <path d={TANGO.bezelTop} fill="#a9afb4" />
       <g fill="#1b1d20">
@@ -621,25 +548,8 @@ function johnDeereTango(id: string, emergency: boolean, blades: boolean) {
         <rect x={-0.444} y={0.141} width={0.181} height={0.24} rx={0.008} ry={0.01} />
       </g>
       <path d={TANGO.warn} fill="none" stroke="#000" strokeWidth={0.5} />
-      <rect
-        x={-0.454}
-        y={-0.091}
-        width={0.206}
-        height={0.182}
-        rx={0.017}
-        ry={0.023}
-        fill={`url(#${id}r)`}
-        stroke="#7d0d14"
-        strokeWidth={0.75}
-      />
-      {emergency && (
-        <rect x={-0.454} y={-0.091} width={0.206} height={0.182} rx={0.017} ry={0.023} fill="#fff" opacity={0}>
-          <animate attributeName="opacity" values="0;1;0" dur="0.8s" repeatCount="indefinite" />
-        </rect>
-      )}
-      <text transform={`matrix(0 1 ${-53.5 / 77.5} 0 -0.365 0)`} fontSize={0.055} letterSpacing={0.002} {...stopText}>
-        STOP
-      </text>
+      {stopButton({x: -0.454, y: -0.091, width: 0.206, height: 0.182, rx: 0.017, ry: 0.023}, {fill: `url(#${id}r)`, stroke: '#7d0d14', strokeWidth: 0.75}, emergency)}
+      {stopWord(53.5 / 77.5, -0.365, 0.055, 0.002)}
       <rect x={-0.839} y={-0.379} width={0.326} height={0.758} rx={0.021} ry={0.028} fill="#25282c" {...line} />
       <rect x={-0.735} y={-0.212} width={0.125} height={0.357} rx={0.008} ry={0.01} fill={`url(#${id}l)`} {...soft} />
       <g fill="#9aa0a5">
@@ -662,6 +572,7 @@ function johnDeereTango(id: string, emergency: boolean, blades: boolean) {
 
 // a black NX60 with the Punisher skull on its front, traced from photos from above. Fin, scoop and wing are the left
 // ones, the right ones are drawn mirrored. The skull is upright seen from the front, its teeth to the front
+const NX_FIT = 41 / 61;
 const NX60 = {
   skirt: both(
     [
@@ -755,55 +666,53 @@ const NX60 = {
     outline([[0.818, 0.037], [0.81, 0.028], [0.812, 0.005], [0.84, 0.005]], [0, 1, 2, 3]),
 };
 
-function punisherNx60(id: string, emergency: boolean) {
+function punisherNx60(id: string, {emergency = false}: Look) {
   return (
     <>
       <defs>
-        <linearGradient id={id + 's'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#26282b" />
-          <stop offset="0.22" stopColor="#36383c" />
-          <stop offset="0.5" stopColor="#3d4044" />
-          <stop offset="0.78" stopColor="#36383c" />
-          <stop offset="1" stopColor="#26282b" />
-        </linearGradient>
-        <linearGradient id={id + 'h'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#3b3e42" />
-          <stop offset="0.5" stopColor="#4a4d52" />
-          <stop offset="1" stopColor="#3b3e42" />
-        </linearGradient>
-        <linearGradient id={id + 'f'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#55585e" />
-          <stop offset="1" stopColor="#36393d" />
-        </linearGradient>
-        <linearGradient id={id + 'l'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#4e5156" />
-          <stop offset="1" stopColor="#43464b" />
-        </linearGradient>
+        {shade(id + 's', 'across', [
+          [0, '#26282b'],
+          [0.22, '#36383c'],
+          [0.5, '#3d4044'],
+          [0.78, '#36383c'],
+          [1, '#26282b'],
+        ])}
+        {shade(id + 'h', 'across', [
+          [0, '#3b3e42'],
+          [0.5, '#4a4d52'],
+          [1, '#3b3e42'],
+        ])}
+        {shade(id + 'f', 'along', [
+          [0, '#55585e'],
+          [1, '#36393d'],
+        ])}
+        {shade(id + 'l', 'along', [
+          [0, '#4e5156'],
+          [1, '#43464b'],
+        ])}
         <linearGradient id={id + 'g'} x1="1" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#2a3138" />
           <stop offset="1" stopColor="#121519" />
         </linearGradient>
-        <linearGradient id={id + 'r'} x1="1" y1="0" x2="0" y2="0">
-          <stop offset="0" stopColor="#ee3049" />
-          <stop offset="1" stopColor="#c0152e" />
-        </linearGradient>
+        {shade(id + 'r', 'along', [
+          [0, '#ee3049'],
+          [1, '#c0152e'],
+        ])}
         <radialGradient id={id + 'k'} cx="0.6" cy="0.4" r="0.7">
           <stop offset="0" stopColor="#74777c" />
           <stop offset="1" stopColor="#3a3d41" />
         </radialGradient>
       </defs>
-      {/* the skirt all round, with a light edge so the black mower shows on a dark map */}
-      <path d={NX60.skirt} fill="#17181a" stroke="#9aa0a6" strokeWidth={0.75} strokeOpacity={0.5} />
+      {/* the skirt all round */}
+      <path d={NX60.skirt} fill="#17181a" {...lightEdge} />
       <path d={NX60.shell} fill={`url(#${id}s)`} {...line} />
       <path d={NX60.hood} fill={`url(#${id}h)`} {...soft} />
       {/* the skull, faded like the real one */}
       <path d={NX60.skull} fill="#dfe2e6" fillOpacity={0.4} fillRule="evenodd" />
-      {SIDES.map((s) => (
-        <g key={s} transform={`scale(1 ${s})`}>
-          <path d={NX60.fin} fill={`url(#${id}f)`} {...line} />
-          <path d={NX60.scoop} fill="#0f1012" />
-        </g>
-      ))}
+      <Mirrored>
+        <path d={NX60.fin} fill={`url(#${id}f)`} {...line} />
+        <path d={NX60.scoop} fill="#0f1012" />
+      </Mirrored>
       {/* the ridge round the back of the lid */}
       <path
         d="M0.088,-0.712C0.024,-0.702 -0.191,-0.675 -0.296,-0.65C-0.401,-0.625 -0.485,-0.607 -0.542,-0.564C-0.6,-0.52 -0.622,-0.483 -0.641,-0.389C-0.66,-0.295 -0.658,-0.13 -0.658,0C-0.658,0.13 -0.66,0.295 -0.641,0.389C-0.622,0.483 -0.6,0.52 -0.542,0.564C-0.485,0.607 -0.401,0.625 -0.296,0.65C-0.191,0.675 0.024,0.702 0.088,0.712"
@@ -823,25 +732,8 @@ function punisherNx60(id: string, emergency: boolean) {
       <path d="M-0.337,-0.214 L-0.089,-0.058 L-0.089,0.019 L-0.337,-0.136Z" fill="#fff" fillOpacity={0.07} />
       {/* the stop button in its well */}
       <rect x={-0.627} y={-0.319} width={0.238} height={0.638} rx={0.03} ry={0.043} fill="#18191b" />
-      <rect
-        x={-0.604}
-        y={-0.286}
-        width={0.195}
-        height={0.572}
-        rx={0.027}
-        ry={0.039}
-        fill={`url(#${id}r)`}
-        stroke="#7d0d1d"
-        strokeWidth={0.75}
-      />
-      {emergency && (
-        <rect x={-0.604} y={-0.286} width={0.195} height={0.572} rx={0.027} ry={0.039} fill="#fff" opacity={0}>
-          <animate attributeName="opacity" values="0;1;0" dur="0.8s" repeatCount="indefinite" />
-        </rect>
-      )}
-      <text transform={`matrix(0 1 ${-41 / 61} 0 -0.552 0)`} fontSize={0.187} letterSpacing={0.004} {...stopText}>
-        STOP
-      </text>
+      {stopButton({x: -0.604, y: -0.286, width: 0.195, height: 0.572, rx: 0.027, ry: 0.039}, {fill: `url(#${id}r)`, stroke: '#7d0d1d', strokeWidth: 0.75}, emergency)}
+      {stopWord(NX_FIT, -0.552, 0.187)}
       {/* the knob at the back, the two sensors at the front */}
       <ellipse cx={-0.792} cy={0} rx={0.077} ry={0.109} fill="#1b1c1e" {...line} />
       <ellipse cx={-0.77} cy={0} rx={0.068} ry={0.097} fill={`url(#${id}k)`} />
@@ -853,190 +745,453 @@ function punisherNx60(id: string, emergency: boolean) {
   );
 }
 
-// an Airseekers Tron from above: drawn from its parts where the mower gives them (robot_shape) over its drive wheels,
-// else from a photo, with fewer details when small. Its emergency stop as a red ring around it
-const TRON_COLORS: Record<string, string> = {
-  body: '#2f3236', tire: '#1b1d20', caster: '#1b1d20', bumper: '#3b3f45', handle: '#33373c', sensor: '#33373c', button: '#e0393e',
-  hood_left: '#d0d3d6', hood_right: '#d0d3d6', lid: '#d0d3d6', keys: '#eceef0',
-};
-const TRON_LIGHT = new Set(['hood_left', 'hood_right', 'lid', 'keys']);
-const TRON_EDGE = {stroke: '#9aa0a6', strokeWidth: 0.75, strokeOpacity: 0.5} as const;
-const {wheel_left: tireLeft, wheel_right: tireRight} = wheelBoxes(TRON_WHEELS.track, TRON_WHEELS.wheel_radius, TRON_WHEELS.wheel_width);
-
-// the parts in the icon's frame: the whole length -1 to 1 along x ahead, the width -1 to 1 (scaled by fit), svg's y down
-function tronParts(shape: ShapePart[]) {
-  const parts = [{id: 'tire_left', kind: 'tire', points: tireLeft}, {id: 'tire_right', kind: 'tire', points: tireRight}, ...shape];
-  const all = parts.flatMap((p) => p.points);
-  const [x0, x1] = [Math.min(...all.map(([x]) => x)), Math.max(...all.map(([x]) => x))];
-  const [mid, half, across] = [(x0 + x1) / 2, (x1 - x0) / 2, Math.max(...all.map(([, y]) => Math.abs(y)))];
-  const d = (pts: [number, number][]) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${((x - mid) / half).toFixed(4)},${(-y / across).toFixed(4)}`).join('') + 'Z';
-  return {fit: across / half, parts: parts.map((p) => ({id: p.id, kind: p.kind, d: d(p.points)}))};
-}
-// its proportions as measured
-const TRON_FIT = tronParts(TRON_SHAPE).fit;
-// the mower's own shape stays the same object while the marker draws again with every pose
-const tronDrawn = new WeakMap<ShapePart[], ReturnType<typeof tronParts>>();
-
-function tronFromParts(shape: ShapePart[]) {
-  const drawn = tronDrawn.get(shape) ?? tronParts(shape);
-  tronDrawn.set(shape, drawn);
-  return drawn.parts.map(({id, kind, d}) => {
-    const light = TRON_LIGHT.has(id);
-    const edge = light ? {stroke: '#a6aaaf', strokeWidth: 0.75} : kind === 'tire' || kind === 'body' || kind === 'bumper' ? TRON_EDGE : soft;
-    return <path key={id} d={d} fill={TRON_COLORS[id] ?? TRON_COLORS[kind] ?? TRON_COLORS.body} strokeLinejoin="round" {...edge} />;
-  });
-}
-
-// the drawing's units: 1100 wide with its middle at 550, the bar's front at 97 and the back at 1576, front up
-const TRON_ART = `matrix(0 ${1 / 520} ${-1 / 739.5} 0 ${836.5 / 739.5} ${-550 / 520})`;
-const TRON_BODY = '330,230 300,440 160,555 118,600 92,880 120,1005 232,1062 232,1500 300,1546 800,1546 868,1500 868,1062 980,1005 1008,880 982,600 940,555 800,440 770,230';
-const TRON_BAR = 'M125,198 L292,97 H818 L998,205 L978,232 L800,132 H310 L150,230 Z';
-const TRON_SHELL = 'M375,208 H735 Q765,208 767,240 L776,560 V1495 Q776,1550 720,1552 H378 Q320,1550 320,1495 V560 L343,240 Q347,208 375,208 Z';
-const TRON_CASTERS = ['translate(206 340) rotate(12) scale(1 1.1)', 'translate(894 340) rotate(-12) scale(1 1.1)'];
-const TRON_TIRES = [30, 858];
-// lines that scale with the drawing
-const art = (width: number) => ({strokeWidth: width, style: SCALING});
-
-function tronArt(id: string, small: boolean) {
-  if (small)
-    return (
-      <g transform={TRON_ART}>
-        <polygon points={TRON_BODY} fill="#2f3236" />
-        <path d={TRON_BAR} fill="#3b3f45" />
-        {TRON_CASTERS.map((t) => (
-          <rect key={t} transform={t} x={-62} y={-150} width={124} height={300} rx={56} fill="#1b1d20" />
-        ))}
-        {TRON_TIRES.map((x) => (
-          <rect key={x} x={x} y={1065} width={212} height={470} rx={46} fill="#1b1d20" />
-        ))}
-        <path d={TRON_SHELL} fill="#d0d3d6" />
-        <rect x={425} y={160} width={245} height={255} rx={26} fill="#33373c" />
-        <rect x={463} y={662} width={165} height={80} rx={22} fill="#e0393e" />
-      </g>
-    );
-  // two lugs of a tread, the second dx further and dy lower
-  const tread = (x: number, dx: number, dy: number, w: number, h: number, rx: number, fill: string) => (
-    <>
-      <rect x={x} y={6} width={w} height={h} rx={rx} fill={fill} />
-      <rect x={x + dx} y={6 + dy} width={w} height={h} rx={rx} fill={fill} />
-    </>
-  );
-  const side = (
-    <>
-      <polygon points="120,600 300,470 332,470 332,1062 234,1062 128,1008 100,880" fill="#26292c" />
-      <polygon points="150,880 228,680 262,880 228,1000" fill="#1a1c1f" />
-      <polygon points="258,560 300,515 300,770" fill="#1a1c1f" />
-      <polygon points="280,985 300,930 300,1050" fill="#1a1c1f" />
-      <path
-        d="M312,470 L120,600 L100,880 L128,1008 L234,1062 M300,500 L132,880 L234,1058 M300,500 L228,680 L300,880 L228,1000 L300,1060 M228,680 L150,880 L228,1000"
-        stroke="#4d5258"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        {...art(9)}
-      />
-    </>
-  );
-  return (
-    <g transform={TRON_ART}>
-      <defs>
-        <linearGradient id={id + 'shell'} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#b4b8bc" />
-          <stop offset="0.18" stopColor="#d2d5d8" />
-          <stop offset="0.55" stopColor="#dcdee0" />
-          <stop offset="0.85" stopColor="#ccd0d3" />
-          <stop offset="1" stopColor="#aeb2b6" />
-        </linearGradient>
-        <linearGradient id={id + 'chassis'} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#3a3e43" />
-          <stop offset="0.3" stopColor="#2a2d31" />
-          <stop offset="0.7" stopColor="#2a2d31" />
-          <stop offset="1" stopColor="#3a3e43" />
-        </linearGradient>
-        <linearGradient id={id + 'handle'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#4a4f55" />
-          <stop offset="0.25" stopColor="#33373c" />
-          <stop offset="1" stopColor="#2b2e32" />
-        </linearGradient>
-        <linearGradient id={id + 'stop'} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#f45a61" />
-          <stop offset="1" stopColor="#d9333c" />
-        </linearGradient>
-        <linearGradient id={id + 'tire'} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#2c2f33" />
-          <stop offset="0.5" stopColor="#1b1d20" />
-          <stop offset="1" stopColor="#2c2f33" />
-        </linearGradient>
-        {TRON_TIRES.map((x) => (
-          <pattern key={x} id={`${id}tread${x}`} x={x} y={1065} width={212} height={46} patternUnits="userSpaceOnUse">
-            {tread(10, 100, 23, 92, 16, 4, '#34383d')}
-          </pattern>
-        ))}
-        <pattern id={id + 'treadF'} x={-62} y={-150} width={124} height={30} patternUnits="userSpaceOnUse">
-          {tread(8, 62, 0, 46, 14, 5, '#3a3e43')}
-        </pattern>
-      </defs>
-      <polygon points={TRON_BODY} fill={`url(#${id}chassis)`} />
-      {side}
-      <g transform="translate(1100 0) scale(-1 1)">{side}</g>
-      <path d={TRON_BAR} fill="#3b3f45" />
-      <path d="M292,97 H818" stroke="#565b62" {...art(5)} />
-      <ellipse cx={292} cy={338} rx={46} ry={58} fill="#3a3e43" />
-      <ellipse cx={808} cy={338} rx={46} ry={58} fill="#3a3e43" />
-      {TRON_CASTERS.map((t) => (
-        <g key={t} transform={t}>
-          <rect x={-62} y={-150} width={124} height={300} rx={56} fill={`url(#${id}tire)`} />
-          <rect x={-62} y={-150} width={124} height={300} rx={56} fill={`url(#${id}treadF)`} />
-          <rect x={-10} y={-140} width={20} height={280} rx={10} fill="#1c1e21" />
-          <circle cx={0} cy={0} r={26} fill="#4a4f55" />
-        </g>
-      ))}
-      {TRON_TIRES.map((x) => (
-        <g key={x}>
-          <rect x={x} y={1065} width={212} height={470} rx={46} fill={`url(#${id}tire)`} />
-          <rect x={x} y={1065} width={212} height={470} rx={46} fill={`url(#${id}tread${x})`} />
-          <rect x={x === 30 ? 206 : 864} y={1110} width={30} height={380} rx={10} fill="#26292d" />
-        </g>
-      ))}
-      <rect x={330} y={1480} width={450} height={96} rx={34} fill="#232629" />
-      <path d="M362,218 Q362,124 452,122 H658 Q748,124 748,218" stroke="#9fa4a9" fill="none" {...art(28)} />
-      <path d={TRON_SHELL} fill={`url(#${id}shell)`} />
-      <path d="M343,240 L320,560 V1495" stroke="#eef0f2" fill="none" opacity={0.7} {...art(5)} />
-      <rect x={425} y={160} width={245} height={255} rx={26} fill={`url(#${id}handle)`} />
-      <rect x={436} y={168} width={223} height={22} rx={11} fill="#5a5f66" opacity={0.7} />
-      <rect x={525} y={468} width={50} height={18} rx={9} fill="#1d1f22" />
-      <circle cx={541} cy={477} r={3.5} fill="#7a7f86" />
-      <circle cx={559} cy={477} r={3.5} fill="#7a7f86" />
-      <rect x={463} y={667} width={165} height={82} rx={22} fill="#9e1f26" />
-      <rect x={463} y={662} width={165} height={80} rx={22} fill={`url(#${id}stop)`} />
-      <text x={546} y={718} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={44} fontWeight={800} fill="#c12a33" letterSpacing={1}>
-        STOP
-      </text>
-      <rect x={470} y={833} width={150} height={48} rx={9} fill="#eceef0" stroke="#a6aaaf" {...art(2)} />
-      <path d="M520,836 V878 M570,836 V878" stroke="#a6aaaf" {...art(2)} />
-      <circle cx={495} cy={857} r={10} fill="none" stroke="#6b7077" {...art(2.5)} />
-      <path d="M538,849 L550,857 L538,865 Z M553,849 V865" fill="#6b7077" stroke="#6b7077" {...art(2)} />
-      <path d="M586,860 L595,850 L604,860 V867 H586 Z" fill="none" stroke="#6b7077" strokeLinejoin="round" {...art(2.5)} />
-      <path d="M368,1342 V1420 Q368,1450 398,1450 H688 Q716,1450 716,1420 V1342" stroke="#eef0f2" fill="none" strokeLinecap="round" {...art(12)} />
-      <path d="M378,1342 V1418 Q378,1440 400,1440 H686 Q706,1440 706,1418 V1342" stroke="#a6aaaf" fill="none" {...art(3)} />
-      <text x={538} y={1372} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={30} fontWeight={700} fill="#4a4e54" letterSpacing={3}>
-        <tspan fontWeight={400} fill="#7a7f86">
-          AIR
-        </tspan>
-        SEEKERS
-      </text>
-    </g>
-  );
-}
-
-// below this many pixels long the photo's details don't show
+// an Airseekers Tron from above, in mm: its parts where they were measured (lib/tronShape.ts), their looks from photos.
+// x to the right of the middle, y back from the front of the bar. With fewer details when small, its emergency stop as a red ring around it
+const TRON_SIZE = {width: 470, length: 715.5};
+const TRON_FIT = TRON_SIZE.width / TRON_SIZE.length;
+const TRON_ART = `matrix(0 ${2 / TRON_SIZE.width} ${-2 / TRON_SIZE.length} 0 1 0)`;
+// both sides, drawn for the right one
+const TRON_SIDES = ['', 'scale(-1 1)'];
+// below this many pixels long the details don't show
 const TRON_DETAIL_PX = 40;
 
-function airseekersTron(id: string, emergency: boolean, shape: ShapePart[] | null | undefined, px: number | undefined) {
+const TRON_TREAD = 23.6;
+const tronTread = (rows: number) =>
+  Array.from({length: rows}, (_, i) => 500 + i * TRON_TREAD)
+    .map((y, i) => `M167,${y}l19,3l14,6v7l-16,-5l-17,-2Z` + (i < rows - 1 ? `M229,${y + 11}l-19,3l-14,6v6l16,-4l17,-2Z` : ''))
+    .join('');
+const TRON = {
+  body: 'M0,43H60L100,133L150,211L203,227L222,413L197,481L160,495V558H172V648H104V663H-104V648H-172V558H-160V495L-197,481L-222,413L-203,227L-150,211L-100,133L-60,43Z',
+  bar: 'M-132,0H-62L-56,3H56L62,0H132Q140,0 146,4L215,50Q223,56 219,64Q216,71 208,68L140,38Q128,30 112,30H-112Q-128,30 -140,38L-208,68Q-216,71 -219,64Q-223,56 -215,50L-146,4Q-140,0 -132,0Z',
+  barEdge: 'M-209,52L-143,8Q-138,5 -130,4.5H-64L-57,7.5H57L64,4.5H130Q138,5 143,8L209,52',
+  // the handle in front and the step it goes around
+  handle: 'M-52,22H52Q72,22 76,42L92,140H69L56,56Q54,46 44,46H-44Q-54,46 -56,56L-69,140H-92L-76,42Q-72,22 -52,22Z',
+  step: 'M-62,34H62L74,140H-74Z',
+  ribs: 'M-50,62H50M-52,72H52M-53,82H53M-54,92H54M-55,102H55M-56,112H56',
+  // the frame around the lid, a handle at the back
+  frame: 'M-98,168Q-96,150 -84,144H84Q96,150 98,168L108,300L110,640Q110,706 52,706H-52Q-110,706 -110,640L-108,300ZM-78,640Q-84,688 -46,688H46Q84,688 78,640Z',
+  lid: 'M-80,151H80Q87,151 87,160L85,250Q85,265 86,290L88,560V606Q88,648 46,648H-46Q-88,648 -88,606V560L-86,290Q-85,265 -85,250L-87,160Q-87,151 -80,151Z',
+  lights: 'M-67,562V590Q-67,622 -35,622H35Q67,622 67,590V562',
+  // the lattice beside the lid and its openings
+  lattice: 'M94,160L116,172Q122,175 127,180L200,232Q206,236 207,243L222,408Q223,415 220,421L201,474Q198,481 191,484L160,496L118,520L94,500Z',
+  openings: 'M147,212L189,243Q194,247 195,253L206,352L166,300ZM160,316L207,404Q209,410 206,416L190,463Q187,470 180,468L149,474ZM121,205L153,276Q156,283 154,290L143,318L119,240ZM133,330L144,366L137,462L121,484L119,372Z',
+  below: 'M156,232L186,254L195,326ZM166,344L197,406L183,452L159,458Z',
+  latticeEdge: 'M118,176L199,234Q204,238 205,244L220,409Q221,415 218,421L199,473Q196,479 190,482L160,494',
+  struts: 'M116,186L159,281Q162,288 159,296L148,322L152,480M159,293L212,392',
+  // what the wheels sit on
+  mounts: 'M84,126L118,103L150,108L156,146L138,190L92,196ZM104,566L140,572H176V634H140L104,640Z',
+  tire: 'M178,491H216Q226,497 227,520V686Q226,709 216,715H178Q169,709 168,686V520Q169,497 178,491Z',
+  tread: tronTread(9),
+  rollingTread: tronTread(11),
+  keys: 'M-22.5,404.5A5,5 0 1 0 -15.5,404.5M-19,402V407.5M-5.4,408a5.4,5.4 0 1 0 10.8,0a5.4,5.4 0 1 0 -10.8,0M-1.8,405.4L1.4,408L-1.8,410.6ZM2.6,405.4V410.6M13.6,407.2L19,402.6L24.4,407.2M15,406.6V413H23V406.6',
+};
+
+// a front wheel is a ring of rollers, each a barrel with rows of lugs
+const roller = (long: number, wide: number, rows: number) => {
+  const f = (v: number) => +v.toFixed(1);
+  const [h, b, e] = [long / 2, wide / 2, wide * 0.27];
+  const lugs = Array.from({length: rows}, (_, i) => {
+    const at = -h + (long * (i + 0.5)) / rows;
+    const half = b * (1 - 0.32 * (at / h) ** 2);
+    return [[-0.82, -0.36], [-0.2, 0.26], [0.42, 0.84]].map(([from, to]) => `M${f(half * from)},${f(at)}H${f(half * to)}`).join('');
+  });
+  return {
+    barrel: `M${f(-e)},${-h}H${f(e)}C${b},${f(-h * 0.62)} ${b},${f(h * 0.62)} ${f(e)},${h}H${f(-e)}C${-b},${f(h * 0.62)} ${-b},${f(-h * 0.62)} ${f(-e)},${-h}Z`,
+    lugs: lugs.join(''),
+    lug: f((long / rows) * 0.4),
+  };
+};
+const TRON_WHEEL = 'translate(169 125) rotate(-26)';
+const placed = (x: number, y: number, turn: number, shape: ReturnType<typeof roller>) => ({at: `translate(${x} ${y}) rotate(${turn})`, shape});
+// the lower ones, then the three on top
+const TRON_ROLLERS = {
+  under: [placed(-15, -52, 16, roller(44, 27, 3)), placed(-19, 0, 0, roller(40, 27, 3)), placed(-15, 52, -16, roller(44, 27, 3))],
+  over: [placed(1, -65, -15, roller(50, 38, 4)), placed(1, 65, 15, roller(50, 38, 4)), placed(8, 0, 0, roller(62, 43, 5))],
+};
+// one of those on top going round, and where they are on their way (x, y, turn): from the front to below at the back
+const TRON_ROLLER = roller(58, 41, 5);
+const TRON_ROUND = [
+  [-7, -122, -32],
+  [1, -65, -15],
+  [8, 0, 0],
+  [1, 65, 15],
+  [-7, 122, 32],
+] as const;
+
+// a line as wide as its part, it scales with the drawing
+const art = (stroke: string, width: number, opacity?: number) =>
+  ({stroke, strokeWidth: width, strokeOpacity: opacity, strokeLinecap: 'round', strokeLinejoin: 'round', style: SCALING}) as const;
+// a light edge so the dark mower shows on a dark map
+const TRON_EDGE = {stroke: '#b4bbc2', strokeWidth: 0.6, strokeOpacity: 0.7} as const;
+
+const tronSmall = (id: string, speed?: number) => (
+  <>
+    <path d={TRON.body} fill="#2b2f34" {...TRON_EDGE} />
+    {TRON_SIDES.map((side) => (
+      <g key={side} transform={side}>
+        <path d="M94,160L124,176L205,234L222,413L197,481L118,518L94,500Z" fill="#525a62" />
+        <path d="M150,226L187,250L199,345ZM158,328L202,408L184,464L152,474Z" fill="#111315" />
+        <rect x={167} y={490} width={66} height={226} rx={17} fill="#1a1d20" {...TRON_EDGE} />
+        {rolling(id + 't', <rect x={167} y={492} width={66} height={222} rx={17} />, '0 -52', speed, (more) => (
+          <path d={`M172,528L228,542M172,580L228,594M172,632L228,646M172,684L228,698${more ? 'M172,736L228,750' : ''}`} {...art('#5a626a', 11)} />
+        ))}
+        <g transform={TRON_WHEEL}>
+          <rect x={-24} y={-98} width={52} height={196} rx={24} fill="#1a1d20" {...TRON_EDGE} />
+          {rolling(id + 'f', <rect x={-24} y={-96} width={52} height={192} rx={24} />, '0 -66', speed, (more) => (
+            <path d={`M-17,-33H22M-17,33H22${more ? 'M-17,99H22' : ''}`} {...art('#6a727a', 12)} />
+          ))}
+        </g>
+      </g>
+    ))}
+    <path d={TRON.handle} fill="#4a5159" />
+    <path d={TRON.step} fill="#17191c" />
+    <path d={TRON.bar} fill="#646c75" {...TRON_EDGE} />
+    <path d={TRON.frame} fillRule="evenodd" fill="#3a4046" {...TRON_EDGE} />
+    <path d={TRON.lid} fill="#e2e5e7" />
+    <rect x={-50} y={130} width={100} height={98} rx={14} fill="#24282c" />
+    <rect x={-44} y={304} width={88} height={58} rx={15} fill="#f0303b" />
+  </>
+);
+
+// from one side to the other (across: x here) or from the front to the back (along: y)
+const TRON_SHADES: [string, 'across' | 'along', Stop[]][] = [
+  ['lid', 'across', [[0, '#8f959b'], [0.09, '#c3c8cc'], [0.32, '#e4e7e9'], [0.62, '#dde0e3'], [0.91, '#bcc1c6'], [1, '#868c92']]],
+  ['ends', 'along', [[0, '#5b6268', 0.5], [0.1, '#5b6268', 0.12], [0.25, '#fff', 0.1], [0.85, '#6a7076', 0.04], [1, '#5b6268', 0.35]]],
+  ['body', 'across', [[0, '#3b4046'], [0.35, '#24272b'], [0.65, '#24272b'], [1, '#3b4046']]],
+  ['lattice', 'across', [[0, '#31363b'], [0.6, '#434950'], [1, '#565e66']]],
+  ['frame', 'across', [[0, '#575e66'], [0.09, '#3a3f45'], [0.5, '#454b52'], [0.91, '#3a3f45'], [1, '#575e66']]],
+  ['bar', 'along', [[0, '#6a727b'], [0.25, '#4d545b'], [1, '#363b41']]],
+  ['camera', 'along', [[0, '#565d65'], [0.14, '#3c4248'], [0.84, '#2b2f34'], [1, '#191c1f']]],
+  ['stop', 'along', [[0, '#ff5a60'], [0.5, '#ee2f3a'], [1, '#d31f2c']]],
+  ['tire', 'across', [[0, '#0f1113'], [0.45, '#2d3135'], [1, '#0f1113']]],
+  ['roller', 'across', [[0, '#121416'], [0.55, '#3a3f45'], [1, '#1a1d20']]],
+  ['mount', 'along', [[0, '#2a2e33'], [0.4, '#555c64'], [1, '#1e2125']]],
+];
+
+function tronDetailed(id: string, speed?: number) {
+  const paint = (name: string) => `url(#${id}${name})`;
+  const drum = ({barrel, lugs, lug}: typeof TRON_ROLLER) => (
+    <>
+      <path d={barrel} fill={paint('roller')} {...art('#08090a', 1.4)} />
+      <path d={lugs} fill="none" {...art('#646c75', lug, 0.6)} strokeLinecap="butt" />
+    </>
+  );
+  const rollers = (list: typeof TRON_ROLLERS.over) =>
+    list.map(({at, shape}) => (
+      <g key={at} transform={at}>
+        {drum(shape)}
+      </g>
+    ));
+  // the rollers on top going round to the front, the last one coming up from below
+  const turning = () => {
+    const dur = pace(speed, 0.14);
+    return TRON_ROUND.slice(1).map(([x, y, turn], i) => {
+      const [nx, ny, next] = TRON_ROUND[i];
+      return (
+        <g key={y}>
+          {move('translate', `${x} ${y};${nx} ${ny}`, dur)}
+          <g>
+            {move('rotate', `${turn};${next}`, dur)}
+            {drum(TRON_ROLLER)}
+          </g>
+        </g>
+      );
+    });
+  };
   return (
     <>
-      {shape?.length ? tronFromParts(shape) : tronArt(id, px !== undefined && px < TRON_DETAIL_PX)}
-      {emergency && <ellipse rx={1.08} ry={1.08} fill="none" stroke="var(--error)" strokeOpacity={0.7} strokeWidth={2.5} />}
+      <defs>
+        {TRON_SHADES.map(([name, way, list]) => (
+          <linearGradient key={name} id={id + name} x1="0" y1="0" x2={way === 'across' ? 1 : 0} y2={way === 'along' ? 1 : 0}>
+            {stops(list)}
+          </linearGradient>
+        ))}
+      </defs>
+      <path d={TRON.body} fill={paint('body')} {...art('#8b939b', 2, 0.5)} />
+      {/* the wheels and the lattice are under the handle, the bar and the lid's frame */}
+      <path d={TRON.step} fill="#191b1e" />
+      <path d={TRON.ribs} fill="none" {...art('#4a5057', 4)} />
+      {TRON_SIDES.map((side) => (
+        <g key={side} transform={side}>
+          <path d={TRON.mounts} fill={paint('mount')} />
+          <rect x={219} y={558} width={16} height={90} rx={6} fill="#3a3f45" />
+          <path d={TRON.tire} fill={paint('tire')} {...art('#060708', 1.5)} />
+          {rolling(id + 't', <path d={TRON.tire} />, `0 ${-TRON_TREAD}`, speed, (more) => (
+            <path d={more ? TRON.rollingTread : TRON.tread} fill="#454b51" />
+          ))}
+          <path d="M198,493V713" {...art('#0b0c0d', 1.2, 0.6)} />
+          <g transform={TRON_WHEEL}>
+            {rollers(TRON_ROLLERS.under)}
+            <ellipse cx={-9} cy={0} rx={20} ry={58} fill="#1b1e21" />
+            <ellipse cx={-12} cy={0} rx={14} ry={42} fill="#33383e" />
+            <path d="M-2,-78Q15,0 -2,78" fill="none" {...art('#565d65', 15)} />
+            {driving(speed) ? clipped(id + 'f', <rect x={-40} y={-93} width={80} height={186} rx={26} />, turning()) : rollers(TRON_ROLLERS.over)}
+          </g>
+          <path d={TRON.openings} fill="#0c0e0f" />
+          <path d={TRON.below} fill="#25292d" />
+          <path d={TRON.lattice + TRON.openings} fillRule="evenodd" fill={paint('lattice')} />
+          <path d={TRON.openings} fill="none" {...art('#0a0b0c', 2.6)} />
+          <path d={TRON.latticeEdge} fill="none" {...art('#98a0a8', 2.2, 0.8)} />
+          <path d={TRON.struts} fill="none" {...art('#7e868f', 2.4, 0.7)} />
+        </g>
+      ))}
+      <path d={TRON.handle} fill={paint('bar')} {...art('#7d858e', 1.3)} />
+      <path d={TRON.bar} fill={paint('bar')} {...art('#8d959e', 1.5)} />
+      <path d={TRON.barEdge} fill="none" {...art('#b3bac1', 2, 0.7)} />
+      <path d={TRON.frame} fillRule="evenodd" fill={paint('frame')} {...art('#798189', 1.5)} />
+      <path d="M-64,657H64L58,675H-58Z" fill="#1d2023" />
+      {/* the front with its two lights, the lid with its shadow on the frame */}
+      <path d="M-76,150Q-76,127 -56,125H56Q76,127 76,150Z" fill="#1c1f22" {...art('#59616a', 1.4)} />
+      <path d="M-79,152Q-79,134 -68,128M79,152Q79,134 68,128" fill="none" {...art('#eef1f3', 4)} />
+      <path d={TRON.lid} transform="translate(0 4)" fill="#000" fillOpacity={0.4} />
+      <path d={TRON.lid} fill={paint('lid')} />
+      <path d={TRON.lid} fill={paint('ends')} {...art('#f4f6f7', 1.6, 0.75)} />
+      {/* the cameras: one to each side, the box over them */}
+      <rect x={-49} y={150} width={98} height={84} rx={14} fill="#3d444b" fillOpacity={0.22} />
+      <rect x={-47} y={146} width={94} height={82} rx={12} fill="#22262a" fillOpacity={0.3} />
+      <rect x={-51} y={158} width={102} height={32} rx={9} fill="#17191c" />
+      <rect x={-45} y={136} width={90} height={86} rx={11} fill={paint('camera')} {...art('#6b737c', 1.3)} />
+      <path d="M-36,141H36" {...art('#9aa2aa', 2, 0.7)} />
+      <path d="M-38,211Q0,217 38,211" fill="none" {...art('#5a626a', 1.5)} />
+      <rect x={-12} y={241} width={24} height={9.5} rx={4.7} fill="#15171a" />
+      <path d="M-4.5,245.7h0M4.5,245.7h0" {...art('#dfe3e6', 4)} />
+      <rect x={-36} y={315} width={72} height={42} rx={12} fill="#5a0f16" fillOpacity={0.75} />
+      <rect x={-34.5} y={313.5} width={69} height={40} rx={11} fill={paint('stop')} {...art('#a31621', 1.2)} />
+      <path d="M-26,316.5H26" {...art('#ffb3b6', 1.8, 0.8)} />
+      <text y={341} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={20.5} fontWeight={700} letterSpacing={0.8} fill="#fff" fillOpacity={0.92}>
+        STOP
+      </text>
+      <rect x={-30.5} y={397} width={61} height={22} rx={4.5} fill="#f7f8f9" {...art('#8d949b', 1.3)} />
+      <path d="M-10,397.5V418.5M10,397.5V418.5" {...art('#a4abb2', 1.2)} />
+      <path d={TRON.keys} fill="none" {...art('#555c64', 1.5)} />
+      <path d={TRON.lights} fill="none" {...art('#8a9198', 8.5)} />
+      <path d={TRON.lights} fill="none" {...art('#f3f5f7', 5.8)} />
+      <text y={577} textAnchor="middle" fontFamily="Arial, Helvetica, sans-serif" fontSize={13.5} fontWeight={700} letterSpacing={1.1} fill="#43494f">
+        <tspan fontWeight={400}>AIR</tspan>
+        SEEKERS
+      </text>
+    </>
+  );
+}
+
+const airseekersTron = (id: string, {emergency = false, speed, px = Infinity}: Look) => (
+  <>
+    <g transform={TRON_ART}>{(px < TRON_DETAIL_PX ? tronSmall : tronDetailed)(id, speed)}</g>
+    {emergency && <ellipse rx={1.08} ry={1.08} fill="none" stroke="var(--error)" strokeOpacity={0.7} strokeWidth={2.5} />}
+  </>
+);
+
+// a stock NX60i to NX100i, the same body as the Punisher's in its own colors: black on an orange skirt, the orange lid with
+// the silver plate in front, the silver fins with the ultrasonic sensors, the charging ports at the very front
+const NX_STOCK = {
+  shell: both(
+    [
+      [0.995, 0], [0.992, -0.311], [0.929, -0.51], [0.86, -0.715], [0.792, -0.782], [0.723, -0.803], [0.608, -0.82],
+      [0.449, -0.843], [0.312, -0.872], [0.175, -0.893], [0.038, -0.907], [-0.132, -0.923], [-0.26, -0.945],
+      [-0.36, -0.985], [-0.46, -0.996], [-0.597, -1], [-0.7, -0.99], [-0.782, -0.957], [-0.852, -0.879], [-0.899, -0.739],
+      [-0.926, -0.486], [-0.94, 0],
+    ],
+  ),
+  scoop: outline(
+    [
+      [0.72, -0.725], [0.63, -0.71], [0.578, -0.66], [0.575, -0.6], [0.62, -0.56], [0.735, -0.54], [0.715, -0.6], [0.705, -0.66],
+    ],
+    [0, 5],
+  ),
+  front: both([[0.998, 0], [0.996, -0.311], [0.93, -0.51], [0.862, -0.733], [0.8, -0.81], [0.74, -0.6], [0.74, 0]], [4, 5]),
+  back: both(
+    [
+      [-0.3, 0], [-0.3, -0.988], [-0.46, -0.998], [-0.597, -1.003], [-0.707, -0.998], [-0.803, -0.969], [-0.885, -0.877],
+      [-0.953, -0.642], [-0.99, -0.35], [-1, 0],
+    ],
+    [1],
+  ),
+  plate: both(
+    [
+      [0.622, 0], [0.616, -0.214], [0.581, -0.323], [0.512, -0.374], [0.416, -0.389], [0.36, -0.393], [0.318, -0.26],
+      [0.3, 0],
+    ],
+    [5],
+  ),
+};
+
+function yardForceNx(id: string, {emergency = false}: Look) {
+  return (
+    <>
+      <defs>
+        {shade(id + 's', 'across', [
+          [0, '#1c1e20'],
+          [0.2, '#303336'],
+          [0.5, '#3c3f43'],
+          [0.8, '#303336'],
+          [1, '#1c1e20'],
+        ])}
+        {shade(id + 'h', 'along', [
+          [0, '#2b2d30'],
+          [0.5, '#4a4e53'],
+          [1, '#3a3d41'],
+        ])}
+        {shade(id + 'l', 'along', [
+          [0, '#ff8a3c'],
+          [0.45, '#ff6a1a'],
+          [1, '#f0560c'],
+        ])}
+        {shade(id + 'p', 'along', [
+          [0, '#8f969c'],
+          [0.4, '#f4f6f8'],
+          [1, '#b9c0c6'],
+        ])}
+        {shade(id + 'g', 'along', [
+          [0, '#3a424a'],
+          [1, '#14181c'],
+        ])}
+        {shade(id + 'r', 'along', [
+          [0, '#ff4a4a'],
+          [1, '#cc1424'],
+        ])}
+      </defs>
+      <path d={NX60.skirt} fill="#ff6a1a" {...line} />
+      <path d={NX_STOCK.front} fill="#1a1b1d" {...lightEdge} />
+      <path d={NX_STOCK.back} fill="#1a1b1d" {...lightEdge} />
+      <path d={NX_STOCK.shell} fill={`url(#${id}s)`} {...line} />
+      <path d={NX60.hood} fill={`url(#${id}h)`} {...soft} />
+      {/* the creases of the shell beside the lid */}
+      <Mirrored fill="none" stroke="#fff" strokeWidth={0.8}>
+        <path d="M0.27,-0.8C0,-0.83 -0.35,-0.88 -0.55,-0.88C-0.75,-0.88 -0.84,-0.76 -0.87,-0.5" strokeOpacity={0.2} />
+        <path d="M0.95,-0.33C0.88,-0.4 0.78,-0.43 0.7,-0.445" strokeOpacity={0.3} />
+      </Mirrored>
+      {/* the charging ports */}
+      <Mirrored>
+        <rect x={0.905} y={-0.335} width={0.082} height={0.285} rx={0.02} ry={0.03} fill="#ff6a1a" />
+        <rect x={0.925} y={-0.3} width={0.03} height={0.215} rx={0.01} ry={0.015} fill="#3a1703" />
+      </Mirrored>
+      <rect x={0.8} y={-0.055} width={0.03} height={0.11} rx={0.008} ry={0.012} fill="#0e0f10" />
+      {/* the fins and the sensors in them */}
+      <Mirrored>
+        <path d={NX60.fin} fill={`url(#${id}p)`} {...line} />
+        <path d={NX_STOCK.scoop} fill="#0f1012" />
+        <ellipse cx={0.655} cy={-0.625} rx={0.034} ry={0.05} fill="#3a3e43" stroke="#6d7379" strokeWidth={0.5} />
+      </Mirrored>
+      <path d={NX60.frame} fill="#0f1012" />
+      <Mirrored>
+        <path d={NX60.wing} fill="#e2520d" />
+        <path d="M0.156,-0.576C0.104,-0.66 0.005,-0.645 -0.173,-0.618C-0.3,-0.6 -0.4,-0.59 -0.42,-0.5" fill="none" stroke="#ffb27a" strokeOpacity={0.8} strokeWidth={0.8} />
+      </Mirrored>
+      <path d={NX60.lid} fill={`url(#${id}l)`} />
+      <path d={NX60.tomb} fill="#ff7a2c" stroke="#a83600" strokeWidth={0.6} strokeOpacity={0.6} />
+      <path d={NX_STOCK.plate} fill={`url(#${id}p)`} {...soft} />
+      <path d="M0.55,-0.255L0.47,-0.265V0.265L0.55,0.255Z" fill="#fff" fillOpacity={0.25} />
+      <rect x={0.43} y={-0.2} width={0.035} height={0.4} rx={0.012} ry={0.018} fill="#33383d" fillOpacity={0.75} />
+      <rect x={-0.337} y={-0.274} width={0.248} height={0.549} rx={0.025} ry={0.035} fill={`url(#${id}g)`} {...line} />
+      <path d="M-0.337,-0.214 L-0.089,-0.058 L-0.089,0.019 L-0.337,-0.136Z" fill="#fff" fillOpacity={0.12} />
+      <rect x={-0.627} y={-0.319} width={0.238} height={0.638} rx={0.03} ry={0.043} fill="#18191b" />
+      {stopButton({x: -0.612, y: -0.295, width: 0.21, height: 0.59, rx: 0.03, ry: 0.043}, {fill: `url(#${id}r)`, stroke: '#7d0d1d', strokeWidth: 0.75}, emergency)}
+      {stopWord(NX_FIT, -0.556, 0.195)}
+    </>
+  );
+}
+
+// an SA650 from above, from photos: the round arches over the rear wheels stand off the body, which widens to the bumper in
+// front, the orange lid with the stop button, the display and the grip, the orange nose with its two ports
+const SA650_FIT = 39 / 57;
+const SA650 = {
+  bumper: both(
+    [
+      [1, 0], [0.995, -0.5], [0.972, -0.74], [0.91, -0.88], [0.79, -0.94], [0.6, -0.95], [0.3, -0.92], [0.05, -0.87],
+      [-0.2, -0.8], [-0.2, 0],
+    ],
+    [8],
+  ),
+  body: both(
+    [
+      [0.945, 0], [0.94, -0.48], [0.912, -0.7], [0.835, -0.825], [0.7, -0.87], [0.5, -0.86], [0.25, -0.815], [0, -0.75],
+      [-0.3, -0.66], [-0.7, -0.58], [-0.92, -0.53], [-0.985, -0.4], [-1, 0],
+    ],
+  ),
+  arch: outline(
+    [
+      [-0.88, -0.5], [-0.975, -0.62], [-0.99, -0.78], [-0.93, -0.905], [-0.76, -0.955], [-0.5, -0.945], [-0.28, -0.89],
+      [-0.11, -0.83], [-0.01, -0.765], [0.03, -0.69], [0, -0.63], [-0.12, -0.59], [-0.3, -0.57],
+    ],
+    [0, 12],
+  ),
+  lid: both(
+    [
+      [0.385, 0], [0.38, -0.31], [0.2, -0.485], [0.05, -0.5], [-0.12, -0.46], [-0.42, -0.36], [-0.86, -0.34], [-0.905, -0.29],
+      [-0.91, 0],
+    ],
+    [1, 2, 6, 7],
+  ),
+  lidTop: both(
+    [
+      [0.35, 0], [0.345, -0.27], [0.19, -0.42], [0.05, -0.435], [-0.12, -0.4], [-0.42, -0.31], [-0.85, -0.295], [-0.875, -0.26],
+      [-0.88, 0],
+    ],
+    [1, 2, 6, 7],
+  ),
+  grip: both([[0.21, 0], [0.205, -0.31], [0.17, -0.34], [-0.13, -0.265], [-0.155, -0.235], [-0.155, 0]], [1, 2, 3, 4]),
+  nose: both([[0.955, 0], [0.95, -0.42], [0.905, -0.66], [0.73, -0.47], [0.6, -0.31], [0.585, 0]], [2, 3, 4]),
+};
+
+function sa650(id: string, {emergency = false, speed}: Look) {
+  return (
+    <>
+      <defs>
+        {shade(id + 's', 'across', [
+          [0, '#222427'],
+          [0.25, '#383b40'],
+          [0.5, '#484c52'],
+          [0.75, '#383b40'],
+          [1, '#222427'],
+        ])}
+        {shade(id + 'a', 'across', [
+          [0, '#26282b'],
+          [0.35, '#54585e'],
+          [1, '#2b2e32'],
+        ])}
+        {shade(id + 'l', 'along', [
+          [0, '#ffa04a'],
+          [0.5, '#ff8420'],
+          [1, '#f47410'],
+        ])}
+        {shade(id + 'g', 'along', [
+          [0, '#3d454e'],
+          [1, '#14181c'],
+        ])}
+        {shade(id + 'r', 'along', [
+          [0, '#ff4a4a'],
+          [1, '#c81426'],
+        ])}
+      </defs>
+      <Mirrored>
+        <rect x={-0.87} y={-1} width={0.62} height={0.3} rx={0.05} ry={0.07} fill="#c3c9ce" {...line} />
+        {rolling(id + 't', <rect x={-0.85} y={-1} width={0.58} height={0.2} />, '0.1 0', speed, (more) => (
+          <path d={`${more ? 'M-0.9,-1V-0.95' : ''}M-0.8,-1V-0.95M-0.7,-1V-0.95M-0.6,-1V-0.95M-0.5,-1V-0.95M-0.4,-1V-0.95M-0.3${more ? '' : '1'},-1V-0.95`} stroke="#50555b" strokeWidth={0.8} />
+        ))}
+      </Mirrored>
+      <path d={SA650.bumper} fill="#17191b" {...lightEdge} />
+      <path d="M0.12,-0.85C0.3,-0.885 0.45,-0.91 0.62,-0.915L0.79,-0.905C0.92,-0.86 0.965,-0.7 0.972,-0.5V0.5C0.965,0.7 0.92,0.86 0.79,0.905L0.62,0.915C0.45,0.91 0.3,0.885 0.12,0.85" fill="none" stroke="#5b6067" strokeWidth={0.7} />
+      <path d={SA650.body} fill={`url(#${id}s)`} {...line} />
+      <Mirrored>
+        <path d={SA650.arch} fill={`url(#${id}a)`} {...line} />
+        <path d="M-0.93,-0.72C-0.92,-0.84 -0.86,-0.89 -0.74,-0.9C-0.55,-0.91 -0.33,-0.87 -0.1,-0.76" fill="none" stroke="#fff" strokeOpacity={0.3} strokeWidth={0.8} />
+        {/* the creases from the nose back along the lid */}
+        <path d="M0.885,-0.73L0.7,-0.6L0.53,-0.4M0.7,-0.6C0.5,-0.72 0.2,-0.66 0,-0.6C-0.2,-0.54 -0.5,-0.45 -0.86,-0.42" fill="none" stroke="#fff" strokeOpacity={0.22} strokeWidth={0.8} />
+      </Mirrored>
+      <path d={SA650.lid} fill="#d85f08" stroke="#000" strokeWidth={0.9} strokeOpacity={0.75} />
+      <path d={SA650.lidTop} fill={`url(#${id}l)`} />
+      <path d={SA650.grip} fill="#ffb066" stroke="#c85a06" strokeWidth={0.7} strokeOpacity={0.8} />
+      <path d="M0.205,-0.31L0.17,-0.34L-0.13,-0.265L-0.155,-0.235V0.235L-0.13,0.265L0.17,0.34L0.205,0.31L0.14,0.27L-0.1,0.21V-0.21L0.14,-0.27Z" fill="#e86f0e" />
+      <rect x={-0.55} y={-0.255} width={0.24} height={0.51} rx={0.02} ry={0.03} fill={`url(#${id}g)`} {...line} />
+      <path d="M-0.55,-0.2 L-0.31,-0.05 L-0.31,0.03 L-0.55,-0.12Z" fill="#fff" fillOpacity={0.14} />
+      {stopButton({x: -0.835, y: -0.275, width: 0.21, height: 0.55, rx: 0.025, ry: 0.036}, {fill: `url(#${id}r)`, stroke: '#7d0d1d', strokeWidth: 0.75}, emergency)}
+      {stopWord(SA650_FIT, -0.78, 0.187)}
+      <path d={SA650.nose} fill={`url(#${id}l)`} stroke="#000" strokeWidth={0.75} strokeOpacity={0.7} />
+      <path d="M0.79,-0.26H0.74V0.26H0.79" fill="none" stroke="#c85a06" strokeWidth={0.7} strokeOpacity={0.7} />
+      <rect x={0.675} y={-0.21} width={0.035} height={0.42} rx={0.012} ry={0.018} fill="#2b2f33" fillOpacity={0.75} />
+      {SIDES.map((s) => (
+        <rect key={s} x={0.835} y={s > 0 ? 0.17 : -0.45} width={0.06} height={0.28} rx={0.014} ry={0.02} fill="#241003" />
+      ))}
     </>
   );
 }
@@ -1045,158 +1200,75 @@ const MODELS: MowerIcon[] = [
   {
     key: 'yf500',
     label: 'YardForce Classic 500',
-    fit: 42.5 / 57,
+    fit: C500_FIT,
     // a Classic 500B (57 x 42.5 cm) from above: the shell with its creases, the height knob, the keypad and the stop button
     // at the back, under it the base with the bumper and the fenders over the rear wheels
-    draw: ({emergency = false} = {}) => <Shaded draw={(id) => classic500(id, emergency)} />,
+    draw: fromAbove(classic500),
   },
   {
     key: 'sa650',
     label: 'YardForce SA650',
-    fit: 39 / 57,
-    // black with round arches over the rear wheels, an orange lid with the stop button at its back, orange nose
-    draw: ({emergency = false} = {}) => (
-      <>
-        {rearWheels(-0.9, 0.5, 0.9)}
-        <path
-          d="M-0.98,-0.7 Q-1,-0.96 -0.8,-0.97 L-0.45,-0.97 Q-0.3,-0.96 -0.25,-0.8 L0.55,-0.76 Q0.95,-0.7 1,-0.3 L1,0.3 Q0.95,0.7 0.55,0.76 L-0.25,0.8 Q-0.3,0.96 -0.45,0.97 L-0.8,0.97 Q-1,0.96 -0.98,0.7 Z"
-          fill={BLACK}
-          {...line}
-        />
-        <path d="M-0.5,-0.44 L0.38,-0.38 Q0.5,-0.36 0.5,-0.24 L0.5,0.24 Q0.5,0.36 0.38,0.38 L-0.5,0.44 Q-0.58,0.44 -0.58,0.36 L-0.58,-0.36 Q-0.58,-0.44 -0.5,-0.44 Z" fill={ORANGE} {...line} />
-        <rect x={-0.18} y={-0.22} width={0.46} height={0.44} rx={0.05} fill="#3a3a3a" {...line} />
-        {stopButton(-0.78, 0.18, 0.5, emergency)}
-        <path d="M0.68,-0.4 Q0.94,-0.36 0.97,-0.12 L0.97,0.12 Q0.94,0.36 0.68,0.4 Z" fill={ORANGE} {...line} />
-        <rect x={0.8} y={-0.24} width={0.1} height={0.14} fill={BLACK} />
-        <rect x={0.8} y={0.1} width={0.1} height={0.14} fill={BLACK} />
-      </>
-    ),
+    fit: SA650_FIT,
+    draw: fromAbove(sa650),
   },
   {
     key: 'nx100',
     label: 'YardForce NX100',
-    fit: 0.72,
-    // black on an orange skirt, big wheels at the back, the orange lid with the stop button at its back, silver fins and
-    // the silver plate in front of it, the orange charging ports at the very front
-    draw: ({emergency = false} = {}) => (
-      <>
-        {rearWheels(-0.94, 0.56, 0.86)}
-        <path
-          d="M-0.98,-0.84 L0.55,-0.84 Q0.98,-0.8 1,-0.35 L1,0.35 Q0.98,0.8 0.55,0.84 L-0.98,0.84 Q-1,0.84 -1,0.78 L-1,-0.78 Q-1,-0.84 -0.98,-0.84 Z"
-          fill={ORANGE}
-          {...line}
-        />
-        <path
-          d="M-0.92,-0.78 L0.5,-0.78 Q0.92,-0.74 0.94,-0.32 L0.94,0.32 Q0.92,0.74 0.5,0.78 L-0.92,0.78 Q-0.95,0.78 -0.95,0.72 L-0.95,-0.72 Q-0.95,-0.78 -0.92,-0.78 Z"
-          fill={BLACK}
-          {...line}
-        />
-        <path d="M-0.5,-0.42 L0.3,-0.36 Q0.42,-0.34 0.42,-0.22 L0.42,0.22 Q0.42,0.34 0.3,0.36 L-0.5,0.42 Q-0.56,0.42 -0.56,0.36 L-0.56,-0.36 Q-0.56,-0.42 -0.5,-0.42 Z" fill={ORANGE} {...line} />
-        <rect x={-0.2} y={-0.2} width={0.4} height={0.4} rx={0.05} fill="#3a3a3a" {...line} />
-        {stopButton(-0.76, 0.18, 0.46, emergency)}
-        <path d="M0.42,-0.3 L0.62,-0.24 L0.62,0.24 L0.42,0.3 Z" fill={SILVER} {...line} />
-        <path d="M0.3,-0.62 L0.66,-0.5 L0.6,-0.42 L0.28,-0.5 Z" fill={SILVER} {...line} />
-        <path d="M0.3,0.62 L0.66,0.5 L0.6,0.42 L0.28,0.5 Z" fill={SILVER} {...line} />
-        <rect x={0.9} y={-0.3} width={0.08} height={0.2} rx={0.02} fill={ORANGE} />
-        <rect x={0.9} y={0.1} width={0.08} height={0.2} rx={0.02} fill={ORANGE} />
-      </>
-    ),
+    fit: NX_FIT,
+    draw: fromAbove(yardForceNx),
   },
   {
     key: 'jd-tango',
     label: 'John Deere Tango E5',
     // as wide over as long as its owner measured it (50.5 cm, 60 + 21 cm), like the model in the mower sizes
     fit: 50.5 / 81,
-    draw: ({emergency = false, blades = false} = {}) => <Shaded draw={(id) => johnDeereTango(id, emergency, blades)} />,
+    draw: fromAbove(johnDeereTango),
   },
   {
     key: 'tron',
     label: 'Airseekers Tron',
     fit: TRON_FIT,
-    draw: ({emergency = false, shape, px} = {}) => <Shaded draw={(id) => airseekersTron(id, emergency, shape, px)} />,
+    draw: fromAbove(airseekersTron),
   },
   {
     key: 'punisher',
     label: 'NX60 Punisher',
-    fit: 41 / 61,
-    draw: ({emergency = false} = {}) => <Shaded draw={(id) => punisherNx60(id, emergency)} />,
+    fit: NX_FIT,
+    draw: fromAbove(punisherNx60),
   },
 ];
 
+// the gardener's straw hat with its band
+const HAT = (
+  <>
+    <path d="M-0.62,-0.8 Q-0.6,-1.04 -0.43,-1.02 Q-0.26,-1.04 -0.24,-0.8 Z" fill="#dcb970" />
+    <path d="M-0.62,-0.8 Q-0.6,-1.04 -0.43,-1.02 Q-0.53,-0.96 -0.53,-0.8 Z" fill="#000" fillOpacity={0.12} />
+    <path d="M-0.622,-0.79 L-0.612,-0.87 H-0.248 L-0.238,-0.79 Z" fill="#8d3b2f" />
+    <path d="M-0.72,-0.79 H-0.14 Q-0.1,-0.77 -0.14,-0.745 Q-0.43,-0.72 -0.72,-0.745 Q-0.76,-0.77 -0.72,-0.79 Z" fill="#c9a45c" />
+  </>
+);
+
 export const MOWER_ICONS: MowerIcon[] = [
-  {
-    key: 'triangle',
-    label: 'Arrowhead',
-    draw: () => <polygon points="1,0 -0.6,0.6 -0.6,-0.6" fill="var(--c-mower)" stroke="#fff" strokeWidth={0.5} />,
-  },
-  {
-    key: 'arrow',
-    label: 'Arrow',
-    draw: () => (
-      <path d="M1,0 L-0.2,-0.8 L-0.2,-0.3 L-1,-0.3 L-1,0.3 L-0.2,0.3 L-0.2,0.8 Z" fill="var(--c-mower)" stroke="#fff" strokeWidth={0.5} />
-    ),
-  },
-  {
-    key: 'robot',
-    label: 'Mower',
-    draw: () => (
-      <>
-        <rect x={-1} y={-0.95} width={0.55} height={0.3} rx={0.1} fill="#222" />
-        <rect x={-1} y={0.65} width={0.55} height={0.3} rx={0.1} fill="#222" />
-        <rect x={-0.95} y={-0.7} width={1.9} height={1.4} rx={0.45} fill="var(--c-mower)" stroke="#fff" strokeWidth={0.5} />
-        <circle cx={0.15} cy={0} r={0.32} fill="rgba(0,0,0,0.35)" />
-        <circle cx={0.62} cy={0} r={0.12} fill="#fff" />
-      </>
-    ),
-  },
-  {
-    key: 'dot',
-    label: 'Dot',
-    draw: () => (
-      <>
-        <line x1={0} y1={0} x2={1.1} y2={0} stroke="var(--c-mower)" strokeWidth={2} strokeLinecap="round" />
-        <circle r={0.6} fill="var(--c-mower)" stroke="#fff" strokeWidth={0.5} />
-      </>
-    ),
-  },
-  {
-    key: 'chomper',
-    label: 'Chomper',
-    draw: () => (
-      <>
-        <path d={mouth(35)} fill="var(--c-mower)" stroke="#000" strokeWidth={0.5}>
-          <animate attributeName="d" values={`${mouth(35)};${mouth(3)};${mouth(35)}`} dur="0.4s" repeatCount="indefinite" />
-        </path>
-        <circle cx={0.05} cy={-0.5} r={0.12} fill="#000" />
-      </>
-    ),
-  },
-  {
-    key: 'rocket',
-    label: 'Rocket',
-    draw: () => (
-      <>
-        <path d="M-0.75,-0.18 L-1.25,0 L-0.75,0.18 Z" fill="#ffb300">
-          <animate attributeName="d" values="M-0.75,-0.18 L-1.25,0 L-0.75,0.18 Z;M-0.75,-0.2 L-1.45,0 L-0.75,0.2 Z;M-0.75,-0.18 L-1.25,0 L-0.75,0.18 Z" dur="0.25s" repeatCount="indefinite" />
-        </path>
-        <path d="M-0.55,-0.3 L-0.95,-0.65 L-0.95,-0.2 Z M-0.55,0.3 L-0.95,0.65 L-0.95,0.2 Z" fill="#555" />
-        <path d="M1,0 C0.6,-0.45 -0.2,-0.4 -0.8,-0.3 L-0.8,0.3 C-0.2,0.4 0.6,0.45 1,0 Z" fill="var(--c-mower)" stroke="#fff" strokeWidth={0.5} />
-        <circle cx={0.25} cy={0} r={0.15} fill="#9be7ff" stroke="#fff" strokeWidth={0.3} />
-      </>
-    ),
-  },
+  {key: 'triangle', label: 'Arrowhead', draw: signs.arrowhead},
+  {key: 'arrow', label: 'Arrow', draw: signs.arrow},
+  {key: 'robot', label: 'Mower', draw: signs.robot},
+  {key: 'dot', label: 'Dot', draw: signs.mowerDot},
+  {key: 'chomper', label: 'Chomper', draw: signs.chomper},
+  {key: 'rocket', label: 'Rocket', draw: signs.rocket},
+  {key: 'sheep', label: 'Sheep', side: true, upright: true, draw: animals.sheep},
+  {key: 'hedgehog', label: 'Hedgehog', side: true, upright: true, draw: animals.hedgehog},
   {
     key: 'gardener',
     label: 'Gardener',
     side: true,
     upright: true,
     // the middle of the push mower sits on the mower's position, the man walks behind it
-    draw: ({speed = 0, emergency = false, blades = false} = {}) => {
+    draw: halting(({speed = 0, emergency, blades}) => {
       const walking = speed > 0.08;
       return (
         <g transform="scale(0.8) translate(-0.65 -0.46)">
-          {pushMower(emergency ? 0 : speed)}
-          {blades && walking && !emergency && BOX_CLIPPINGS}
+          {pushMower(speed)}
+          {blades && walking && BOX_CLIPPINGS}
           {emergency ? (
             // emergency stop: he lies next to it, holding his knee and rocking with the pain
             <g transform="translate(-0.3 0.11) scale(0.85)">
@@ -1207,10 +1279,16 @@ export const MOWER_ICONS: MowerIcon[] = [
                 <path d="M-0.2,0.5 L-0.1,0.44 L0.02,0.18 L0.12,0.22 L0.12,0.56 L0.02,0.56 L0.03,0.34 L-0.08,0.62 L-0.2,0.64 Z" fill="#141414" />
                 <path d="M0.0,0.5 L0.13,0.5 Q0.18,0.56 0.14,0.62 L0.0,0.6 Z" fill="#5d4037" />
                 <path d="M-0.72,0.44 Q-0.75,0.72 -0.68,0.72 L-0.18,0.72 L-0.16,0.46 Z" fill="#43a047" />
+                <path d="M-0.725,0.6 Q-0.73,0.72 -0.68,0.72 L-0.18,0.72 L-0.17,0.62 Z" fill="#000" fillOpacity={0.2} />
+                <path d="M-0.23,0.455 H-0.155 L-0.17,0.725 H-0.24 Z" fill="#4e342e" />
                 <path d="M-0.5,0.46 L-0.44,0.4 L0.02,0.22 L0.04,0.3 Z" fill="#43a047" />
                 <circle cx={0.04} cy={0.25} r={0.07} fill="#f1c27d" />
                 <circle cx={-0.88} cy={0.56} r={0.16} fill="#f1c27d" />
-                <path d="M-0.94,0.4 Q-1.1,0.5 -1.06,0.68 L-1.08,0.76 L-1.02,0.76 L-1.02,0.42 Z" fill="#c9a45c" />
+                <path d="M-0.87,0.4 Q-0.835,0.345 -0.8,0.41 Z" fill="#f1c27d" />
+                <path d="M-0.94,0.71 Q-0.8,0.74 -0.74,0.65 Q-0.8,0.6 -0.9,0.63 Z" fill="#6d4c33" />
+                <path d="M-0.89,0.47 l0.05,0.03 l-0.05,0.03 M-0.77,0.43 q0.03,0.03 0.03,0.07" stroke="#2b1d12" strokeWidth={0.022} fill="none" strokeLinecap="round" style={SCALING} />
+                <path d="M-0.94,0.4 Q-1.12,0.5 -1.08,0.72 L-1.02,0.74 L-1.0,0.42 Z" fill="#dcb970" />
+                <path d="M-1.03,0.4 Q-0.97,0.39 -0.96,0.45 L-0.99,0.76 Q-1.03,0.79 -1.05,0.75 Z" fill="#c9a45c" />
               </g>
               <path
                 d="M0.12,0.02 L0.2,-0.1 M0.24,0.12 L0.38,0.06 M0.0,0.0 L-0.02,-0.14"
@@ -1240,11 +1318,22 @@ export const MOWER_ICONS: MowerIcon[] = [
                     repeatCount="indefinite"
                   />
                 )}
-                <path d="M-0.6,-0.5 Q-0.45,-0.6 -0.3,-0.5 L-0.28,0.16 L-0.62,0.16 Z" fill="#43a047" />
-                <path d="M-0.42,-0.46 L-0.34,-0.52 L-0.04,-0.18 L-0.1,-0.1 Z" fill="#43a047" />
-                <circle cx={-0.06} cy={-0.14} r={0.07} fill="#f1c27d" />
+                <path d="M-0.51,-0.62 H-0.37 V-0.46 H-0.51 Z" fill="#dba766" />
+                <path d="M-0.52,-0.53 Q-0.63,-0.5 -0.64,-0.34 L-0.625,0.17 H-0.275 L-0.27,-0.34 Q-0.28,-0.5 -0.37,-0.53 Q-0.44,-0.47 -0.52,-0.53 Z" fill="#43a047" />
+                <path d="M-0.52,-0.53 Q-0.63,-0.5 -0.64,-0.34 L-0.625,0.17 H-0.53 Q-0.575,-0.2 -0.52,-0.53 Z" fill="#000" fillOpacity={0.2} />
+                <path d="M-0.55,-0.52 L-0.52,-0.55 Q-0.44,-0.46 -0.36,-0.55 L-0.33,-0.52 L-0.43,-0.42 Z" fill="#66bb6a" />
+                <path d="M-0.625,0.1 H-0.275 V0.18 H-0.625 Z" fill="#4e342e" />
+                <path d="M-0.35,0.105 H-0.29 V0.175 H-0.35 Z" fill="#ffd54f" />
+                <path d="M-0.52,-0.4 Q-0.5,-0.52 -0.38,-0.47 L-0.06,-0.2 L-0.13,-0.1 L-0.46,-0.28 Q-0.52,-0.32 -0.52,-0.4 Z" fill="#4caf50" />
+                <path d="M-0.5,-0.32 L-0.13,-0.1 L-0.115,-0.12 L-0.47,-0.35 Z" fill="#1b5e20" fillOpacity={0.6} />
+                <circle cx={-0.06} cy={-0.14} r={0.075} fill="#f1c27d" />
                 <circle cx={-0.43} cy={-0.72} r={0.17} fill="#f1c27d" />
-                <path d="M-0.64,-0.76 Q-0.43,-1.08 -0.22,-0.76 L-0.14,-0.74 L-0.14,-0.7 L-0.66,-0.7 Z" fill="#c9a45c">
+                <path d="M-0.27,-0.74 Q-0.215,-0.7 -0.265,-0.665 Z" fill="#f1c27d" />
+                <path d="M-0.595,-0.77 Q-0.62,-0.64 -0.53,-0.59 Q-0.49,-0.64 -0.51,-0.74 Z" fill="#6d4c33" />
+                <ellipse cx={-0.475} cy={-0.695} rx={0.03} ry={0.04} fill="#dba766" />
+                <circle cx={-0.33} cy={-0.705} r={0.019} fill="#2b1d12" />
+                <path d="M-0.36,-0.625 Q-0.32,-0.6 -0.285,-0.625" stroke="#8d4b2a" strokeWidth={0.022} fill="none" strokeLinecap="round" style={SCALING} />
+                <g>
                   {!walking && (
                     <animateTransform
                       attributeName="transform"
@@ -1255,7 +1344,8 @@ export const MOWER_ICONS: MowerIcon[] = [
                       repeatCount="indefinite"
                     />
                   )}
-                </path>
+                  {HAT}
+                </g>
                 {walking && (
                   <>
                     <path d="M-0.27,-0.66 Q-0.22,-0.58 -0.27,-0.55 Q-0.32,-0.58 -0.27,-0.66 Z" fill="#81d4fa" opacity={0}>
@@ -1282,7 +1372,7 @@ export const MOWER_ICONS: MowerIcon[] = [
           )}
         </g>
       );
-    },
+    }),
   },
   {
     key: 'openmower',
@@ -1315,7 +1405,7 @@ export const MOWER_ICONS: MowerIcon[] = [
             ),
           )}
           {OPENMOWER_PATHS.map((p, i) => wheel(i, speed, <path transform={p.transform} d={p.d} fill="var(--c-mower)" />, `c${i}`))}
-          {blades && !emergency && speed > 0.05 && CLIPPINGS}
+          {blades && !emergency && driving(speed) && CLIPPINGS}
         </g>
       </g>
     ),
@@ -1323,12 +1413,10 @@ export const MOWER_ICONS: MowerIcon[] = [
   ...MODELS,
 ];
 
-// the yard force charging station from above, the tower at +x: the plate with the guide rails and the grip at the
-// entry, the orange cap with its window and the two charging pins under it. -1..1 from the entry to the tower
 // the YardForce station of the NX models from above, measured on one: the plate 37 cm wide at the front, flaring to
 // 45.8 at the back, the U of rails 4.3 cm wide the wheels run in, the studded fields for the wheels at the back and the
-// tower at the front under its 20 x 15 cm cap, which reaches over the contacts. In units of half its length, the front at
-// +x
+// tower at the front under its 20 x 15 cm cap, which reaches over the contacts. In units of half its length, the tower
+// at +x
 const YF_PLATE = both(
   [
     [0.984, 0], [0.984, -0.532], [0.965, -0.581], [0.919, -0.597], [0.165, -0.597], [-0.303, -0.739], [-0.939, -0.739],
@@ -1362,22 +1450,79 @@ const YF_STUDS = [1, -1]
 
 export const YF_STATION = {length: 0.62, width: 0.46, pins: 0.09}; // m, the contacts this far behind the cap's front
 
+// the station's green light, going on and off slowly while the mower is on its way. round on a station of that size
+const lamp = (x: number, y: number, {length, width}: typeof YF_STATION) => (
+  <g transform={`translate(${x} ${y}) scale(1 ${+(length / width).toFixed(3)})`}>
+    <circle r={0.1} fill="#7dff8a" opacity={0.2}>
+      {loop('opacity', '0.1;0.55;0.1', 1.8)}
+      {loop('r', '0.05;0.13;0.05', 1.8)}
+    </circle>
+    <circle r={0.04} fill="#1d5a24" />
+    <circle r={0.04} fill="#a8ffb0">{loop('opacity', '0.15;1;0.15', 1.8)}</circle>
+  </g>
+);
+
 // the station with a cap on its tower: the plate, the U of rails, the studs, the holes for the pegs, then the cap, its
 // back edge sloping down over the contacts
-const yfStation = (cap: React.ReactNode) => (
+const yfStation = (cap: (id: string) => React.ReactNode, {awaited = false}: DockLook = {}) => (
+  <Shaded
+    draw={(id) => (
+      <>
+        <defs>
+          {shade(id + 'b', 'along', [
+            [0, '#3a3d41'],
+            [0.5, '#2a2c2f'],
+            [1, '#34373b'],
+          ])}
+          {shade(id + 'r', 'along', [
+            [0, '#5b6067'],
+            [1, '#44484d'],
+          ])}
+        </defs>
+        <path d={YF_PLATE} fill={`url(#${id}b)`} {...lightEdge} />
+        <path d={YF_PLATE} transform="scale(0.976 0.966)" fill="none" stroke="#fff" strokeOpacity={0.16} strokeWidth={0.7} />
+        {/* the fields for the wheels sunk in a little */}
+        {SIDES.map((s) => (
+          <rect key={s} x={-0.985} y={s > 0 ? 0.185 : -0.721} width={0.66} height={0.536} rx={0.03} fill="#1d1f21" />
+        ))}
+        <path d={YF_STUDS} fill="#565b61" />
+        <path d={YF_RAILS} fill="#17181a" stroke="#000" strokeWidth={0.5} />
+        <Mirrored>
+          <path d="M0.694,-0.547L0.165,-0.547L-0.303,-0.686L-0.326,-0.66L-0.317,-0.572L0.142,-0.427H0.68L0.735,-0.47V-0.52Z" fill={`url(#${id}r)`} />
+          <path d={YF_RAIL_TOP} fill="#7b8188" fillOpacity={0.55} />
+        </Mirrored>
+        <g fill="#0d0d0d" stroke="#63686e" strokeWidth={0.4}>
+          <circle cx={0.668} cy={-0.361} r={0.018} />
+          <circle cx={0.668} cy={0.361} r={0.018} />
+          <circle cx={0.355} cy={0} r={0.018} />
+        </g>
+        {/* the cap's shadow on the plate */}
+        <rect x={0.486} y={-0.35} width={0.5} height={0.7} rx={0.09} fill="#000" fillOpacity={0.35} />
+        {cap(id)}
+        {awaited && lamp(0.93, 0, YF_STATION)}
+      </>
+    )}
+  />
+);
+
+// the cap on the tower: its slope at the back, the light on its front edge and the recess
+const cap = (id: string, colors: readonly [string, string, string], recess: string, edge: string) => (
   <>
-    <path d={YF_PLATE} fill="#262626" stroke="#000" strokeWidth={0.75} />
-    <path d={YF_STUDS} fill="#111" />
-    <path d={YF_RAILS} fill="#34373b" stroke="#000" strokeWidth={0.5} />
-    {SIDES.map((s) => (
-      <path key={s} transform={`scale(1 ${s})`} d={YF_RAIL_TOP} fill="#4a4e53" />
-    ))}
-    <g fill="#0d0d0d">
-      <circle cx={0.668} cy={-0.361} r={0.015} />
-      <circle cx={0.668} cy={0.361} r={0.015} />
-      <circle cx={0.355} cy={0} r={0.015} />
-    </g>
-    {cap}
+    <defs>
+      {shade(id + 'c', 'along', [
+        [0, colors[0]],
+        [0.35, colors[1]],
+        [1, colors[2]],
+      ])}
+      {shade(id + 'w', 'along', [
+        [0, '#0c0d0e'],
+        [1, recess],
+      ])}
+    </defs>
+    <rect x={0.516} y={-0.323} width={0.484} height={0.645} rx={0.071} fill={`url(#${id}c)`} stroke={edge} strokeWidth={0.75} />
+    <path d="M0.6,-0.323H0.587Q0.516,-0.323 0.516,-0.252V0.252Q0.516,0.323 0.587,0.323H0.6Q0.575,0 0.6,-0.323Z" fill="#000" fillOpacity={0.22} />
+    <path d="M0.62,-0.29H0.92Q0.968,-0.29 0.968,-0.24V0.24Q0.968,0.29 0.92,0.29H0.62" fill="none" stroke="#fff" strokeOpacity={0.35} strokeWidth={0.8} />
+    <rect x={0.645} y={-0.19} width={0.24} height={0.38} rx={0.05} fill={`url(#${id}w)`} stroke="#000" strokeOpacity={0.5} strokeWidth={0.6} />
   </>
 );
 
@@ -1390,22 +1535,124 @@ const TANGO_HOOD = both(
   ],
   [4, 6, 7, 8],
 );
+const TANGO_TREAD = Array.from({length: 7}, (_, i) => `M${(-0.92 + i * 0.09).toFixed(2)},-0.5l0.06,0.09l-0.06,0.09`).join('');
 export const TANGO_STATION = {length: 0.95, width: 0.56, pins: 0.09}; // m, the contacts this far behind the hood's front
 
-export const DOCK_ICONS: {key: string; label: string; real?: typeof YF_STATION; draw: () => React.ReactNode}[] = [
-  {key: 'dot', label: 'Dot', draw: () => <circle r={0.65} fill="var(--c-dock)" />},
+// the Airseekers Tron's station from above, in mm like the Tron: x to the right of the middle, y to its front from the
+// line between the wells its rear wheels stand in. The outline worked out from photos by the mower's track, the mower
+// comes in backwards. The box is as wide as the plate, the tower at +x
+export const TRON_STATION = {length: 0.5, width: 0.5, behind: 0.046}; // m, the mower backs in: the box's middle this far behind its point
+const TRON_STATION_BOX = TRON_STATION.length * 500;
+const TRON_STATION_ART = `matrix(0 ${1 / TRON_STATION_BOX} ${-1 / TRON_STATION_BOX} 0 ${(-TRON_STATION.behind * 1000) / TRON_STATION_BOX} 0)`;
+const TRON_DOCK = {
+  plate:
+    'M-50,113H50Q55,113 58,116L69,127Q72,130 78,130H212Q219,130 224,126L245,111Q251,106 251,98L244,-150Q243,-165 228,-168L186,-174Q178,-175 171,-179L113,-217Q105,-222 95,-222H-95Q-105,-222 -113,-217L-171,-179Q-178,-175 -186,-174L-228,-168Q-243,-165 -244,-150L-251,98Q-251,106 -245,111L-224,126Q-219,130 -212,130H-78Q-72,130 -69,127L-58,116Q-55,113 -50,113Z',
+  // the ribbed ramp at the front, right side
+  ramp: 'M75,54H249L251,98Q251,106 245,111L224,126Q219,130 212,130H78Q72,130 69,127L64,122Z',
+  ribs: [0, 1, 2, 3, 4, 5].map((i) => `M${80 - i * 1.5},${62 + i * 11}H${i > 4 ? 226 : 242}`).join(''),
+  well: 'M158,-58H234Q241,-58 241,-50L243,38Q243,47 234,47H158Q150,47 150,38V-50Q150,-58 158,-58Z',
+  holes: Array.from({length: 7 * 9}, (_, i) => `M${161 + (i % 9) * 8.6 + (Math.floor(i / 9) % 2) * 4},${-22 + Math.floor(i / 9) * 9}h3v3h-3z`).join(''),
+  chock: 'M168,-164H226Q236,-164 237,-154L239,-88Q239,-80 231,-80H163Q156,-80 156,-88L158,-154Q159,-164 168,-164Z',
+};
+const TRON_LIGHT = {idle: ['#f1ecff', '#8f78ff'], awaited: ['#d8ffdc', '#36e05a']} as const;
+// the bar of light on the tower. awaited: green and its glow coming and going
+const tronLight = (y: number, awaited: boolean) => {
+  const [bar, glow] = TRON_LIGHT[awaited ? 'awaited' : 'idle'];
+  const [wide, high] = [27, 5];
+  return (
+    <>
+      <g transform={`translate(0 ${y})`}>
+        <ellipse rx={wide * 1.65} ry={high * 3.4} fill={glow} fillOpacity={0.18}>
+          {awaited && move('scale', '0.5;1.6;0.5', 1.8)}
+        </ellipse>
+        <ellipse rx={wide * 1.3} ry={high * 2.2} fill={glow} fillOpacity={0.4}>
+          {awaited && move('scale', '0.7;1.25;0.7', 1.8)}
+        </ellipse>
+      </g>
+      <rect x={-wide} y={y - high} width={wide * 2} height={high * 2} rx={high * 0.7} fill={bar} />
+    </>
+  );
+};
+const both2 = (draw: React.ReactNode) => TRON_SIDES.map((side) => <g key={side} transform={side}>{draw}</g>);
+
+const tronStation = ({awaited = false}: DockLook = {}) => (
+  <Shaded
+    draw={(id) => {
+      const paint = (name: string) => `url(#${id}${name})`;
+      const down = (name: string, list: [number, string][]) => (
+        <linearGradient id={id + name} x1="0" y1="0" x2="0" y2="1">{stops(list)}</linearGradient>
+      );
+      return (
+        <g transform={TRON_STATION_ART}>
+          <defs>
+            {down('p', [[0, '#596068'], [0.45, '#4a5057'], [0.8, '#42484e'], [1, '#3a3f45']])}
+            {down('r', [[0, '#50575e'], [1, '#69717a']])}
+            {down('w', [[0, '#17191b'], [0.35, '#24272a'], [0.75, '#34383d'], [1, '#6a727a']])}
+            {down('c', [[0, '#23262a'], [0.24, '#2f3338'], [0.3, '#868e96'], [0.42, '#646b73'], [1, '#474c52']])}
+            {down('l', [[0, '#5b626a'], [1, '#7b838b']])}
+            {down('h', [[0, '#3a3f45'], [0.62, '#4c5259'], [0.66, '#7d858d'], [1, '#5d646c']])}
+          </defs>
+          <path d={TRON_DOCK.plate} fill={paint('p')} {...art('#b4bcc4', 2.8, 0.85)} />
+          <path d={TRON_DOCK.plate} fill="none" {...art('#fff', 1.4, 0.18)} transform="matrix(0.977 0 0 0.968 0 -1.5)" />
+          {both2(
+            <>
+              <path d={TRON_DOCK.ramp} fill={paint('r')} />
+              <path d={TRON_DOCK.ribs} transform="translate(0 2.6)" fill="none" {...art('#8b939b', 1.6, 0.7)} />
+              <path d={TRON_DOCK.ribs} fill="none" {...art('#1b1e21', 3)} />
+              <path d={TRON_DOCK.well} fill={paint('w')} {...art('#1b1e21', 1.5)} />
+              <path d="M156,45H236" fill="none" {...art('#99a1a9', 2, 0.8)} />
+              <path d={TRON_DOCK.holes} fill="#0b0c0d" />
+              <path d={TRON_DOCK.chock} transform="translate(-3 9)" fill="#000" fillOpacity={0.28} />
+              <path d={TRON_DOCK.chock} fill={paint('c')} {...art('#15171a', 1.5)} />
+              <path d="M161,-141H234" fill="none" {...art('#b4bcc4', 2.4, 0.9)} />
+              {[[118, -180], [112, 28]].map(([x, y]) => (
+                <g key={y} transform={`translate(${x} ${y})`}>
+                  <circle r={10} fill="#22252a" {...art('#757d85', 1.4, 0.8)} />
+                  <circle r={5.4} fill="#050606" />
+                </g>
+              ))}
+            </>,
+          )}
+          {/* the note in front of the tower */}
+          <rect x={-47} y={-124} width={94} height={66} rx={4} fill="#1a1c1f" />
+          <path d="M-41,-97H41V-82H-41ZM-41,-78H41V-63H-41Z" fill="#f2dc1e" />
+          <path d="M-34,-89.5H-12M-6,-89.5H8M14,-89.5H34M-34,-70.5H-20M-12,-70.5H18M24,-70.5H34" fill="none" {...art('#6d6206', 3, 0.7)} />
+          {/* the tower: its shadow, the ledge over the contacts, the contacts, the head with the light */}
+          <rect x={-68} y={-214} width={142} height={104} rx={13} fill="#000" fillOpacity={0.3} />
+          <rect x={-60} y={-168} width={120} height={50} rx={6} fill={paint('l')} {...art('#1b1e21', 1.5)} />
+          {both2(
+            <>
+              <rect x={17} y={-129} width={20} height={24} rx={3} fill="#1f2226" {...art('#6f777f', 1.2, 0.8)} />
+              <rect x={19.5} y={-111} width={15} height={8} rx={2} fill="#e9edf0" />
+            </>,
+          )}
+          <rect x={-65} y={-230} width={130} height={86} rx={15} fill={paint('h')} {...art('#a5adb5', 2, 0.8)} />
+          <path d="M-60,-173H60" fill="none" {...art('#c4cbd2', 1.8, 0.8)} />
+          <path d="M-52,-222H52" fill="none" {...art('#fff', 1.8, 0.2)} />
+          {tronLight(-159, awaited)}
+        </g>
+      );
+    }}
+  />
+);
+
+// a real station's size (m) and where it lies to the docked mower: its contacts this far behind its front, at the front of
+// a mower that drives in (pins), or its middle this far behind the point of one that backs in (behind)
+type RealStation = {length: number; width: number} & ({pins: number} | {behind: number});
+type DockIcon = {key: string; label: string; real?: RealStation; draw: (o?: DockLook) => React.ReactNode};
+export const DOCK_ICONS: DockIcon[] = [
+  {key: 'dot', label: 'Dot', draw: signs.dockDot},
   {
     key: 'yardforce',
     label: 'YardForce dock',
     real: YF_STATION,
-    draw: () =>
-      yfStation(
+    draw: (look) =>
+      yfStation((id) => (
         <>
-          <rect x={0.516} y={-0.323} width={0.484} height={0.645} rx={0.071} fill="#f4612b" {...line} />
-          <rect x={0.516} y={-0.3} width={0.055} height={0.6} rx={0.02} fill="#000" fillOpacity={0.18} />
-          <rect x={0.645} y={-0.177} width={0.226} height={0.355} rx={0.048} fill="#1e1e1e" />
-        </>,
-      ),
+          {cap(id, ['#ff8d4a', '#f7662c', '#d94c14'], '#34383c', '#7a2a08')}
+          <path d="M0.86,-0.15L0.68,-0.05V0.04L0.86,-0.06Z" fill="#fff" fillOpacity={0.12} />
+        </>
+      ), look),
   },
   {
     key: 'punisher',
@@ -1413,143 +1660,73 @@ export const DOCK_ICONS: {key: string; label: string; real?: typeof YF_STATION; 
     real: YF_STATION,
     // the YardForce station with the cap painted black and the skull on it, like the NX60 Punisher's: in the cap's
     // recess, its top to the front
-    draw: () =>
-      yfStation(
+    draw: (look) =>
+      yfStation((id) => (
         <>
-          <rect
-            x={0.516}
-            y={-0.323}
-            width={0.484}
-            height={0.645}
-            rx={0.071}
-            fill="#202224"
-            stroke="#55595e"
-            strokeWidth={0.75}
-          />
-          <rect x={0.516} y={-0.3} width={0.055} height={0.6} rx={0.02} fill="#000" fillOpacity={0.3} />
-          <rect
-            x={0.608}
-            y={-0.161}
-            width={0.242}
-            height={0.323}
-            rx={0.045}
-            fill="#141516"
-            stroke="#3a3d40"
-            strokeWidth={0.5}
-          />
-          <path d={NX60.skull} transform="matrix(-0.523 0 0 0.2446 1.1438 0)" fill="#f2f2f2" fillRule="evenodd" />
-        </>,
-      ),
+          {cap(id, ['#43474c', '#2b2e31', '#1b1d1f'], '#1d1f21', '#6d7379')}
+          <path d={NX60.skull} transform="matrix(-0.523 0 0 0.2446 1.1498 0)" fill="#f4f4f4" fillRule="evenodd" />
+        </>
+      ), look),
   },
   {
     key: 'tango',
     label: 'Tango dock',
     real: TANGO_STATION,
-    draw: () => (
-      <>
-        <rect x={-1} y={-0.589} width={2} height={1.178} rx={0.06} fill="#2e3033" stroke="#000" strokeWidth={0.75} />
-        {/* the tread for the wheels at the back */}
-        {SIDES.map((s) => (
-          <path
-            key={s}
-            transform={`scale(1 ${s})`}
-            d={[-0.94, -0.86, -0.78, -0.7, -0.62].map((x) => `M${x},-0.5 L${x + 0.08},-0.42`).join('')}
-            stroke="#1c1d1f"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-          />
-        ))}
-        <path d={TANGO_HOOD} fill="#1b1c1e" stroke="#000" strokeWidth={0.75} />
-        {/* its top in the light, the contact plates inside, the lamp */}
-        <path
-          d="M0.36,-0.5 L0.9,-0.5 Q0.95,-0.48 0.955,-0.4 L0.955,0.4 Q0.95,0.48 0.9,0.5 L0.36,0.5"
-          fill="none"
-          stroke="#45484c"
-          strokeWidth={1}
-        />
-        <g fill="#c3c8cc">
-          <rect x={0.77} y={-0.24} width={0.04} height={0.13} rx={0.01} />
-          <rect x={0.77} y={0.11} width={0.04} height={0.13} rx={0.01} />
-        </g>
-        <circle cx={0.93} cy={-0.36} r={0.022} fill="#5ccf5e" />
-      </>
+    draw: ({awaited = false} = {}) => (
+      <Shaded
+        draw={(id) => (
+          <>
+            <defs>
+              {shade(id + 'b', 'along', [
+                [0, '#2c2f33'],
+                [0.35, '#44484d'],
+                [1, '#383b40'],
+              ])}
+              {shade(id + 'h', 'along', [
+                [0, '#4a4f55'],
+                [0.25, '#26282b'],
+                [1, '#1b1d1f'],
+              ])}
+            </defs>
+            <rect x={-1} y={-0.589} width={2} height={1.178} rx={0.06} fill={`url(#${id}b)`} {...lightEdge} />
+            <rect x={-0.965} y={-0.553} width={1.93} height={1.106} rx={0.045} fill="none" stroke="#fff" strokeOpacity={0.18} strokeWidth={0.7} />
+            {/* the way in between the wheels' lanes, the tread in them at the back */}
+            <path d="M-0.96,-0.24H0.3M-0.96,0.24H0.3" stroke="#1c1e20" strokeWidth={0.9} />
+            <path d="M-0.96,-0.225H0.3M-0.96,0.225H0.3" stroke="#fff" strokeOpacity={0.12} strokeWidth={0.6} />
+            <Mirrored fill="none" strokeLinecap="round">
+              <path d={TANGO_TREAD} stroke="#17181a" strokeWidth={0.05} style={SCALING} />
+              <path d={TANGO_TREAD} transform="translate(0.022 0)" stroke="#7b8188" strokeOpacity={0.55} strokeWidth={0.014} style={SCALING} />
+            </Mirrored>
+            {/* the shadow in the hood, the hood, its top in the light, the contact plates inside, the lamp */}
+            <rect x={0.4} y={-0.44} width={0.42} height={0.88} fill="#000" fillOpacity={0.28} />
+            <path d={TANGO_HOOD} fill={`url(#${id}h)`} stroke="#000" strokeWidth={0.75} />
+            <path
+              d="M0.37,-0.5 L0.89,-0.5 Q0.95,-0.48 0.955,-0.4 L0.955,0.4 Q0.95,0.48 0.89,0.5 L0.37,0.5"
+              fill="none"
+              stroke="#8b9198"
+              strokeWidth={1.1}
+            />
+            <Mirrored>
+              <rect x={0.735} y={-0.245} width={0.085} height={0.14} rx={0.014} fill="#eef1f3" stroke="#6d7379" strokeWidth={0.5} />
+              <rect x={0.735} y={-0.245} width={0.03} height={0.14} rx={0.012} fill="#a4abb1" />
+            </Mirrored>
+            <circle cx={0.89} cy={-0.36} r={0.05} fill="#5ccf5e" fillOpacity={0.35} />
+            <circle cx={0.89} cy={-0.36} r={0.026} fill="#8df58f" />
+            {awaited && lamp(0.89, -0.36, TANGO_STATION)}
+          </>
+        )}
+      />
     ),
   },
-  {
-    key: 'bolt',
-    label: 'Charger',
-    draw: () => (
-      <>
-        <rect x={-0.9} y={-0.9} width={1.8} height={1.8} rx={0.4} fill="var(--c-dock)" stroke="#fff" strokeWidth={0.5} />
-        <path d="M0.15,-0.7 L-0.4,0.1 L-0.02,0.1 L-0.15,0.7 L0.4,-0.1 L0.02,-0.1 Z" fill="#fff" />
-      </>
-    ),
-  },
-  {
-    key: 'house',
-    label: 'House',
-    draw: () => (
-      <>
-        <path d="M0,-1 L1,-0.1 L0.75,-0.1 L0.75,0.9 L-0.75,0.9 L-0.75,-0.1 L-1,-0.1 Z" fill="var(--c-dock)" stroke="#fff" strokeWidth={0.5} />
-        <rect x={-0.22} y={0.3} width={0.44} height={0.6} fill="#fff" />
-      </>
-    ),
-  },
-  {
-    key: 'plug',
-    label: 'Plug',
-    draw: () => (
-      <>
-        <circle r={0.9} fill="var(--c-dock)" stroke="#fff" strokeWidth={0.5} />
-        <rect x={-0.4} y={-0.35} width={0.2} height={0.7} rx={0.08} fill="#fff" />
-        <rect x={0.2} y={-0.35} width={0.2} height={0.7} rx={0.08} fill="#fff" />
-      </>
-    ),
-  },
-  {
-    key: 'ghost',
-    label: 'Ghost',
-    draw: () => (
-      <>
-        <path
-          d="M-0.85,0.9 L-0.85,-0.1 C-0.85,-1.05 0.85,-1.05 0.85,-0.1 L0.85,0.9 L0.57,0.65 L0.28,0.9 L0,0.65 L-0.28,0.9 L-0.57,0.65 Z"
-          fill="var(--c-dock)"
-          stroke="#fff"
-          strokeWidth={0.5}
-        />
-        <circle cx={-0.3} cy={-0.2} r={0.22} fill="#fff" />
-        <circle cx={0.3} cy={-0.2} r={0.22} fill="#fff" />
-        <circle cx={-0.24} cy={-0.18} r={0.1} fill="#1a237e" />
-        <circle cx={0.36} cy={-0.18} r={0.1} fill="#1a237e" />
-      </>
-    ),
-  },
-  {
-    key: 'flag',
-    label: 'Flag',
-    draw: () => (
-      <>
-        <line x1={-0.6} y1={1} x2={-0.6} y2={-1} stroke="#fff" strokeWidth={1.5} strokeLinecap="round" />
-        <path d="M-0.55,-0.95 L0.9,-0.6 L-0.55,-0.2 Z" fill="var(--c-dock)" stroke="#fff" strokeWidth={0.4} />
-      </>
-    ),
-  },
-  {
-    key: 'shed',
-    label: 'Garden shed',
-    draw: () => (
-      <>
-        <rect x={-0.78} y={-0.2} width={1.56} height={1.12} fill="#a1714a" stroke="#fff" strokeWidth={0.06} />
-        <path d="M-0.78,0.08 L0.78,0.08 M-0.78,0.36 L0.78,0.36 M-0.78,0.64 L0.78,0.64" stroke="#7b5233" strokeWidth={0.05} />
-        <path d="M-1,-0.12 L0,-1 L1,-0.12 L0.82,-0.12 L0,-0.82 L-0.82,-0.12 Z" fill="var(--c-dock)" stroke="#fff" strokeWidth={0.06} />
-        <path d="M-0.82,-0.12 L0,-0.82 L0.82,-0.12 Z" fill="var(--c-dock)" opacity={0.7} />
-        <rect x={-0.22} y={0.22} width={0.44} height={0.7} fill="#5d3b22" />
-        <circle cx={0.13} cy={0.58} r={0.04} fill="#ffd54f" />
-        <rect x={0.36} y={0.02} width={0.3} height={0.26} fill="#bbdefb" stroke="#5d3b22" strokeWidth={0.05} />
-        <rect x={-0.66} y={0.02} width={0.3} height={0.26} fill="#bbdefb" stroke="#5d3b22" strokeWidth={0.05} />
-      </>
-    ),
-  },
+  {key: 'tron', label: 'Tron dock', real: TRON_STATION, draw: tronStation},
+  {key: 'bolt', label: 'Charger', draw: signs.bolt},
+  {key: 'house', label: 'House', draw: signs.house},
+  {key: 'plug', label: 'Plug', draw: signs.plug},
+  {key: 'ghost', label: 'Ghost', draw: signs.ghost},
+  {key: 'flag', label: 'Flag', draw: signs.flag},
+  {key: 'shed', label: 'Garden shed', draw: signs.shed},
+  {key: 'barn', label: 'Barn', draw: animals.barn},
+  {key: 'leaves', label: 'Pile of leaves', draw: animals.leafHeap},
 ];
 
 export function mowerIcon(key: string | undefined) {
@@ -1557,12 +1734,21 @@ export function mowerIcon(key: string | undefined) {
 }
 
 // an icon as it's drawn without the mower's sizes: a real mower as narrow as it is
-export function drawMower(icon: MowerIcon, o?: Parameters<MowerIcon['draw']>[0]) {
+export function drawMower(icon: MowerIcon, o?: Look) {
   return icon.fit ? <g transform={`scale(1 ${icon.fit})`}>{icon.draw(o)}</g> : icon.draw(o);
 }
 
+// on the map, where every position the mower sends draws again: only what's new for the icon. fitted: the box it's drawn in
+// is as narrow as the mower already
+export const MowerArt = memo(function MowerArt({icon, fitted, ...look}: {icon: MowerIcon; fitted?: boolean} & Look) {
+  return fitted ? icon.draw(look) : drawMower(icon, look);
+});
+export const DockArt = memo(function DockArt({icon, ...look}: {icon: DockIcon} & DockLook) {
+  return icon.draw(look);
+});
+
 // a dock icon for the settings, a station from above with its tower up
-export function drawDock(icon: (typeof DOCK_ICONS)[number]) {
+export function drawDock(icon: DockIcon) {
   return icon.real ? <g transform="rotate(-90)">{icon.draw()}</g> : icon.draw();
 }
 

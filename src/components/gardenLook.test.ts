@@ -540,4 +540,43 @@ describe('lifeScene', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
   });
+
+  it('cuts as wide as the blade is, 18 cm where that is not known', () => {
+    const width = (blade?: number) => {
+      const scene = lifeScene({areas: [lawn], garden: {growth: true}, fit, uid: 'u', blade, track: [[{x: 1, y: 1}, {x: 5, y: 1}]]});
+      return Number(renderToStaticMarkup(createElement(Fragment, null, scene?.lawn)).match(/stroke-width="([\d.]+)"/)?.[1]);
+    };
+    expect(width(0.4)).toBeCloseTo(0.4 * fit.m);
+    expect(width()).toBeCloseTo(0.18 * fit.m);
+  });
+});
+
+describe('the lawn and the crowns', () => {
+  const at = (x: number, y: number, s: number) => [{x, y}, {x: x + s, y}, {x: x + s, y: y + s}, {x, y: y + s}];
+  const areas: MapArea[] = [
+    {id: 'l', properties: {name: 'Lawn', type: 'mow'}, outline: at(0, 0, 10)},
+    {id: 'off', properties: {name: 'Back', type: 'mow', active: false}, outline: at(12, 0, 5)},
+    {id: 'w', properties: {name: 'Path', type: 'nav'}, outline: at(8, 4, 4)},
+    {id: 't', properties: {name: 'Tree', type: 'obstacle'}, outline: at(2, 2, 3)},
+  ];
+  const fit = {minX: 0, minY: 0, m: 20, padX: 0, padY: 0};
+  const march = Date.UTC(2026, 2, 10, 11);
+  const datum = {lat: 52.4, lon: 9.7};
+  const scene = (o: object) => lifeScene({areas, garden: {growth: true}, fit, uid: 'u', now: march, datum, ...o})!;
+
+  it('shows the cuts where the lawn is, less on a lawn switched off, not on the ways', () => {
+    const html = renderToStaticMarkup(createElement(Fragment, null, scene({}).defs));
+    const mask = html.match(/<mask id="ugrass".*?<\/mask>/)![0];
+    expect([...mask.matchAll(/<polygon [^>]*fill="(#\w+)"(?: fill-opacity="([\d.]+)")?/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['#fff', undefined],
+      ['#fff', '0.45'],
+      ['#000', undefined],
+    ]);
+  });
+
+  it('makes the crowns as dark as the garden under them', () => {
+    const crowns = (now: number) => renderToStaticMarkup(createElement(Fragment, null, scene({garden: {sun: true}, now, mower: {x: 1, y: 1}}).canopies));
+    expect(crowns(Date.UTC(2026, 2, 10, 22))).toMatch(/crownLight[^>]*color="#0d1636" opacity="0.45" mask="url\(#unight\)"/);
+    expect(crowns(march)).not.toContain('crownLight');
+  });
 });

@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {liveNow, logicSilent, stateFrom} from './useMowerState';
+import {liveNow, logicSilent, onState, onWayJustNow, outOfReach, stateFrom, stateOverdue} from './useMowerState';
 
 // a connection that's up, and the robot state as it comes
 const state: {got?: (p: Buffer) => void} = {};
@@ -24,9 +24,25 @@ describe('mower_logic silent', () => {
     expect(logicSilent(false, now - 30000, now - 1000, now)).toBe(false);
   });
 
+  it('is overdue without the sensors too, but not without a connection', () => {
+    expect(stateOverdue(true, now - 30000, now)).toBe(true);
+    expect(stateOverdue(true, now - 10000, now)).toBe(false);
+    expect(stateOverdue(false, now - 30000, now)).toBe(false);
+  });
+
   it("isn't before anything came", () => {
     expect(logicSilent(true, 0, now - 1000, now)).toBe(false);
     expect(logicSilent(true, now - 30000, 0, now)).toBe(false);
+  });
+});
+
+describe('out of reach', () => {
+  const now = 1_000_000;
+
+  it('is without a connection for a while, not right after the start or with one', () => {
+    expect(outOfReach(false, now - 13000, now)).toBe(true);
+    expect(outOfReach(false, now - 5000, now)).toBe(false);
+    expect(outOfReach(true, now - 60000, now)).toBe(false);
   });
 });
 
@@ -44,6 +60,48 @@ describe('live as a command goes out', () => {
     } finally {
       vi.unstubAllGlobals();
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('undocking or docking just now', () => {
+  const says = (current_state: string) => state.got!(Buffer.from(JSON.stringify({current_state, pose: {x: 0, y: 0, heading: 0, pos_accuracy: 0.02}})));
+
+  it('is known for a few seconds after it, and which of the two', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', {addEventListener: () => {}, visibilityState: 'visible'});
+    try {
+      liveNow();
+      says('IDLE');
+      expect(onWayJustNow()).toBeNull();
+      says('DOCKING');
+      says('UNDOCKING');
+      says('IDLE');
+      expect(onWayJustNow()).toBe('UNDOCKING');
+      vi.setSystemTime(Date.now() + 6000);
+      says('IDLE');
+      expect(onWayJustNow()).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it('is told with each state that comes, not the one before, until it is stopped', () => {
+    vi.stubGlobal('document', {addEventListener: () => {}, visibilityState: 'visible'});
+    try {
+      liveNow();
+      says('DOCKING');
+      const heard: string[] = [];
+      const off = onState((s) => heard.push(s.current_state));
+      expect(heard).toEqual([]);
+      says('DOCKING');
+      says('IDLE');
+      off();
+      says('MOWING');
+      expect(heard).toEqual(['DOCKING', 'IDLE']);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

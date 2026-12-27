@@ -1,9 +1,10 @@
 'use client';
 
 import {DOCK_ICONS, dockIcon, drawDock, drawMower, MOWER_ICONS, mowerIcon} from '@/components/mapIcons';
+import {calm} from '@/lib/eggs';
 import {tr} from '@/lib/i18n';
 import {isTileUrl} from '@/lib/imagery';
-import {COLORS, saveSettings, settingsStore, type ColorKey, type Settings} from '@/lib/settings';
+import {colorOf, COLORS, inheritedColor, saveSettings, settingsStore, type Settings} from '@/lib/settings';
 import {lifeOf, type GardenLife} from './gardenLife';
 import {LookSwatch} from './gardenLook';
 import {useEffect, useSyncExternalStore} from 'react';
@@ -17,7 +18,6 @@ import styles from './MapLookSettings.module.css';
 // what can come alive in the garden style, each off unless switched on
 export const LIFE: [keyof GardenLife, string][] = [
   ['sun', "Light and shadows by the sun's position"],
-  ['season', 'Season and weather on the lawn'],
   ['growth', 'Lawn growing back, freshly cut where the mower drives'],
   ['edge', 'A mowing edge of stones'],
 ];
@@ -42,7 +42,7 @@ function IconChoice({
           onClick={() => onChange(icon.key)}
           title={tr(icon.label)}
         >
-          <svg viewBox="-1.5 -1.5 3 3" className={styles.preview}>
+          <svg ref={calm} viewBox="-1.5 -1.5 3 3" className={styles.preview}>
             <g transform={rotate && !icon.upright ? 'rotate(-30)' : undefined}>
               {icon.fit ? (
                 <g transform={`scale(1 ${icon.fit})`}>{icon.draw()}</g>
@@ -67,7 +67,7 @@ function SizeSlider({value, onChange}: {value: number; onChange: (v: number) => 
       <input type="range" min={0.5} max={3} step={0.1} value={value} onChange={(e) => onChange(+e.target.value)} />
       <span>{`${Math.round(value * 100)}\u202f%`}</span>
       {value !== 1 && (
-        <button className={styles.linkButton} onClick={() => onChange(1)}>
+        <button className={styles.linkButton} data-flat onClick={() => onChange(1)}>
           {tr('default')}
         </button>
       )}
@@ -78,8 +78,8 @@ function SizeSlider({value, onChange}: {value: number; onChange: (v: number) => 
 // both icons on a bit of lawn at about the size they have on a map filling a phone screen
 function IconPreview({icons}: {icons: NonNullable<Settings['icons']>}) {
   return (
-    <svg viewBox="0 0 220 76" className={styles.lawn}>
-      <rect x="0" y="0" width="220" height="76" fill="var(--c-mow)" opacity="0.18" />
+    <svg ref={calm} viewBox="0 0 220 76" className={styles.lawn}>
+      <rect x="0" y="0" width="220" height="76" fill="var(--c-mow)" style={{opacity: 'var(--lawn-opacity)'}} />
       <path d="M48 40 C 90 70, 120 10, 160 36" className={styles.lawnTrack} />
       <g transform={`translate(48 40) scale(${10 * (icons.dockSize ?? 1)})`}>{drawDock(dockIcon(icons.dock))}</g>
       <g transform={`translate(160 36) rotate(${mowerIcon(icons.mower).upright ? 0 : -20}) scale(${10 * (icons.mowerSize ?? 1)})`}>
@@ -97,12 +97,12 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
   const imageryUrl = settings.imagery?.url;
 
   // always start from the latest saved state, two quick changes shouldn't overwrite each other
-  const setColor = (key: ColorKey, value: string | undefined) => {
+  const setColor = (c: (typeof COLORS)[number], value: string | undefined) => {
     const cur = settingsStore.snapshot();
     const next = {...cur.colors};
-    // the default picked again is no change
-    if (value === undefined || value.toLowerCase() === COLORS.find((c) => c.key === key)?.value) delete next[key];
-    else next[key] = value;
+    // the one it has anyway picked again is no change
+    if (value === undefined || value.toLowerCase() === inheritedColor(c, next).toLowerCase()) delete next[c.key];
+    else next[c.key] = value;
     saveSettings({...cur, colors: next});
   };
   const setImagery = (field: 'url' | 'attribution' | 'esriKey', value: string) => {
@@ -151,9 +151,6 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
                 {tr(label)}
               </label>
             ))}
-            {life.season && !settings.weather && (
-              <p className={styles.dim}>{tr('Snow and rain on the lawn come with the weather: turn on "Show the weather for the garden" in the settings.')}</p>
-            )}
           </div>
         )}
       </section>
@@ -199,15 +196,15 @@ export function MapLookSettings({onDecorate}: {onDecorate?: () => void}) {
         </p>
         <div className={styles.colors}>
           {COLORS.map((c) => {
-            const value = colors[c.key] ?? c.value;
-            const changed = value.toLowerCase() !== c.value;
+            const value = colorOf(c, colors);
+            const changed = value.toLowerCase() !== inheritedColor(c, colors).toLowerCase();
             return (
               <div key={c.key} className={styles.colorRow}>
-                <input type="color" value={value} onChange={(e) => setColor(c.key, e.target.value)} aria-label={tr(c.label)} />
+                <input type="color" value={value} onChange={(e) => setColor(c, e.target.value)} aria-label={tr(c.label)} />
                 <span className={styles.colorName}>
                   {tr(c.label)}
                   {changed && (
-                    <button className={styles.linkButton} onClick={() => setColor(c.key, undefined)}>
+                    <button className={styles.linkButton} data-flat onClick={() => setColor(c, undefined)}>
                       {tr('default')}
                     </button>
                   )}
@@ -296,7 +293,9 @@ export function MapLookPanel({onClose, onDecorate}: {onClose: () => void; onDeco
             ✕
           </button>
         </div>
-        <MapLookSettings onDecorate={onDecorate} />
+        <div className={styles.panelBody}>
+          <MapLookSettings onDecorate={onDecorate} />
+        </div>
       </div>
       <RemoteStop />
     </div>,

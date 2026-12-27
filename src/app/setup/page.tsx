@@ -1,12 +1,14 @@
 'use client';
 
 import {GuideIcon} from '@/components/icons';
-import {TitleMark} from '@/components/Logo';
+import {HomeOnlyNote} from '@/components/HomeOnly';
+import NoConnection from '@/components/NoConnection';
 import {TitleRow} from '@/components/TopWeather';
 import {SetupOverview} from '@/components/setup/SetupOverview';
 import {SetupPorts} from '@/components/setup/SetupPorts';
 import {SetupReset} from '@/components/setup/SetupReset';
 import {SetupStep, type StepActions} from '@/components/setup/SetupStep';
+import {useAway} from '@/hooks/useAway';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {useSetup} from '@/hooks/useSetup';
 import {tick} from '@/lib/haptics';
@@ -57,10 +59,16 @@ function SetupView() {
   const router = useRouter();
   const selected = useSearchParams().get('step');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<{step: string; text: string} | null>(null);
+  // why a call failed, said while its step is as it was before the call: one that only lost its answer has nothing to say
+  const [error, setError] = useState<{step: string; before: string; text: string} | null>(null);
+  const stampOf = (id: string) => {
+    const s = setup?.steps.find((x) => x.id === id);
+    return s ? `${s.state} ${s.attempt}` : '';
+  };
   const [sizes, setSizes] = useState<Geometry | null>(null);
   const hasGeometry = !!methods?.has(RPC.geometry);
   const version = setup?.version;
+  const away = !!useAway();
   useTicks(setup);
   // the sizes for the drawing of the mower, again after every change of a step (the dimensions step changes them)
   useEffect(() => {
@@ -69,11 +77,12 @@ function SetupView() {
 
   const call = (step: string, run: (s: Setup) => Promise<unknown>) => {
     if (!setup || busy) return;
+    const before = stampOf(step);
     setBusy(true);
     setError(null);
     run(setup)
       .catch((e) => {
-        setError({step, text: answerError(e)});
+        setError({step, before, text: answerError(e)});
         rereadOnVersion(e);
       })
       .finally(() => setBusy(false));
@@ -84,8 +93,9 @@ function SetupView() {
     skip: (step, reason, note) => call(step, (s) => skipStep(s, step, reason, note)),
     // a stop never waits for another call's answer
     abort: (step) => {
+      const before = stampOf(step);
       setError(null);
-      abortStep(step).catch((e) => setError({step, text: answerError(e)}));
+      abortStep(step).catch((e) => setError({step, before, text: answerError(e)}));
     },
   };
   const step = setup?.steps.find((s) => s.id === selected) ?? null;
@@ -95,11 +105,8 @@ function SetupView() {
     <div className={styles.page}>
       <main className={styles.main} data-view={step ? 'step' : 'overview'}>
         <div className={styles.head}>
-          <TitleRow>
-            <h1>
-              <TitleMark />
-              {tr('Setup')}
-            </h1>
+          <TitleRow back still={setup?.steps.some((s) => s.state === 'running')}>
+            <h1>{tr('Setup')}</h1>
           </TitleRow>
           {setup && <p className={styles.dim}>{tr('Check and set up step by step what the mower needs to mow. Every step can be repeated.')}</p>}
           {setup && (
@@ -109,16 +116,17 @@ function SetupView() {
             </Link>
           )}
         </div>
+        {away && setup && <HomeOnlyNote />}
         {setup === undefined ? (
-          <p className={styles.dim}>{tr('connecting…')}</p>
+          <NoConnection />
         ) : setup === null ? (
           <p className={styles.dim}>{tr('This mower has no setup program.')}</p>
         ) : (
           <div className={styles.split}>
             <div className={styles.overview}>
               <SetupOverview setup={setup} lang={lang} selected={step?.id ?? null} onSelect={select} />
-              <SetupReset setup={setup} />
-              <SetupPorts />
+              {!away && <SetupReset setup={setup} />}
+              {!away && <SetupPorts />}
             </div>
             <div className={styles.step}>
               {step ? (
@@ -128,8 +136,8 @@ function SetupView() {
                   step={step}
                   lang={lang}
                   sizes={sizes}
-                  busy={busy}
-                  error={error?.step === step.id ? error.text : null}
+                  busy={busy || away}
+                  error={error?.step === step.id && error.before === stampOf(step.id) ? error.text : null}
                   act={act}
                 />
               ) : (

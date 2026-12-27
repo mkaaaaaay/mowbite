@@ -444,7 +444,7 @@ function PartsArt({label, parts}: {label: string; parts: string[]}) {
 // on the ground: straight on, a turn, STOP pressed while it drives back, the bumper
 const GroundArt = () => <PartsArt label={tr('Driving on the ground')} parts={[tr('Straight on'), tr('Turn'), tr('Press STOP'), tr('Bumper')]} />;
 // the blade: switched off and off without control by itself, then STOP and lifting while it turns
-const BladeArt = () => <PartsArt label={tr('The blade')} parts={[tr('On and off'), tr('Off without control'), tr('Press STOP'), tr('Lift')]} />;
+const BladeArt = () => <PartsArt label={tr('The blade')} parts={[tr('On and off'), tr('Off without controller'), tr('Press STOP'), tr('Lift')]} />;
 // the measurement of firmware: the link, the inputs held, wheels and stops, then the release
 const FirmwareArt = () => <PartsArt label={tr('Measure firmware')} parts={[tr('Link to the board'), tr('Holding of the inputs'), tr('Wheels and stops'), tr('Release the firmware')]} />;
 
@@ -540,7 +540,7 @@ function ReleaseArt() {
           {tr('The mower records:')}
         </text>
         {valueTile(34, tr('Date'), tr('Today'))}
-        {valueTile(164, tr('Stop without control'), '0.6 s')}
+        {valueTile(164, tr('Stop without controller'), '0.6 s')}
         <Tick x={34} y={154} at={0.22} />
         <text x={56} y={165} fontSize={10} style={text}>
           {tr('I saw every safety check myself')}
@@ -672,18 +672,18 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Wheels in the air',
-    text: 'Put the mower on a stand under its body, the front not higher than the back, and keep a hand on the STOP button. The wheels turn forward, backward, both ways around and then only one: tap which one turns. It takes about 15 seconds. Further steps check that the wheels stop at the STOP button and the bumpers and stay still without a command. The STOP button, lifting and bumper have to pass before any wheel turns.',
+    text: 'Put the mower on a stand under its body, the front not higher than the back, and keep a hand on the STOP button. The wheels turn forward, backward, both ways around and then only one: tap which one turns. It takes about 15 seconds. Further steps check that the wheels stop at the STOP button and, on some mowers, the bumpers and stay still without a command. The STOP button, lifting and bumper have to pass before any wheel turns.',
     Art: WheelsArt,
   },
   {
-    title: 'Driving on the ground',
-    text: "Once the steps with the mower jacked up have passed, it drives on the lawn: with an exact position, on a lawn without obstacles, 3 m clear in front and behind, and you next to it at the STOP button. It drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP and finally slowly against a soft obstacle you hold, such as a cushion. It drives slowly and without the borders of the map, like the remote control. If it doesn't stop in time, don't let it mow.",
-    Art: GroundArt,
+    title: 'The blade',
+    text: "Take the blade disc off and keep a hand on the STOP button, the wheels stay still. At the first start MowBite OS releases the blade and restarts, then tap Start again. The motor starts several times and is stopped in several ways: by switching it off, when the timer expires and when the controller goes silent, then with the STOP button, by lifting the mower and, on some mowers, with the bumper. It must stop in time each time. After the first three stops, it starts again on its own. This is part of the test. If you stopped it yourself, it waits until you tap \"Go on\". Don't touch the motor until the step is finished.",
+    Art: BladeArt,
   },
   {
-    title: 'The blade',
-    text: 'Take the blade disc off and keep a hand on the STOP button, the wheels stay still. At the first start MowBite OS releases the blade and restarts, then tap Start again. The motor starts and is stopped in six ways: turned off, without renewal and without control by itself, then with the STOP button, lifting and the bumper while it turns. Each time it has to stand still in time and must not start again.',
-    Art: BladeArt,
+    title: 'Driving on the ground',
+    text: "Once every other safety check has passed, it drives on the lawn: with an exact position, on a lawn without obstacles, 3 m clear in front and behind, and you next to it at the STOP button. It drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP and finally, slowly into a soft obstacle. Use something heavy and padded, and don't hold it. It drives slowly and without the borders of the map, like the remote control. If it doesn't stop in time, don't let it mow.",
+    Art: GroundArt,
   },
   {
     title: 'Skipping and the safety measurement',
@@ -707,7 +707,7 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'From OpenMower',
-    text: "Where the MowBite Updater offers it, a mower with OpenMower switches to MowBite OS: Settings › Software and data › Updates, the card MowBite OS. Make a full image of the eMMC by hand before the first switch. First choose the model of the mower under Choose the mower on the card, only the ones that fit it are listed; one with a warning only once its box is checked. With the mower idle in the dock tap Switch to MowBite OS and confirm: the updater backs up OpenMower's map and mower_params.yaml, downloads MowBite OS, stops OpenMower and starts MowBite OS, which takes the map. If it doesn't run as it should, OpenMower comes back by itself. Then the mower drives only by remote control until this setup is done. Back to OpenMower on the same card takes the map along, what OpenMower can't take is lost and the result says so.",
+    text: "Where the MowBite Updater offers it, a mower with OpenMower switches to MowBite OS: Settings › Software and data › Updates, the \"MowBite OS\" row. Make a full image of the eMMC by hand before the first switch. There, first choose the mower model under \"Choose the mower\", only the ones that fit it are listed; one with a warning only once its box is checked. With the mower idle in the dock tap Switch to MowBite OS and confirm: the updater backs up OpenMower's map and mower_params.yaml, downloads MowBite OS, stops OpenMower and starts MowBite OS, which takes the map. If it doesn't run as it should, OpenMower comes back by itself. Then the mower drives only by remote control until this setup is done. \"Back to OpenMower\", in the same place, brings the map along, what OpenMower can't take is lost and the result says so.",
     Art: SwitchArt,
   },
 ];

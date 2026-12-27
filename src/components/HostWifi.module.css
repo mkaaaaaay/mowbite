@@ -36,10 +36,3 @@
   align-items: center;
   gap: 8px;
 }
-
-.buttons > [data-primary] {
-  font-weight: 600;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
-}

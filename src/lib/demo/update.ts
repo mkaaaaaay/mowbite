@@ -1,5 +1,5 @@
 import {RPC, TOPIC, UPDATE_GATED} from '../openmower';
-import type {Auto, Component, Last, Origin, OriginResult, UpdateStatus, Version} from '../osUpdate';
+import type {Auto, Component, Kernel, Last, Origin, OriginResult, UpdateStatus, Version} from '../osUpdate';
 import {demoFlags} from './flags';
 
 // MowBite OS's updater for the click tests (update.*), like its host answers: four parts, MowBite OS with something new
@@ -8,7 +8,14 @@ import {demoFlags} from './flags';
 // window.mowbiteDemoUpdateGate to a reason to have the gate wait with it (JOB_OPEN lets an update with reset_jobs
 // through, SCHEDULED_START starts in 20 minutes), and window.mowbiteDemoUpdateFails to have the new version not come up,
 // the mower then goes back. Its release index on the net answers each look with window.mowbiteDemoUpdateNet (a result
-// word), ok without it. With window.mowbiteDemoTrial 'failed' the install of MowBite OS failed last
+// word), ok without it. window.mowbiteDemoOwnSkipped: why the planner's own installation is left aside.
+// window.mowbiteDemoUpdateNews: what is new in the update is 'empty' or never comes ('silent'),
+// 'newer' has the next look find another release, 'none' is a mower that can't tell (before api 120).
+// With window.mowbiteDemoTrial 'failed' the install of MowBite OS failed last.
+// window.mowbiteDemoKernel: a Tron that takes a kernel from the app too, 'fellback' with one that didn't stay before. Its
+// gate waits with BATTERY_LOW or NOT_CHARGING as well, and it stays gone in its restart while window.mowbiteDemoKernelGone
+// is set. window.mowbiteDemoKernelHold: held for a kernel that isn't confirmed, without an update or in its check, 'failed':
+// after its update failed
 
 const DAY = 86400;
 const STEP_MS = 300;
@@ -19,6 +26,23 @@ const IDLE: Pick<UpdateStatus, 'phase' | 'component' | 'revision' | 'reason' | '
   reason: null,
 };
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// what MowBite OS's two releases after the one that runs bring. at: days ago
+const NEWS = [
+  {
+    revision: '8b1d44e09a6c2f31',
+    version: null,
+    at: 0,
+    notes: {de: 'Der Mäher fährt ruhiger aus dem Dock.\nRegen wird schneller erkannt.', en: 'The mower leaves the dock more smoothly.\nRain is detected faster.'},
+  },
+  {revision: '64c0ab7719ee5d02', version: null, at: 1, notes: {de: 'Die Kamera fällt seltener aus.', en: 'The camera drops out less often.'}},
+];
+const NEWEST = {
+  revision: 'd5270c3be81f9a46',
+  version: null,
+  at: 0,
+  notes: {de: 'Der Mäher hält an schmalen Stellen seltener an.', en: 'The mower stops less often in narrow spots.'},
+};
 
 // a refusal with the host's code and data (the demo passes them on)
 const refuse = (reason: string, message: string) =>
@@ -40,6 +64,9 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
     ...more,
   });
   const failed = demoFlags().mowbiteDemoTrial === 'failed';
+  const tells = demoFlags().mowbiteDemoUpdateNews === 'none' ? {} : {news: true};
+  const why = demoFlags().mowbiteDemoOwnSkipped as string | undefined;
+  const skipped = why ? {revision: '5a2e8c11f4b07d96', reason: why} : null;
   const components = [
     // a failed first install leaves nothing installed: no current revision, none to go back to
     part(
@@ -48,16 +75,30 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
       v('3f9c2a17d0e4b865', null, 3),
       failed
         ? {running: null, installed_at: null}
-        : {available: {...v('8b1d44e09a6c2f31', null, 0), min_app: null, blocked: null, from: 'net'}, previous: v('c07a91b2e3f5d448', null, 9)},
+        : {available: {...v('8b1d44e09a6c2f31', null, 0), min_app: null, blocked: null, from: 'net', ...tells}, previous: v('c07a91b2e3f5d448', null, 9)},
     ),
-    part('planner', 'MowBite Planner', v('e41b0d27a93c5f10', '1.4.0', 2), {previous: v('5a2e8c11f4b07d96', '1.3.2', 7), source: 'own', own_skipped: null}),
+    part('planner', 'MowBite Planner', v('e41b0d27a93c5f10', '1.4.0', 2), {previous: v('5a2e8c11f4b07d96', '1.3.2', 7), source: 'own', own_skipped: skipped}),
     // (the page is the demo's app)
     part('app', 'MowBite App', v('7c1e9aa4d2b35e08', process.env.APP_VERSION ?? '0.0.0', 3), {source: 'bundled', own_skipped: null}),
     part('host', 'MowBite Host', v('2d6f0b93c8e1a457', '1.0.4', 6)),
   ];
+  const FIXED = v('6.12.69-12-mowbite', null, 20);
+  const NEWER = {...v('6.12.71-14-mowbite', null, 1), min_app: null, from: 'net' as const};
+  let kernel: Kernel | null = demoFlags().mowbiteDemoKernel
+    ? {
+        ...part('kernel', 'MowBite Kernel', FIXED, {available: {...NEWER, blocked: null}, installed_at: null}),
+        slot: 'boot',
+        vendor_exit: true,
+        fallback: demoFlags().mowbiteDemoKernel === 'fellback' ? {reason: 'UNHEALTHY', release: NEWER.revision, t: start - 7200} : null,
+        times: {expected_s: 60, guide_after_s: 180, battery_after_s: 1080, check_s: 600},
+        restart: null,
+      }
+    : null;
   let run = IDLE;
   let auto: Auto = {enabled: false, from: '02:00', to: '05:00'};
-  let last: Last | null = failed
+  let last: Last | null = demoFlags().mowbiteDemoKernelHold === 'failed'
+    ? {result: 'failed', reason: 'UNHEALTHY', message: 'failed', revision: NEWER.revision, component: 'kernel', name: 'MowBite Kernel', t: start}
+    : failed
     ? {result: 'failed', reason: 'UNHEALTHY', message: 'halted: DATA_ERROR', revision: null, component: 'os', t: Math.floor(Date.now() / 1000)}
     : null;
   let origin: Origin = {
@@ -74,20 +115,34 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
   let work: {c: Component; target: Version; back: boolean; resetJobs: boolean} | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const status = (): UpdateStatus => ({...run, components: components.map((c) => ({...c, auto: auto.enabled})), auto, last, origin});
+  // from the restart into a new kernel to its result
+  const trialHold = () =>
+    !!demoFlags().mowbiteDemoKernelHold || (work?.c.id === 'kernel' && !work.back && (!!kernel?.restart || run.phase === 'checking'));
+  const status = (): UpdateStatus => ({
+    ...run,
+    components: components.map((c) => ({...c, auto: auto.enabled})),
+    kernel,
+    kernel_trial_hold: trialHold(),
+    auto,
+    last,
+    origin,
+  });
   const said = () => deliver(TOPIC.updateStatus, JSON.stringify(status()));
+  const news = () => (components[0].available?.revision === NEWEST.revision ? [NEWEST, ...NEWS] : NEWS);
   // a look at the release index, its answer a moment later
   const look = () => {
     origin = {...origin, downloading: true};
     setTimeout(() => {
       const result = (demoFlags().mowbiteDemoUpdateNet as OriginResult | undefined) ?? 'ok';
       origin = {...origin, downloading: false, result, message: result === 'ok' ? null : result, checked_at: now()};
+      const [os] = components;
+      if (demoFlags().mowbiteDemoUpdateNews === 'newer' && os.available) os.available = {...os.available, revision: NEWEST.revision};
       said();
     }, STEP_MS);
     return status();
   };
   const end = (result: Last['result'], reason: string | null) => {
-    last = {result, reason, message: result, revision: run.revision, component: work!.c.id, t: now()};
+    last = {result, reason, message: result, revision: run.revision, component: work!.c.id, name: work!.c.name, t: now()};
     run = IDLE;
     work = null;
     said();
@@ -95,7 +150,7 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
 
   // how far the copy of the bundle or the unpacking is, else none
   const copying = (phase: UpdateStatus['phase']) =>
-    phase === 'verifying' || phase === 'unpacking' ? {percent: 40, bytes: 180e6} : {percent: null, bytes: null};
+    phase === 'verifying' || phase === 'unpacking' ? {percent: 40, bytes: 180e6} : {percent: phase === 'checking' ? 40 : null, bytes: null};
   // going back has nothing to check or unpack
   const phases = (back: boolean): UpdateStatus['phase'][] => (back ? ['waiting_gate', 'switching', 'checking'] : ['verifying', 'unpacking', 'waiting_gate', 'switching', 'checking']);
   const advance = () => {
@@ -104,9 +159,31 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
     const gate = demoFlags().mowbiteDemoUpdateGate as string | undefined;
     if (run.phase === 'waiting_gate' && UPDATE_GATED.includes(c.id) && gate && !(gate === 'JOB_OPEN' && resetJobs)) {
       if (run.reason !== gate) {
-        run = {...run, reason: gate, at: gate === 'SCHEDULED_START' ? now() + 1200 : null};
+        run = {...run, reason: gate, at: gate === 'SCHEDULED_START' ? now() + 1200 : null, ...(gate === 'BATTERY_LOW' && {battery_percentage: 34, limit: 50})};
         said();
       }
+    } else if (kernel && c.id === 'kernel' && run.phase === 'switching') {
+      if (!kernel.restart) {
+        kernel = {...kernel, restart: {at: now() + 3, slot: back ? 'boot' : 'recovery'}};
+        said();
+      } else if (!demoFlags().mowbiteDemoKernelGone) {
+        const fixed = back || !!demoFlags().mowbiteDemoUpdateFails;
+        kernel = {...kernel, restart: null, running: fixed ? FIXED : target, previous: fixed ? null : FIXED, slot: fixed ? 'boot' : 'recovery'};
+        run = {...run, phase: 'checking'};
+        said();
+      }
+    } else if (kernel && c.id === 'kernel' && run.phase === 'checking') {
+      if (demoFlags().mowbiteDemoKernelHold) return void (timer = setTimeout(advance, STEP_MS));
+      const fixed = kernel.slot === 'boot';
+      const fell = fixed && !back;
+      kernel = {
+        ...kernel,
+        available: fixed ? {...NEWER, blocked: {reason: back ? 'ROLLED_BACK_BY_HAND' : 'KERNEL_FELL_BACK', result: 'rolled_back', t: now()}} : null,
+        installed_at: fixed ? null : now(),
+        vendor_exit: false,
+        fallback: fell ? {reason: 'UNHEALTHY', release: target.revision, t: now()} : back ? kernel.fallback : null,
+      };
+      return fell ? end('rolled_back', 'KERNEL_FELL_BACK') : end('installed', null);
     } else if (run.phase === 'checking') {
       if (!back && demoFlags().mowbiteDemoUpdateFails) {
         c.available = {...c.available!, blocked: {reason: 'UNHEALTHY', result: 'rolled_back', t: now()}};
@@ -128,11 +205,12 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
     timer = setTimeout(advance, STEP_MS);
   };
   const begin = (params: unknown, back: boolean) => {
-    const {component, revision, reset_jobs} = (params ?? {}) as {component?: string; revision?: string; reset_jobs?: boolean};
+    const {component, revision, reset_jobs, confirm} = (params ?? {}) as {component?: string; revision?: string; reset_jobs?: boolean; confirm?: boolean};
     if (work) throw refuse('BUSY', 'an update runs');
-    const c = components.find((x) => x.id === component);
+    const c = component === 'kernel' ? kernel : components.find((x) => x.id === component);
     if (!c) throw refuse('INVALID', `no component ${component}`);
     const target = back ? c.previous : c.available;
+    if (component === 'kernel' && confirm !== true) throw refuse('KERNEL_CONFIRM_NEEDED', 'only with confirm');
     if (!target) throw back ? refuse('NO_PREVIOUS', 'no earlier installation') : refuse('NO_NEWER', 'no newer revision found');
     if (!back && revision && revision !== target.revision) throw refuse('UNKNOWN_REVISION', `revision ${revision} of ${component} was not found`);
     work = {c, target: {revision: target.revision, version: target.version, date: target.date}, back, resetJobs: reset_jobs === true};
@@ -167,6 +245,15 @@ export function demoUpdates(deliver: (topic: string, text: string) => void) {
       if (channel !== 'stable' && channel !== 'preview') throw refuse('INVALID', 'channel is stable or preview');
       origin = {...origin, channel};
       return look();
+    },
+    [RPC.updateNews]: (params) => {
+      const {component} = (params ?? {}) as {component?: string};
+      const part = components.find((c) => c.id === component);
+      if (!part) throw refuse('INVALID', 'component is os, planner, app or host');
+      const wanted = demoFlags().mowbiteDemoUpdateNews;
+      if (wanted === 'silent') return new Promise(() => {});
+      const told = part.available?.news && wanted !== 'empty' ? news() : [];
+      return {component, revision: part.available?.revision ?? null, news: told.map(({at, ...n}) => ({...n, date: start - at * DAY}))};
     },
   };
 

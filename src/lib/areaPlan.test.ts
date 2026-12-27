@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import type {MapArea} from '@/hooks/useMowerMap';
-import {areaPlanRequest, planAsker, readChecks, readPlan} from './areaPlan';
+import {areaPlanRequest, planAsker, planRefusal, readChecks, readPlan} from './areaPlan';
 import type {MowPlan} from './mowPlan';
+import {RpcError} from './rpc';
 
 describe('readPlan', () => {
   it('reads the planner answer as ROS gives it', () => {
@@ -277,5 +278,22 @@ describe('the plans the map asks for, one at a time', () => {
     m.asked[1].answer(plan);
     await settle();
     expect(m.keys()).toEqual(['a', 'b']);
+  });
+});
+
+describe("the planner's no", () => {
+  const error = (code: RpcError['code'], data?: Record<string, unknown>) => new RpcError('planner.plan', code, 'area 3: no plan', data);
+
+  it('is what it turns down, with its word for why', () => {
+    expect(planRefusal(error(-32602, {code: 'NO_PLAN', why: 'STRIP_TOO_LONG'}))).toEqual({why: 'STRIP_TOO_LONG'});
+    expect(planRefusal(error(-32602))).toEqual({why: undefined});
+  });
+
+  it('is none while it is not ready, does not answer or fails itself', () => {
+    expect(planRefusal(error(-32602, {code: 'NOT_READY'}))).toBeNull();
+    expect(planRefusal(error('timeout'))).toBeNull();
+    expect(planRefusal(error('lost'))).toBeNull();
+    expect(planRefusal(error(-32603))).toBeNull();
+    expect(planRefusal(new Error('broken'))).toBeNull();
   });
 });

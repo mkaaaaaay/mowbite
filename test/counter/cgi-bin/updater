@@ -1,0 +1,15 @@
+#!/bin/sh
+# an updater that answers with its count (/tmp/count) unless it's gone (/tmp/gone), what it's sent in /tmp/sent, a line
+# each
+if [ -e /tmp/gone ]; then
+  printf 'Status: 503 Service Unavailable\r\n\r\n'
+  exit 0
+fi
+if [ "$REQUEST_METHOD" = POST ]; then
+  body=$(head -c "$CONTENT_LENGTH")
+  echo "$QUERY_STRING: $body" >> /tmp/sent
+  case $body in 'count '[01]) echo "${body#count }" > /tmp/count ;; esac
+  printf 'Content-Type: text/plain\r\n\r\nok\n'
+  exit 0
+fi
+printf 'Content-Type: application/json\r\n\r\n{"conf":{"count":%s}}' "$(cat /tmp/count 2> /dev/null || echo 1)"

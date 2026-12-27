@@ -2,6 +2,7 @@
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
@@ -11,10 +12,14 @@ import {
   modelOf,
   MOWER_MODELS,
   measuredOutline,
+  modelByOutline,
+  modelChoices,
+  modelLabel,
   num,
   OUTLINE_LEEWAY,
   grownOutline,
   loadGeometry,
+  osOutline,
   outlineOf,
   outsideLimits,
   plannerOutline,
@@ -29,9 +34,9 @@ import {
   type BodySetting,
   type Geometry,
   type MowerSizes,
-  type Outline,
   type PlannerSetting,
 } from '@/lib/mowerBody';
+import {osLook, outlineLook} from '@/lib/mowerLook';
 import {RPC} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {answerError} from '@/lib/rpcText';
@@ -41,6 +46,7 @@ import {useEffect, useState, useSyncExternalStore} from 'react';
 import local from './MowerBodySettings.module.css';
 import {ANTENNA_LABELS, useAntennaFields} from './AntennaFields';
 import {useJobAsk} from './AskSheet';
+import SelectField from './SelectField';
 import {MowerSketch} from './MowerSketch';
 
 // The mower's sizes for the MowBite Planner on the mower (planner.settings): it keeps the body clear of the edges in
@@ -173,12 +179,12 @@ export function NoSizesWarning() {
               l: Math.round((own.front + own.rear) * 100),
             })}
           </span>
-          <button type="button" disabled={state.busy} onClick={() => void take()}>
+          <button type="button" data-flat disabled={state.busy} onClick={() => void take()}>
             {state.busy ? tr('Saving…') : tr('Give these dimensions to the planner')}
           </button>
         </>
       )}
-      <button type="button" onClick={() => router.push('/settings#sizes')}>
+      <button type="button" data-flat onClick={() => router.push('/settings#sizes')}>
         {own ? tr('Or set them in the settings') : tr('Set them in the settings')}
       </button>
       {state.error && <span>{state.error}</span>}
@@ -236,9 +242,9 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     styles,
     onOs ? (geo ? {x: num(geo, 'antenna_x') ?? 0, y: num(geo, 'antenna_y') ?? 0} : null) : undefined,
   );
-  const sketch = rect && outline ? {...rect, outline} : rect;
+  const drawn = onOs ? osOutline(geo?.settings ?? {}, metres) : outline;
   // the model whose outline it is, named so a wrong pick shows
-  const outlineModel = outline ? MOWER_MODELS.find((m) => m.outline && JSON.stringify(m.outline) === JSON.stringify(outline)) : undefined;
+  const outlineModel = outline ? modelByOutline(outline) : undefined;
   // the outline the app gave the planner by itself, while the card shows what's stored
   const taken =
     !onOs &&
@@ -248,6 +254,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     JSON.stringify(form) === JSON.stringify(formFrom(known));
   const missing = loaded ? keys.filter((k) => !known[k]) : [];
   const model = other ? '' : (modelOf(sizesOf(form)) ?? '');
+  const look = onOs ? osLook(geo, metres, model) : outlineLook(outline);
   // a model with a measured outline, while the rectangle is still in use: offered, not put in on its own
   const offered = !outline && !onOs ? MOWER_MODELS.find((m) => m.key === model && m.outline) : undefined;
   // a planner from before the body check takes robot_width as "the lines are walls": its centre then keeps half the
@@ -433,29 +440,29 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       {state.offline && !loaded && <span className={styles.error}>{tr('The mower did not answer.')}</span>}
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
-        <select value={model} onChange={(e) => pick(e.target.value)}>
+        <SelectField title={tr('Model')} value={model} onChange={(e) => pick(e.target.value)}>
           <option value="">{tr('Other mower: enter the dimensions below')}</option>
-          {MOWER_MODELS.map((m) => (
+          {modelChoices(model, modelOf(sizesOf(formFrom(known)))).map((m) => (
             <option key={m.key} value={m.key}>
-              {m.label}
+              {modelLabel(m)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
-      {sketch && <MowerSketch body={sketch} antenna={antenna} />}
-      {outline && (
+      {rect && <MowerSketch body={rect} look={look} antenna={antenna} />}
+      {drawn && (
         <p className={styles.dim}>
           {onOs
             ? tr('The outline MowBite OS has for this mower.')
             : outlineModel
-              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It applies to this model only.' : 'Outline of the {model}, measured {where}. It applies to this model only. Until you have a newer image, the planner on the mower checks the rectangle.', {model: outlineModel.label, where: measuredWhere(outlineModel)})
+              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It applies to this model only.' : 'Outline of the {model}, measured {where}. It applies to this model only. Until you have a newer image, the planner on the mower checks the rectangle.', {model: modelLabel(outlineModel), where: measuredWhere(outlineModel)})
               : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}
         </p>
       )}
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} disabled={state.busy} onClick={() => void toRectangle()}>
+          <button className={styles.linkButton} data-flat disabled={state.busy} onClick={() => void toRectangle()}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -470,6 +477,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             disabled={state.busy}
             onClick={() => {
               setOutline(offered.outline ?? null);

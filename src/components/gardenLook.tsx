@@ -604,21 +604,23 @@ export function LookPicker({
             ✕
           </button>
         </div>
-        {auto !== null && (
-          <section className={styles.section}>
-            <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
-            <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
-          </section>
-        )}
-        {GROUPS.map((g) => {
-          const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
-          return shown.length ? (
-            <section key={g.key} className={styles.section}>
-              <h3>{tr(g.label)}</h3>
-              <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+        <div className={styles.panelBody}>
+          {auto !== null && (
+            <section className={styles.section}>
+              <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
+              <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
             </section>
-          ) : null;
-        })}
+          )}
+          {GROUPS.map((g) => {
+            const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
+            return shown.length ? (
+              <section key={g.key} className={styles.section}>
+                <h3>{tr(g.label)}</h3>
+                <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+              </section>
+            ) : null;
+          })}
+        </div>
       </div>
       <RemoteStop />
     </div>,

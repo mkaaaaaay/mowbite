@@ -1,5 +1,23 @@
 import type {Point} from '@/hooks/useMowerMap';
 
+export const isPoint = (p?: Point | null): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+
+// points around something that faces a way, each m ahead and m left of its middle
+export type Outline = [number, number][];
+
+// a contour around the mower as points of the map, for the mower at x, y facing heading (rad, ccw)
+export function outlineAt(o: Outline, x: number, y: number, heading: number): Point[] {
+  const at = placedAt(x, y, heading);
+  return o.map(([ahead, left]) => at(ahead, left));
+}
+
+// a point ahead and left of the mower at x, y facing heading (rad, ccw) as a point of the map
+export const placedAt = (x: number, y: number, heading: number) => {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  return (ahead: number, left: number) => ({x: x + c * ahead - s * left, y: y + s * ahead + c * left});
+};
+
 export function polygonArea(o: Point[]): number {
   let sum = 0;
   for (let i = 0; i < o.length; i++) {

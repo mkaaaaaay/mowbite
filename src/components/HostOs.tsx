@@ -69,11 +69,12 @@ export function OsRestart({banner}: {banner?: boolean}) {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={[styles.box, off ? shared.error : '', banner ? styles.banner : ''].join(' ')} data-os={host?.os?.state}>
+    <div className={[styles.box, off ? shared.error : '', banner ? shared.banner : ''].join(' ')} data-os={host?.os?.state}>
       {off && <span role="alert">{offText(off)}</span>}
       {way && (
         <button
-          className={[shared.control, off ? shared.primary : sure ? shared.danger : ''].join(' ')}
+          className={[shared.control, !off && sure ? shared.danger : ''].join(' ')}
+          data-primary={!!off || undefined}
           disabled={busy}
           onClick={() => (way === 'off' ? restart() : confirm('restart', restart))}
         >
@@ -104,7 +105,7 @@ export function TrialConfirm({banner}: {banner?: boolean}) {
   const way = trialWay(host, last);
   if (way === 'failed')
     return (
-      <div className={[styles.box, shared.error, banner ? styles.banner : ''].join(' ')} data-trial="failed">
+      <div className={[styles.box, shared.error, banner ? shared.banner : ''].join(' ')} data-trial="failed">
         <span role="alert">
           {tr('MowBite OS did not start on this mower.')} {trialFailText(last!)}
         </span>
@@ -112,7 +113,7 @@ export function TrialConfirm({banner}: {banner?: boolean}) {
           {usbBelow
             ? tr('Back to the installer: restart into USB mode with the button below, or unplug the battery and plug it back in.')
             : tr(
-                'Back to the installer: Settings › Updates › Restart into USB mode, or unplug the battery and plug it back in. Then, on the PC, go back to the vendor system or install MowBite OS again.',
+                'Back to the installer: Settings › Software and data › Updates › Restart into USB mode, or unplug the battery and plug it back in. Then, on the PC, go back to the vendor system or install MowBite OS again.',
               )}
         </span>
       </div>
@@ -125,14 +126,14 @@ export function TrialConfirm({banner}: {banner?: boolean}) {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={[styles.box, shared.warn, banner ? styles.banner : ''].join(' ')} data-trial={way === 'confirm' ? 'on' : 'wait'}>
+    <div className={[styles.box, shared.warn, banner ? shared.banner : ''].join(' ')} data-trial={way === 'confirm' ? 'on' : 'wait'}>
       <span>
         {tr(
           "MowBite OS is new on this mower. Confirm that it starts fine, otherwise the mower goes back to the installer's USB mode by itself after a few minutes.",
         )}
       </span>
       {way === 'confirm' ? (
-        <button className={[shared.control, shared.primary].join(' ')} disabled={busy} onClick={confirm}>
+        <button className={shared.control} data-primary disabled={busy} onClick={confirm}>
           {busy ? tr('Checking…') : tr('Confirm the start')}
         </button>
       ) : (
@@ -153,7 +154,7 @@ export function SetupWifiOpen({banner}: {banner?: boolean}) {
   const canSet = useHostOffers(RPC.hostWifiSet);
   if (until === null) return null;
   return (
-    <div className={[styles.box, banner ? styles.banner : ''].join(' ')} data-setup-wifi="">
+    <div className={[styles.box, banner ? shared.banner : ''].join(' ')} data-setup-wifi="">
       <span>{setupWifiText(until)}</span>
       {canSet && (
         <Link href="/settings#wifi" className={shared.control}>
@@ -168,7 +169,7 @@ export function SetupWifiOpen({banner}: {banner?: boolean}) {
 export function HardwareOff({banner}: {banner?: boolean}) {
   if (!useHardwareOff()) return null;
   return (
-    <div className={[styles.box, shared.warn, banner ? styles.banner : ''].join(' ')} data-hardware-off="">
+    <div className={[styles.box, shared.warn, banner ? shared.banner : ''].join(' ')} data-hardware-off="">
       <span>{tr("The hardware is still off: after the installation MowBite OS doesn't talk to the board yet.")}</span>
       <HardwareStep />
     </div>
@@ -179,7 +180,7 @@ function HardwareStep() {
   const step = useSetup()?.steps.find((s) => s.check === 'hardware');
   if (!step) return null;
   return (
-    <Link href={stepHref(step.id)} className={[shared.control, shared.primary].join(' ')}>
+    <Link href={stepHref(step.id)} className={shared.control} data-primary>
       {tr('Turn it on in setup')}
     </Link>
   );
@@ -193,7 +194,7 @@ export function SetupWifiLost() {
   if (!gesture) return null;
   const button = gesture.button ? tr(BUTTONS[gesture.button] ?? gesture.button) : tr('its main button');
   return (
-    <div className={[styles.box, shared.warn, styles.banner].join(' ')} data-setup-wifi-lost="">
+    <div className={[styles.box, shared.warn, shared.banner].join(' ')} data-setup-wifi-lost="">
       <b>{tr('New Wi-Fi or new router?')}</b>
       <span>
         {tr("Press {button} on the mower {presses} times within {seconds} s while it's standing still: it opens its setup Wi-Fi for {minutes} minutes. Connect your phone to it, the name and key are on the QR sheet. Then choose the new Wi-Fi under Settings › Mower › Wi-Fi.", {
@@ -249,7 +250,7 @@ export function UsbMode({banner}: {banner?: boolean}) {
       .finally(() => setBusy(false));
   };
   return (
-    <div className={[styles.box, gone ? shared.warn : '', banner ? styles.banner : ''].join(' ')} data-usb-mode={state}>
+    <div className={[styles.box, gone ? shared.warn : '', banner ? shared.banner : ''].join(' ')} data-usb-mode={state}>
       {gone && (
         <>
           <span role="alert">

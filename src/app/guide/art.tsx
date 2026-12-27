@@ -3,6 +3,7 @@
 import {drawDock, type dockIcon} from '@/components/mapIcons';
 import {fmt, tr} from '@/lib/i18n';
 import {DOCK_TEST_REACH} from '@/lib/openmower';
+import {defaultColor} from '@/lib/settings';
 import {useEffect, useId, useRef} from 'react';
 
 // the drawings of the guide: a garden from above and the map growing on it, in the colors of the map. each one
@@ -16,7 +17,9 @@ export interface ArtProps {
 export const STONE = '#8f8778';
 export const ROOF = '#aeb3bd';
 const LINE = 2.2;
-const FILL = 0.28;
+const FILL = 0.45;
+// a green sign that something is right
+const GOOD = defaultColor('mow');
 
 // what the mower drives along while recording, the lawn and its obstacles
 const LAWN = 'M24 58 H296 V182 Q296 192 286 192 H34 Q24 192 24 182 Z';
@@ -331,8 +334,8 @@ function DockedCheck({y, children}: {y: number; children: React.ReactNode}) {
   return (
     <g opacity={0}>
       {children}
-      <circle cx={160} cy={y} r={12} fill="#4caf50" />
-      <path d={`M155 ${y} l4 4 l7 -8`} stroke="#fff" strokeWidth={2.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx={160} cy={y} r={12} fill={GOOD} />
+      <path d={`M155 ${y} l4 4 l7 -8`} stroke="#20262c" strokeWidth={2.4} fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </g>
   );
 }
@@ -570,7 +573,7 @@ function Tips() {
       {/* the fix it needs, up in the corner */}
       <g transform="translate(222 14)">
         <rect width={88} height={24} rx={12} fill="#fff" fillOpacity={0.92} />
-        <circle cx={14} cy={12} r={5} fill="#4caf50" />
+        <circle cx={14} cy={12} r={5} fill={GOOD} />
         <text x={25} y={16.5} fontSize={12} fontWeight={700} fill="#20262c">
           {tr('RTK fix')}
         </text>

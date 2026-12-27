@@ -21,7 +21,7 @@ import {
 } from '@/lib/light';
 import {answerError} from '@/lib/rpcText';
 import {useEffect, useState, type CSSProperties} from 'react';
-import {BulbIcon, ChevronIcon, LockIcon} from './icons';
+import {BulbIcon, LockIcon} from './icons';
 import local from './LightSettings.module.css';
 import {heardQuiet, QuietChoice, QuietFields, QuietRow} from './QuietTime';
 
@@ -279,16 +279,13 @@ export function LightSettings({styles}: {styles: Record<string, string>}) {
           const shown = open === s;
           return (
             <div key={s} className={local.item} data-light={s}>
-              <button type="button" className={local.itemSum} aria-expanded={shown} onClick={() => setOpen(shown ? null : s)}>
+              <button type="button" className={local.itemSum} data-flat="row" data-fold aria-expanded={shown} onClick={() => setOpen(shown ? null : s)}>
                 <Strip e={e} />
                 <span className={local.itemName}>
                   <b>{named(STATE_NAMES, s)}</b>
                   <span>{effectLine(e)}</span>
                 </span>
                 {changed(s) && <span className={local.badge}>{tr('not saved')}</span>}
-                <span className={local.chev}>
-                  <ChevronIcon size={16} />
-                </span>
               </button>
               {shown && (
                 <div className={local.editor}>
@@ -304,16 +301,16 @@ export function LightSettings({styles}: {styles: Record<string, string>}) {
                   <div className={local.actions}>
                     {changed(s) ? (
                       <>
-                        <button type="button" className={local.save} disabled={busy} onClick={() => void save(s, e, tr('Saved on the mower.'))}>
+                        <button type="button" className={local.save} data-primary disabled={busy} onClick={() => void save(s, e, tr('Saved on the mower.'))}>
                           {tr('Save')}
                         </button>
-                        <button type="button" className={local.link} disabled={busy} onClick={() => setDraft({...draft, [s]: lights.profile[s]})}>
+                        <button type="button" className={local.link} data-flat="tall" disabled={busy} onClick={() => setDraft({...draft, [s]: lights.profile[s]})}>
                           {tr('Discard')}
                         </button>
                       </>
                     ) : (
                       custom(s) && (
-                        <button type="button" className={`${local.link} ${local.right}`} disabled={busy} onClick={() => void save(s, lights.defaults[s], tr('Back to the default.'))}>
+                        <button type="button" className={`${local.link} ${local.right}`} data-flat="tall" disabled={busy} onClick={() => void save(s, lights.defaults[s], tr('Back to the default.'))}>
                           {tr('Back to default')}
                         </button>
                       )
@@ -338,7 +335,7 @@ export function LightSettings({styles}: {styles: Record<string, string>}) {
         </div>
       </div>
       <div className={local.foot}>
-        <button type="button" className={local.link} disabled={busy} onClick={() => confirm('reset', () => void reset())}>
+        <button type="button" className={local.link} data-flat="tall" disabled={busy} onClick={() => confirm('reset', () => void reset())}>
           {sure === 'reset' ? tr('Really reset all states?') : tr('All states back to default')}
         </button>
         {note && !note.state && <p className={note.error ? `${styles.error} ${local.flat}` : styles.dim}>{note.text}</p>}

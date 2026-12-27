@@ -8,7 +8,7 @@
   overflow-y: auto;
   padding: calc(16px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
-  background: var(--background);
+  background: var(--ground), var(--background);
 }
 
 .card {
@@ -266,12 +266,6 @@
   cursor: default;
 }
 
-.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-foreground);
-}
-
 .danger {
   color: var(--error);
 }
@@ -464,7 +458,7 @@
   padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
   border-radius: 20px 20px 0 0;
   border: 1px solid var(--card-border);
-  background: var(--background);
+  background: var(--window-ground);
   font-size: 15px;
 }
 

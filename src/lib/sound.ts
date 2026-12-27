@@ -24,10 +24,11 @@ export const SITUATION_NAMES: Record<string, string> = {
   LIFT_TRIGGERED: 'Lifted',
   SCHEDULE_START: 'Scheduled start',
   MANUAL_MOWING_START: 'Hand mowing',
+  BACKWARDS_START: 'Driving backward',
 };
 
 export interface SoundFile {
-  source: 'vendor' | 'upload'; // came with the mower, or the user's own
+  source: 'vendor' | 'os' | 'upload'; // came with the mower, with MowBite OS, or the user's own
   size: number; // bytes
   sha256: string;
   seconds: number;
@@ -81,9 +82,9 @@ export const playSound = (situation: string) => callRpc<{situation: string; seco
 export const stopSound = () => callRpc(RPC.soundStop);
 // the volume of the sounds and, from api 108, that of talking through the mower: read without either, set with one or both
 export const soundVolumes = (set: {volume?: number; talk?: number} = {}) => callRpc<{volume: number; talk?: number}>(RPC.soundVolume, set);
-// the own sound deleted, the situation's sound after it: the vendor's or none
+// the own sound deleted, the situation's sound after it: the vendor's, MowBite OS's or none
 export const deleteSound = (situation: string) =>
-  callRpc<{situation: string; source: 'vendor' | null; file: SoundFile | null}>(RPC.soundDelete, {situation});
+  callRpc<{situation: string; source: 'vendor' | 'os' | null; file: SoundFile | null}>(RPC.soundDelete, {situation});
 
 // the answer to a part; the last one is checked and converted first, up to about 30 s
 const PART_MS = 30000;

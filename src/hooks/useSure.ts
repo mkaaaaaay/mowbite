@@ -1,5 +1,8 @@
 import {useRef, useState} from 'react';
 
+// a second tap within this (ms) is the end of a double tap, no answer
+export const DOUBLE_TAP = 600;
+
 // a delete or a step back takes two taps: the first asks, for a few seconds (stays: until drop, for a question that
 // takes longer to read). a double tap by mistake doesn't answer the question it brings up at the same spot. on false
 // (its button locked) drops the question, the next tap asks again
@@ -20,7 +23,7 @@ export function useSure(on = true, stays = false) {
       if (!stays) timer.current = setTimeout(() => setSure((k) => (k === key ? null : k)), 4000);
       return;
     }
-    if (Date.now() - asked.current < 600) return;
+    if (Date.now() - asked.current < DOUBLE_TAP) return;
     clearTimeout(timer.current);
     setSure(null);
     go();

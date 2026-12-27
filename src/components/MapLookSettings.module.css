@@ -12,20 +12,28 @@
 .panel {
   width: min(420px, 100%);
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--card-border);
+  background: var(--window-ground);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans);
+}
+
+/* the part that scrolls, below the title row */
+.panelBody {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: 16px 16px 28px;
-  border-left: 1px solid var(--card-border);
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans);
+  padding: 22px 16px 28px;
 }
 
 /* from the bottom and from the right the panel reaches under its STOP: its content ends above it */
-.backdrop:has(> [data-remote-stop]) .panel {
+.backdrop:has(> [data-remote-stop]) .panelBody {
   padding-bottom: var(--stop-clear);
 }
 
@@ -41,20 +49,18 @@
     border-left: none;
     border-top: 1px solid var(--card-border);
     border-radius: 16px 16px 0 0;
+  }
+
+  .panelBody {
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
 }
 
 .panelHead {
-  position: sticky;
-  top: -16px;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -16px -16px 0;
   padding: 14px 16px 10px;
-  background: var(--background);
 }
 
 .panelHead h2 {
@@ -155,7 +161,7 @@
   max-width: 330px;
   border-radius: 10px;
   border: 1px solid var(--card-border);
-  background: var(--well);
+  background: var(--map-ground);
 }
 
 .lawn * {

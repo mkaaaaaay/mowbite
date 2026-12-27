@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {perBladeHour, reasonsOf, stopReasonText, type StopWeek} from './stops';
+import {entriesIn, perBladeHour, reasonsOf, stopReasonText, type StopWeek} from './stops';
 
 const week = (reasons: StopWeek['reasons'], blade_h = 2): StopWeek => ({
   week: '2026-W48',
@@ -35,5 +35,12 @@ describe('the stop book', () => {
   it('counts stops per blade hour, none for a week without mowing', () => {
     expect(perBladeHour(week([{reason: 'UNKNOWN', class: 'symptom', count: 3}], 1.5))).toBe(2);
     expect(perBladeHour(week([{reason: 'UNKNOWN', class: 'symptom', count: 1}], 0))).toBeNull();
+  });
+
+  it('counts what deleting takes away: stops, standstills and marks without a stop', () => {
+    const a = {...week([{reason: 'UNKNOWN', class: 'symptom', count: 2}]), standstills: 3};
+    const b = {...week([{reason: 'DOCKING/RAIN', class: 'cause', count: 1}]), reasons: [{reason: 'MARK', class: 'symptom' as const, count: 4}]};
+    expect(entriesIn([a, b])).toBe(2 + 3 + 1 + 4);
+    expect(entriesIn([])).toBe(0);
   });
 });
