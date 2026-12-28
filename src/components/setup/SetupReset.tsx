@@ -44,7 +44,7 @@ export function SetupReset({setup}: {setup: Setup}) {
   };
   return (
     <>
-      <button type="button" className={styles.reset} disabled={busy} onClick={() => setAsking(true)}>
+      <button type="button" className={styles.reset} data-flat="tall" disabled={busy} onClick={() => setAsking(true)}>
         {tr('Start the setup over')}
       </button>
       {error && (

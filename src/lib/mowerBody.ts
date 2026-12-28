@@ -2,7 +2,9 @@ import * as ClipperLib from 'clipper-lib';
 import type {MapArea} from '@/hooks/useMowerMap';
 import {useEffect, useMemo, useSyncExternalStore} from 'react';
 import type {PlanRequest} from './areaPlan';
-import {apiBase} from './mowers';
+import {jobOver, parseEvent} from './events';
+import {placedAt, type Outline} from './geometry';
+import {apiBase, isDemo} from './mowers';
 import {getMqttClient, onTopic} from './mqttClient';
 import {RPC, TOPIC} from './openmower';
 import {isMowbiteOs, providerGone, runsMowbiteOs, systemInfo} from './mowerOs';
@@ -27,7 +29,9 @@ export interface MowerBody {
   outline?: Outline;
 }
 
-export type Outline = [number, number][];
+
+// the strip the blade cuts: how wide it is and where its middle lies, all that's needed to draw it
+export type BladeCut = Pick<MowerBody, 'blade' | 'bladeAhead' | 'bladeOffset'>;
 
 // a contour of at least 3 points, each [ahead, left] in meters around the point the mower follows: within 1.5 m of
 // it, at least 10 cm across and with that point inside, anything else (cm, another point) isn't one
@@ -67,6 +71,12 @@ export interface PlannerSetting {
   auto_value?: number;
   // why the planner goes without it (it changes nothing), the app leaves it out then
   ignored?: string;
+  // auto_layout: the settings the planner picks itself with it on
+  covers?: string[];
+  // why the planner has no plan with one of the choices (drive), by choice
+  refused?: Record<string, string>;
+  // blade_over_navigation: how far the spinning blade may then reach over a path (m, up to mm; planner interface 7)
+  reach?: number;
 }
 
 export interface PlannerSettings {
@@ -132,7 +142,7 @@ function notify() {
 
 // the same settings again keep the object, so what's worked out from them isn't worked out again
 function set(s: PlannerSettings | null) {
-  if (s) rememberPlanner();
+  if (s) rememberPlanner(!!s.settings.auto_layout);
   askedAt = null;
   if (s && current && JSON.stringify(s) === JSON.stringify(current)) return notify();
   current = s;
@@ -140,9 +150,11 @@ function set(s: PlannerSettings | null) {
 }
 
 // the mowers whose MowBite Planner answered here once (per device, by where their MowBite answers): when mower_logic
-// sends nothing, the app asks whether the planner runs (OpenMower set to OM_PLANNER=external waits for it)
+// sends nothing, the app asks whether the planner runs (OpenMower set to OM_PLANNER=external waits for it). with when it
+// first did, or LAYOUT: from its first answer on it could pick the passes and the lane spacing (auto_layout)
 const SEEN_KEY = 'plannerSeen';
-function seenList(): Record<string, number> {
+const LAYOUT = 'layout';
+function seenList(): Record<string, number | typeof LAYOUT> {
   try {
     const v = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}');
     return v && typeof v === 'object' ? v : {};
@@ -151,16 +163,19 @@ function seenList(): Record<string, number> {
   }
 }
 
-function rememberPlanner() {
+// (not the demo's, in a browser that would count for the mower the page is from)
+function rememberPlanner(layout: boolean) {
   const all = seenList();
-  if (all[apiBase()]) return;
-  all[apiBase()] = Math.round(Date.now() / 1000);
+  if (all[apiBase()] || isDemo()) return;
+  all[apiBase()] = layout ? LAYOUT : Math.round(Date.now() / 1000);
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify(all));
   } catch {}
 }
 
 export const plannerSeen = () => !!seenList()[apiBase()];
+// this device knew the mower's planner before it could pick the passes and the lane spacing
+export const plannerBeforeLayout = () => typeof seenList()[apiBase()] === 'number';
 
 export function plannerSettings(): PlannerSettings | null | undefined {
   return current;
@@ -224,6 +239,21 @@ function watchMethods() {
   });
 }
 
+// read anew when a job is over (the planner counts the finished mows, turns the lanes further and lets its plans go), and
+// on a new connection: one can have ended meanwhile
+let following = false;
+function followJobs() {
+  if (following) return;
+  following = true;
+  const again = () => void loadPlannerSettings(true).catch(() => {});
+  getMqttClient().on('connect', again);
+  onTopic(TOPIC.events, (payload) => {
+    const text = payload.toString();
+    const e = text.includes('JOB_') && parseEvent(text);
+    if (e && jobOver(e)) again();
+  });
+}
+
 // asked once per page load, again with force (the settings page); one asked already is waited for, forced or not. A
 // mower without the MowBite Planner doesn't have the method, that's null; no answer leaves it unknown so it's asked
 // again next time, as does a planner of MowBite OS that's gone for now
@@ -245,7 +275,10 @@ export function loadPlannerSettings(force = false): Promise<PlannerSettings | nu
     (s) => {
       asking = null;
       if (before === saves) set(s && typeof s === 'object' && s.settings ? s : null);
-      if (current) void giveOutline().catch(() => {});
+      if (current) {
+        followJobs();
+        void giveOutline().catch(() => {});
+      }
       return current ?? null;
     },
     (e) => {
@@ -308,19 +341,6 @@ export function dockFootprint(g: {settings: Record<string, {value: unknown}>} | 
   return ok ? v.map(([ahead, left]) => (back ? [-ahead, -left] : [ahead, left])) : null;
 }
 
-// a contour around the mower as points of the map, for the mower at x, y facing heading (rad, ccw)
-export function outlineAt(o: Outline, x: number, y: number, heading: number): {x: number; y: number}[] {
-  const at = placedAt(x, y, heading);
-  return o.map(([ahead, left]) => at(ahead, left));
-}
-
-// a point ahead and left of the mower at x, y facing heading (rad, ccw) as a point of the map
-const placedAt = (x: number, y: number, heading: number) => {
-  const c = Math.cos(heading);
-  const s = Math.sin(heading);
-  return (ahead: number, left: number) => ({x: x + c * ahead - s * left, y: y + s * ahead + c * left});
-};
-
 // changes sizes on MowBite OS (idle only, all or nothing, only while connected), the ones in reset back to the platform's. Its planner takes
 // them a moment later, until then the planner's shown with them
 export const saveGeometry = async (version: number, settings: Record<string, unknown>, reset: string[]): Promise<Geometry> =>
@@ -347,11 +367,11 @@ export const confirmGeometry = (version: number, keys: string[]) => callCommand<
 // are in (the rectangle may be kept there), and the model is noted for the sizes card. Not on MowBite OS: the mower
 // holds its sizes itself (robot.geometry), the planner only shows them. Until it's known what runs there it waits for
 // the next time. Not while the planner holds a mow's plans (job_open), it would plan them again: given with the first
-// answer after that, read anew once the job is over
+// answer after that, the one when the job is over (followJobs)
 let outlineChecked = false;
 export async function giveOutline() {
   if (outlineChecked || !current?.settings.robot_outline?.settable) return;
-  if (current.job_open === true) return holdOutline();
+  if (current.job_open === true) return;
   outlineChecked = true;
   const info = await systemInfo();
   if (info === undefined) {
@@ -369,7 +389,7 @@ export async function giveOutline() {
     if (!current || outlineOf(current.settings.robot_outline?.value)) return;
     if (jobOpen()) {
       outlineChecked = false;
-      return holdOutline();
+      return;
     }
     const m = autoOutlineModel(plannerSizes(current), settingsStore.snapshot().keepRectangle);
     if (!m?.outline) return;
@@ -380,24 +400,6 @@ export async function giveOutline() {
     outlineChecked = false;
     throw e;
   }
-}
-
-// a job's end reads the settings anew, the outline goes with that answer
-let outlineHeld = false;
-function holdOutline() {
-  if (outlineHeld) return;
-  outlineHeld = true;
-  onTopic(TOPIC.events, (payload) => {
-    const text = payload.toString();
-    if (!text.includes('JOB_') || current?.job_open !== true) return;
-    let type: unknown;
-    try {
-      type = JSON.parse(text)?.type;
-    } catch {
-      return;
-    }
-    if (type === 'JOB_COMPLETE' || type === 'JOB_RESET') void loadPlannerSettings(true).catch(() => {});
-  });
 }
 
 // the angle turned further back to 0 (planner.angle.reset), the next finished mow counts from there
@@ -429,6 +431,15 @@ export function bodyFrom(s: PlannerSettings | null | undefined): MowerBody | nul
     bladeOffset: num(s, 'blade_offset') ?? 0,
     ...(outline ? {outline} : {}),
   };
+}
+
+// the blade from the mower's sizes, else as set for the planner. not the planner's default nor the lane spacing
+// (tool_width): the strip on the map is the real one. null: not known
+export function bladeCut(body: MowerBody | null | undefined, s: PlannerSettings | null | undefined): BladeCut | null {
+  if (body?.blade) return body;
+  const set = (key: BodySetting) => (s?.settings[key]?.stored ? num(s, key) : null) ?? 0;
+  const blade = set('mower_width');
+  return blade > 0 ? {blade, bladeAhead: set('blade_ahead'), bladeOffset: set('blade_offset')} : null;
 }
 
 const subscribe = (l: () => void) => {
@@ -599,6 +610,7 @@ export function sizesBody(s: MowerSizes | undefined): MowerBody | null {
   };
 }
 
+const NX_LABEL = 'YardForce NX60 / NX80 / NX100';
 // mowers measured on a real one: picking one under Mower sizes fills in the fields, the outline where one was measured,
 // and the planner's turn radius: the inner wheel still rolls at a quarter of the speed or more (from OpenMower's
 // wheel_distance_m for the model), without more outline passes than a tighter one
@@ -609,12 +621,30 @@ export const MOWER_MODELS: {
   outline?: Outline;
   // the outline measured on the mower itself, not on a photo
   outlineOnMower?: boolean;
+  // measured anew since: only listed for a mower that has these sizes
+  former?: boolean;
   turnRadius: number;
 }[] = [
   // the same body on all three
   {
+    key: 'yf-nx-series',
+    label: NX_LABEL,
+    // measured on an NX60i, as in MowBite OS's geometry.yaml
+    sizes: {width: 0.42, front: 0.43, rear: 0.16, blade: 0.18, bladeAhead: 0.185, bladeOffset: 0},
+    // 32.5 cm between the wheels
+    turnRadius: 0.25,
+    // as robot_outline of MowBite OS: from photos with a scale, checked with a ruler, 2 to 5 mm outside the body
+    outline: [
+      [0.43, 0.061], [0.413, 0.128], [0.393, 0.166], [0.381, 0.179], [0.356, 0.19], [0.192, 0.211], [0.037, 0.211],
+      [-0.065, 0.204], [-0.102, 0.197], [-0.114, 0.188], [-0.128, 0.164], [-0.157, 0.056], [-0.157, -0.056],
+      [-0.128, -0.164], [-0.114, -0.188], [-0.102, -0.197], [-0.065, -0.204], [0.037, -0.211], [0.192, -0.211],
+      [0.356, -0.19], [0.381, -0.179], [0.393, -0.166], [0.413, -0.128], [0.43, -0.061],
+    ],
+  },
+  {
     key: 'yf-nx',
-    label: 'YardForce NX60 / NX80 / NX100',
+    label: NX_LABEL,
+    former: true,
     sizes: {width: 0.41, front: 0.43, rear: 0.18, blade: 0.18, bladeAhead: 0.185, bladeOffset: 0},
     // 32.5 cm between the wheels
     turnRadius: 0.25,
@@ -673,6 +703,12 @@ export const MOWER_MODELS: {
   },
 ];
 
+type MowerModel = (typeof MOWER_MODELS)[number];
+// a model's name as the app shows it
+export const modelLabel = (m: MowerModel) => (m.former ? tr('{model} (previous dimensions)', {model: m.label}) : m.label);
+// the models to choose from, a former one only while it's one of those in use
+export const modelChoices = (...inUse: (string | null)[]) => MOWER_MODELS.filter((m) => !m.former || inUse.includes(m.key));
+
 const SIZES = ['width', 'front', 'rear', 'blade', 'bladeAhead', 'bladeOffset'] as const;
 
 // what the planner gets on top of a measured outline: it checks the outline as it comes, a photo is good to a centimetre
@@ -707,6 +743,12 @@ export function grownOutline(o: Outline, d: number): Outline {
   return kept.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
 }
 
+// the model whose measured outline this is
+export const modelByOutline = (o: Outline): MowerModel | undefined => {
+  const key = JSON.stringify(o);
+  return MOWER_MODELS.find((m) => m.outline && JSON.stringify(m.outline) === key);
+};
+
 // a stored outline back to its model's measured one, when it is that one (as measured or grown for the planner)
 export function measuredOutline(o: Outline | undefined): Outline | undefined {
   if (!o) return undefined;
@@ -715,10 +757,29 @@ export function measuredOutline(o: Outline | undefined): Outline | undefined {
   return m?.outline ?? o;
 }
 
+// the size of the body a form holds, null while it holds none
+const BODY_SIZES = ['robot_width', 'robot_front', 'robot_rear'] as const;
+export type BodySize = (key: (typeof BODY_SIZES)[number]) => number | null;
+const sameSize = (s: Geometry['settings'], size: BodySize, from: 'value' | 'default') =>
+  BODY_SIZES.every((k) => Math.abs((size(k) ?? NaN) - Number(s[k]?.[from])) < 0.0005);
+// the sizes MowBite OS has for its platform
+export const platformSized = (s: Geometry['settings'], size: BodySize) => sameSize(s, size, 'default');
+
+// the platform has an outline and it was taken away: the mower goes by the rectangle
+export const outlineCleared = (o: {value: unknown; default?: unknown} | undefined) => !!outlineOf(o?.default) && !outlineOf(o?.value);
+
+// the outline MowBite OS goes by with these sizes (robot.geometry), saved or not: one set for the mower stays, the
+// platform's only counts with the platform's sizes. null: the rectangle
+export function osOutline(s: Geometry['settings'], size: BodySize): Outline | null {
+  const set = s.robot_outline;
+  if (!set) return null;
+  const points = set.stored || sameSize(s, size, 'value') ? set.value : platformSized(s, size) ? set.default : null;
+  return measuredOutline(outlineOf(points)) ?? null;
+}
+
 // the outline as the planner gets it: a model's measured one with the leeway, any other as it was stored
 export function plannerOutline(o: Outline): Outline {
-  const key = JSON.stringify(o);
-  return MOWER_MODELS.some((x) => x.outline && JSON.stringify(x.outline) === key) ? grownOutline(o, OUTLINE_LEEWAY) : o;
+  return modelByOutline(o) ? grownOutline(o, OUTLINE_LEEWAY) : o;
 }
 
 // the model with these sizes, to the millimetre
@@ -734,7 +795,7 @@ export function modelOf(s: MowerSizes | undefined): string | null {
 }
 
 // where a model's outline was measured, for the sizes cards
-export const measuredWhere = (m: (typeof MOWER_MODELS)[number]) => tr(m.outlineOnMower ? 'on the mower' : 'on a photo from straight above');
+export const measuredWhere = (m: MowerModel) => tr(m.outlineOnMower ? 'on the mower' : 'on a photo from straight above');
 
 // the model with a measured outline these sizes are exactly: its outline goes with them on its own, unless the
 // rectangle is kept
@@ -827,20 +888,9 @@ const SMOOTH = 0.25; // m
 const SPIN = Math.PI / 3;
 // the blade swings round where the track bends, drawn in steps of 15°
 const SWING_STEP = Math.PI / 12;
-// a piece of the strip ends where the heading turned this far from where it began
-const PIECE_TURN = Math.PI / 4;
 
 const turned = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const towards = (a: P, b: P) => Math.atan2(b.y - a.y, b.x - a.x);
-
-// The strip the blade cut along a stretch of track driven with the blades on: the blade's centre, ahead of and beside
-// the point the track follows, with the heading taken from the way it drove (it mows forwards). In pieces, one per
-// lane and per bit of a turn, so drawn see-through the strip shows darker where lanes overlap. Each piece begins where
-// the one before ended, drawn as a line as wide as the blade they join without overlapping; the round blade's ends are
-// only at the start and the end of the stretch (swathEnd).
-export function swathPieces(points: readonly P[], b: MowerBody): P[][] {
-  return swathAfter(points, b, null).pieces;
-}
 
 // where the strip of a stretch stood after its last point, the stretch can go on from there
 export interface SwathState {
@@ -848,39 +898,26 @@ export interface SwathState {
   // where the heading was taken last, and the points since then that wait for the next one
   from: P;
   waiting: P[];
-  // the last two points of the last piece (none yet while the first heading isn't known), and the heading where that
-  // piece began
+  // the last two points of the strip (none yet while the first heading isn't known)
   end: [P, P] | null;
-  start: number;
 }
 
-const bladeAt = (b: MowerBody) => (p: P, h: number) => ({
+const bladeAt = (b: BladeCut) => (p: P, h: number) => ({
   x: p.x + Math.cos(h) * b.bladeAhead - Math.sin(h) * b.bladeOffset,
   y: p.y + Math.sin(h) * b.bladeAhead + Math.cos(h) * b.bladeOffset,
 });
 
-// the same going on from where the part of the stretch before ended, for a trail that comes in chunks. The state after
-// the last point, for the part after it
-export function swathAfter(points: readonly P[], b: MowerBody, before: SwathState | null): {pieces: P[][]; state: SwathState | null} {
+// the strip the blade cut along a stretch of track driven with the blades on: the blade's centre, ahead of and beside
+// the point the track follows, with the heading taken from the way it drove (it mows forwards). One line, drawn as wide
+// as the blade; the round blade's ends are only at the start and the end of the stretch (swathEnd).
+// before: where the part of the stretch before ended, for a trail that comes in chunks; the strip begins with its last
+// point then. Empty while there's nothing to draw. The state after the last point, for the part after it
+export function swathAfter(points: readonly P[], b: BladeCut, before: SwathState | null): {strip: P[]; state: SwathState | null} {
   const blade = bladeAt(b);
-  const pieces: P[][] = [];
-  let piece: P[] = before?.end ? [before.end[1]] : [];
-  let start = before?.start ?? 0;
-  const add = (p: P, h: number) => {
-    if (piece.length > 1 && Math.abs(turned(h, start)) > PIECE_TURN) {
-      // cut halfway to p, so both ends are square to the same straight bit and meet without a gap or an overlap
-      const last = piece[piece.length - 1];
-      const half = {x: (last.x + p.x) / 2, y: (last.y + p.y) / 2};
-      piece.push(half);
-      pieces.push(piece);
-      piece = [half];
-      start = h;
-    } else if (!piece.length) start = h;
-    piece.push(p);
-  };
+  const strip: P[] = before?.end ? [before.end[1]] : [];
   let heading = before?.heading ?? null;
   let from = before?.from ?? points[0];
-  if (!from) return {pieces, state: null};
+  if (!from) return {strip: [], state: null};
   const waiting = before ? before.waiting.slice() : [];
   for (let i = before ? 0 : 1; i < points.length; i++) {
     const to = points[i];
@@ -893,26 +930,26 @@ export function swathAfter(points: readonly P[], b: MowerBody, before: SwathStat
       continue;
     }
     // it drove from `from` to here that way: where the track bends the blade swings round first
-    if (heading === null) add(blade(from, step), step);
+    if (heading === null) strip.push(blade(from, step));
     else {
       const turn = turned(step, heading);
       const steps = Math.ceil(Math.abs(turn) / SWING_STEP);
-      for (let s = 1; s <= steps; s++) add(blade(from, heading + (turn * s) / steps), heading + (turn * s) / steps);
+      for (let s = 1; s <= steps; s++) strip.push(blade(from, heading + (turn * s) / steps));
     }
-    for (const q of waiting) add(blade(q, step), step);
-    add(blade(to, step), step);
+    for (const q of waiting) strip.push(blade(q, step));
+    strip.push(blade(to, step));
     waiting.length = 0;
     heading = step;
     from = to;
   }
-  if (piece.length > 1) pieces.push(piece);
-  const end: [P, P] | null = piece.length > 1 ? [piece[piece.length - 2], piece[piece.length - 1]] : (before?.end ?? null);
-  return {pieces, state: {heading, from, waiting, end, start}};
+  const drawn = strip.length > 1;
+  const end: [P, P] | null = drawn ? [strip[strip.length - 2], strip[strip.length - 1]] : (before?.end ?? null);
+  return {strip: drawn ? strip : [], state: {heading, from, waiting, end}};
 }
 
 // where a stretch ends: the points still waiting for a heading go on with the last one, or the way they went when
 // there's none yet. Empty when there's nothing more to draw
-export function swathTail(state: SwathState, b: MowerBody): P[] {
+export function swathTail(state: SwathState, b: BladeCut): P[] {
   const last = state.waiting[state.waiting.length - 1];
   if (!last) return [];
   const blade = bladeAt(b);
@@ -922,7 +959,7 @@ export function swathTail(state: SwathState, b: MowerBody): P[] {
   return [state.from, ...state.waiting].map((q) => blade(q, h));
 }
 
-// the half of the blade's circle beyond the end of a piece (at points[1], coming from points[0]): where it started or
+// the half of the blade's circle beyond the end of a strip (at points[1], coming from points[0]): where it started or
 // stopped mowing the strip is round. In whatever coordinates the points are, r in them as well
 export function swathEnd(from: P, end: P, r: number): P[] {
   const len = Math.hypot(end.x - from.x, end.y - from.y) || 1;
@@ -932,58 +969,6 @@ export function swathEnd(from: P, end: P, r: number): P[] {
     const a = -Math.PI / 2 + (Math.PI * i) / steps;
     // turned from d by a: the left side, ahead, the right side
     return {x: end.x + r * (d.x * Math.cos(a) - d.y * Math.sin(a)), y: end.y + r * (d.x * Math.sin(a) + d.y * Math.cos(a))};
-  });
-}
-
-// the cells of a blade-sized grid the middle of a piece of the strip runs through, worked out once per piece
-const pieceCells = new WeakMap<readonly P[], number[]>();
-const cellKey = (ix: number, iy: number) => (ix + 32768) * 65536 + (iy + 32768);
-function cellsOf(piece: readonly P[], size: number): number[] {
-  const known = pieceCells.get(piece);
-  if (known) return known;
-  const cells = new Set<number>();
-  for (let i = 0; i < piece.length; i++) {
-    const a = piece[i];
-    const b = piece[i + 1] ?? a;
-    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / (size / 2)));
-    for (let s = 0; s <= steps; s++) {
-      cells.add(cellKey(Math.floor((a.x + ((b.x - a.x) * s) / steps) / size), Math.floor((a.y + ((b.y - a.y) * s) / steps) / size)));
-    }
-  }
-  const out = [...cells];
-  pieceCells.set(piece, out);
-  return out;
-}
-
-// The strip in a few paths instead of one per piece, hundreds of see-through paths make moving the map slow on a phone.
-// Each piece goes into the first group none of the pieces it overlaps is in yet (looked up in the neighbouring cells of
-// a blade-sized grid), so overlaps still show darker, each group being see-through on its own. Only where more pieces
-// than groups overlap does a piece share one. A piece that carries on from the one before keeps its group if nothing
-// else there is in the way: drawn as one line with it, the bend has no seam
-export function swathGroups(pieces: readonly (readonly P[])[], blade: number, groups = 4): number[] {
-  const grid = new Map<number, number>();
-  const near = (cells: readonly number[], has: (c: number) => boolean) =>
-    cells.some((c) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => has(c + dx * 65536 + dy))));
-  // the piece before goes into the grid only after this one is placed, it touches this one where they join
-  let before: {cells: number[]; g: number; end: P} | null = null;
-  return pieces.map((piece, n) => {
-    const cells = cellsOf(piece, blade);
-    let used = 0;
-    for (const c of cells) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) used |= grid.get(c + dx * 65536 + dy) ?? 0;
-    const carriesOn = !!before && !!piece[0] && piece[0].x === before.end.x && piece[0].y === before.end.y;
-    let g = 0;
-    if (before && carriesOn && !(used & (1 << before.g))) g = before.g;
-    else {
-      if (before) {
-        const own = new Set(before.cells);
-        if (carriesOn || near(cells, (c) => own.has(c))) used |= 1 << before.g;
-      }
-      while (g < groups && used & (1 << g)) g++;
-      if (g === groups) g = n % groups;
-    }
-    if (before) for (const c of before.cells) grid.set(c, (grid.get(c) ?? 0) | (1 << before.g));
-    before = {cells, g, end: piece[piece.length - 1]};
-    return g;
   });
 }
 

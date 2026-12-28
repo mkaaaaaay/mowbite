@@ -73,7 +73,7 @@ describe('scripts/build-art.mjs', () => {
       ];
       const body = art.sizesBody({width: 0.4, front: 0.4, rear: 0.15});
       const input = {looks: {gnome: 'gnome', tree: 'tree'}, fit: {minX: 0, minY: 0, m: 20, padX: 20, padY: 20}, uid: 'g', body};
-      const life = {...input, garden: {season: true, edge: true}, now: Date.UTC(2026, 0, 10)};
+      const life = {...input, garden: {growth: true, edge: true}, now: Date.UTC(2026, 0, 10)};
       const [garden, without] = [[...areas, ...pins], areas].map((areas) => art.gardenAreas({...input, areas}));
       const [lived, livedWithout] = [[...areas, ...pins], areas].map((areas) => art.gardenLife({...life, areas}));
       // the svg text is long: only what's asked about

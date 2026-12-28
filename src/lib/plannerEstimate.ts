@@ -63,6 +63,7 @@ export interface PlannerEstimateInput {
 
 export interface PlannerEstimate extends MowPlan {
   angle: number; // rad, 0..pi, the direction of the (first) lanes
+  base: number; // rad, the one it comes from: asked for or by the strategy, before the angle offset and the range
 }
 
 // what doesn't change with the angle, kept for a few areas: dragging the angle only moves the lanes
@@ -262,6 +263,12 @@ const MAX_TURN_RADIUS = 10; // m
 const plannerRefuses = (input: PlannerEstimateInput) =>
   !(input.angleStep >= MIN_ANGLE_STEP) || (input.turnRadius !== undefined && !(input.turnRadius >= 0 && input.turnRadius <= MAX_TURN_RADIUS));
 
+// where the lanes go for the direction worked out or set: with what's added to it, within the range
+export const laneDirection = (base: number, {angleOffset, angleMin, angleMax}: Pick<PlannerEstimateInput, 'angleOffset' | 'angleMin' | 'angleMax'>) => {
+  const angle = angleInRange(base + angleOffset, angleMin, angleMax);
+  return ((angle % Math.PI) + Math.PI) % Math.PI;
+};
+
 export function plannerEstimate(input: PlannerEstimateInput): PlannerEstimate | null {
   if (input.outline.length < 3 || input.spacing <= 0 || plannerRefuses(input)) return null;
   const prep = prepare(input);
@@ -282,8 +289,8 @@ export function plannerEstimate(input: PlannerEstimateInput): PlannerEstimate | 
     }
     angle = found;
   }
-  angle = angleInRange(angle + input.angleOffset, input.angleMin, input.angleMax);
-  angle = ((angle % Math.PI) + Math.PI) % Math.PI;
+  const base = angle;
+  angle = laneDirection(base, input);
 
   // 3. lanes, for crosshatch a second time across them
   const passes: {a: number; cells: Lane[][]}[] = [];
@@ -437,5 +444,5 @@ export function plannerEstimate(input: PlannerEstimateInput): PlannerEstimate | 
 
   passes.forEach(({a, cells: list}, i) => cells(list, a, !prep.loopsEnd && i === passes.length - 1));
   const chosen = {lane_spacing: spacing, perimeter_passes: prep.passes, mode: input.spacingMode ?? 'fixed'};
-  return {loops: prep.loops, stripes, angle, between, chosen};
+  return {loops: prep.loops, stripes, angle, base, between, chosen};
 }

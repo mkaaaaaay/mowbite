@@ -1,9 +1,11 @@
 'use client';
 
 import {datumFromParams, useMowerParams} from '@/hooks/useMowerParams';
+import {useMowerStateValue} from '@/hooks/useMowerState';
 import {isNightTime} from '@/lib/schedule';
 import {settingsStore} from '@/lib/settings';
 import {seasonOf, sunTimes} from '@/lib/sun';
+import {barePath} from '@/lib/tabs';
 import {usePathname} from 'next/navigation';
 import {useEffect, useRef, useState, useSyncExternalStore} from 'react';
 import LogoMark from './Logo';
@@ -213,7 +215,8 @@ function Snowman() {
   );
 }
 
-// snow drifting down behind the page in winter, optional like the leaves. some are already on their way
+// snow drifting down behind the page in winter, optional like the leaves, not on the map page nor on the overview while
+// it mows (they would cost its map frames). some are already on their way
 const FLAKES = Array.from({length: 26}, (_, i) => ({
   left: (i * 37 + 5) % 100,
   size: 3 + (i % 4),
@@ -350,7 +353,9 @@ export default function Grass() {
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
   const shown = settings.grass !== false;
   // on phones only on the dashboard, elsewhere it would sit on top of the content above the tab bar
-  const dashboard = usePathname().replace(/(.)\/$/, '$1') === '/';
+  const path = barePath(usePathname());
+  const dashboard = path === '/';
+  const mowing = useMowerStateValue((l) => l.state?.current_state === 'MOWING');
 
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
@@ -499,7 +504,7 @@ export default function Grass() {
   const falling =
     settings.leaves === false ? null : autumn ? (
       <FallingLeaves key={gusts} gusting={gusting} fresh={gusts > 0} />
-    ) : winter ? (
+    ) : winter && path !== '/map' && !(dashboard && mowing) ? (
       <FallingSnow />
     ) : null;
   if (!shown) return falling;

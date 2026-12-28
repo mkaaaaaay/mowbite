@@ -6,6 +6,7 @@ import {createPortal} from 'react-dom';
 import layout from '@/app/layout.module.css';
 import {holdMessages} from '@/lib/mqttClient';
 import {swipeEnabled} from '@/lib/swipe';
+import {barePath} from '@/lib/tabs';
 
 // the pages in the order of the tab bar
 const ORDER = ['/', '/map', '/sensors', '/schedule', '/activity', '/settings'];
@@ -53,7 +54,7 @@ class Quiet extends Component<{children: ReactNode}, {failed: boolean}> {
 
 export default function SwipeNav() {
   const router = useRouter();
-  const path = usePathname().replace(/(.)\/$/, '$1');
+  const path = barePath(usePathname());
   // the page shown beside the current one, and on which side
   const [peek, setPeek] = useState<{path: string; side: number} | null>(null);
   const box = useRef<HTMLDivElement>(null);

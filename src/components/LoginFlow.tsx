@@ -351,7 +351,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
     </button>
   );
   const tryAgain = (disabled = false, primary = true) => (
-    <button type="button" className={primary ? `${styles.btn} ${styles.primary}` : styles.btn} disabled={disabled} onClick={ask}>
+    <button type="button" className={styles.btn} data-primary={primary || undefined} disabled={disabled} onClick={ask}>
       {tr('Try again')}
     </button>
   );
@@ -391,7 +391,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
             </Box>
             <p className={styles.small}>{protects()}</p>
             <div className={styles.buttons}>
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={ask}>
+              <button type="button" className={styles.btn} data-primary onClick={ask}>
                 {tr('Turn on')}
               </button>
               {cancel}
@@ -412,7 +412,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
               )}
             </p>
             <div className={styles.buttons}>
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={ask}>
+              <button type="button" className={styles.btn} data-primary onClick={ask}>
                 {tr('Next')}
               </button>
               {cancel}
@@ -433,7 +433,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
               </li>
               <li>{tr('Briefly press On/OK once within 2 minutes, then set the password here.')}</li>
             </ol>
-            <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={ask}>
+            <button type="button" className={styles.btn} data-primary onClick={ask}>
               {tr('Next')}
             </button>
           </>
@@ -556,7 +556,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
               <Box kind="bad" title={tr('Password not sent')}>
                 <p>{tr('The mower’s login isn’t protecting right now. Other devices on your Wi-Fi could have read the password, so it wasn’t sent.')}</p>
               </Box>
-              <p>{tr('Try again. If it fails again, make a support package.')}</p>
+              <p>{tr('Try again. If it fails again, create a support package.')}</p>
             </>
           ) : phase.reason === 'NO_ANSWER' ? (
             <Box kind="warn" title={tr('No answer from the mower. Check that it’s on and on your Wi-Fi, then try again.')} />
@@ -565,7 +565,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
           )}
           <div className={styles.buttons}>
             {phase.reason === 'AUTH_QUIET_HOURS' && kind === 'on' ? (
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => leave('/settings#sounds')}>
+              <button type="button" className={styles.btn} data-primary onClick={() => leave('/settings#sounds')}>
                 {tr('To the sounds')}
               </button>
             ) : (
@@ -604,11 +604,11 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
           {phase.needsNewer ? (
             <p>{tr('MowBite OS needs an update first. Update it in Settings › Software and data › Updates, then turn the login on.')}</p>
           ) : (
-            kind !== 'off' && <p>{tr('Try again. If it fails again, make a support package.')}</p>
+            kind !== 'off' && <p>{tr('Try again. If it fails again, create a support package.')}</p>
           )}
           <div className={styles.buttons}>
             {phase.needsNewer ? null : kind === 'off' ? (
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => go({at: 'intro'})}>
+              <button type="button" className={styles.btn} data-primary onClick={() => go({at: 'intro'})}>
                 {tr('Try again')}
               </button>
             ) : (
@@ -669,7 +669,8 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
               {errorLine}
               <button
                 type="button"
-                className={`${styles.btn} ${styles.primary}`}
+                className={styles.btn}
+                data-primary
                 disabled={working || !newPasswordOk(pw, pwAgain) || !deviceName(name)}
                 onClick={save}
               >
@@ -687,7 +688,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
           <h1>{tr('Another device set a password')}</h1>
           <p>{tr('A password was set from another device while you were here. If that was you, sign in with it.')}</p>
           <p>{tr('If it wasn’t you, someone else now has the password to your mower. Set a new one at the mower right away: “Forgot the password?” on the sign-in page.')}</p>
-          <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => leave()}>
+          <button type="button" className={styles.btn} data-primary onClick={() => leave()}>
             {tr('To the sign-in')}
           </button>
         </>
@@ -726,7 +727,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
           </div>
           <p className={styles.small}>{tr('Sign out an access if you don’t know who uses it. You can create a new one any time.')}</p>
           {errorLine}
-          <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={working} onClick={finishHa}>
+          <button type="button" className={styles.btn} data-primary disabled={working} onClick={finishHa}>
             {tr('Done')}
           </button>
         </>
@@ -742,7 +743,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
             <h1>{tr('The login is off')}</h1>
             <p>{tr('Any device on your Wi-Fi can use the mower again without a password.')}</p>
             <p className={styles.small}>{tr('You can turn the login back on any time in Settings › Mower › Login.')}</p>
-            <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => leave('/settings#login')}>
+            <button type="button" className={styles.btn} data-primary onClick={() => leave('/settings#login')}>
               {tr('To the settings')}
             </button>
           </>
@@ -754,7 +755,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
             <h1>{tr('The new password is in effect')}</h1>
             <p>{tr('This device is signed in again.')}</p>
             {haUnchecked && <p className={styles.note}>{tr('Home Assistant couldn’t be checked. Open Settings › Mower › Login and sign out any access you don’t know.')}</p>}
-            <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => leave('/settings#login')}>
+            <button type="button" className={styles.btn} data-primary onClick={() => leave('/settings#login')}>
               {tr('Done')}
             </button>
           </>
@@ -770,7 +771,7 @@ export function LoginFlow({kind, leave}: {kind: FlowKind; leave: (to?: string) =
             </Box>
             {errorLine}
             <div className={styles.buttons}>
-              <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={openHa}>
+              <button type="button" className={styles.btn} data-primary onClick={openHa}>
                 {tr('Create access for Home Assistant')}
               </button>
               <button type="button" className={styles.btn} onClick={() => leave('/')}>

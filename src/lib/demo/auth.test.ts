@@ -55,7 +55,8 @@ async function load(flags: Record<string, unknown>, rest = true) {
   }));
   const login = await import('../auth/login');
   const access = await import('../auth/access');
-  const {demoLogin, DEMO_PASSWORD, DEMO_MOWER_ID} = await import('./auth');
+  const {demoLogin, DEMO_PASSWORD} = await import('./auth');
+  const {DEMO_MOWER_ID} = await import('./flags');
   const notes: {type: string; [k: string]: unknown}[] = [];
   const called: [string, unknown][] = [];
   const world = {atRest: () => rest, note: (...e: {type: string}[]) => void notes.push(...e), call: (m: string, p: unknown) => (called.push([m, p]), {ok: true})};

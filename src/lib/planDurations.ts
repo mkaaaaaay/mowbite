@@ -26,6 +26,14 @@ export function savePlanDuration(areaId: string, min: number, runs: number) {
   writeMower(KEY, all);
 }
 
+// an area the planner has no plan for any more
+export function dropPlanDuration(areaId: string) {
+  const all = planDurations();
+  if (!(areaId in all)) return;
+  delete all[areaId];
+  writeMower(KEY, all);
+}
+
 // the time the picked areas take together, and which of them have no plan yet
 export function scheduledDuration(areaIds: string[]): {min: number; unknown: string[]} {
   const all = planDurations();

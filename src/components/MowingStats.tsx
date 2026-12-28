@@ -1,5 +1,6 @@
 'use client';
 
+import FoldCard from './FoldCard';
 import InfoTip from './InfoTip';
 import {UpdateCommand, versionNote} from './Updates';
 import {dayDateYear} from '@/lib/dates';
@@ -64,7 +65,7 @@ function PartRow({stats, part, onStats}: {stats: Stats; part: Part; onStats: (s:
         <div className={styles.row}>
           <span>{tr(meta.ask)}</span>
           <button
-            className={styles.main}
+            data-primary
             onClick={() => {
               setAsking(false);
               void partDone(part.key).then(answer);
@@ -90,7 +91,7 @@ function PartRow({stats, part, onStats}: {stats: Stats; part: Part; onStats: (s:
             <input type="number" min={1} max={5000} step={1} inputMode="numeric" value={due} onChange={(e) => setDue(e.target.value)} />
             {tr('blade hours')}
           </label>
-          <button type="submit" className={styles.main}>
+          <button type="submit" data-primary>
             {tr('Save')}
           </button>
           <button type="button" onClick={() => setEditing(false)}>
@@ -103,6 +104,7 @@ function PartRow({stats, part, onStats}: {stats: Stats; part: Part; onStats: (s:
           <button onClick={() => setAsking(true)}>{tr(meta.done)}</button>
           <button
             className={styles.link}
+            data-flat
             onClick={() => {
               setDue(String(part.dueHours));
               setEditing(true);
@@ -126,8 +128,6 @@ export default function MowingStats() {
   // undefined: loading, null: not served
   const [stats, setStats] = useState<Stats | null | undefined>(undefined);
   const [period, setPeriod] = useState<Period>('week');
-  // opened or folded by hand, null: as it comes
-  const [toggled, setToggled] = useState<boolean | null>(null);
   useEffect(() => {
     let alive = true;
     // (a minute without an answer keeps what came before, a card open for a change stays)
@@ -156,7 +156,6 @@ export default function MowingStats() {
   const a = amountsOf(stats, period);
   const since = countedSince(stats);
   const due = dueParts(stats).length > 0;
-  const open = toggled ?? due;
   const next = nextDue(stats);
   // folded: this week and the next maintenance
   const summary = [
@@ -167,77 +166,71 @@ export default function MowingStats() {
     .join(' · ');
 
   return (
-    <details
+    <FoldCard
+      id="mowing-stats"
       className={styles.card}
-      open={open}
-      onToggle={(e) => {
-        const now = e.currentTarget.open;
-        if (now !== open) setToggled(now);
-      }}
+      open={due}
+      summary={summary}
+      warn={due}
+      title={
+        <h2>
+          {tr('Mowing hours and maintenance')}
+          <InfoTip>
+            {tr(
+              "Counted by MowBite on the mower: how long the mow motor turned, how far the mower drove with and without it and how often it set off to mow. It only counts since the update that brought this count, older mows aren't in it.",
+            )}
+          </InfoTip>
+        </h2>
+      }
     >
-      <summary className={styles.summary}>
-        <span className={styles.title}>
-          <h2>
-            {tr('Mowing hours and maintenance')}
+      <div className={styles.periods} role="group">
+        {PERIODS.map((p) => (
+          <button key={p.key} className={period === p.key ? styles.on : undefined} onClick={() => setPeriod(p.key)}>
+            {tr(p.label)}
+          </button>
+        ))}
+      </div>
+      <div className={styles.values}>
+        <div>
+          <strong>{hours(a.blade)}</strong>
+          <span>{tr('mowed')}</span>
+        </div>
+        <div>
+          <strong>{a.runs}</strong>
+          <span>{a.runs === 1 ? tr('mow') : tr('mows')}</span>
+        </div>
+        <div>
+          <strong>{distance(a.mowed)}</strong>
+          <span>{tr('with the blade')}</span>
+        </div>
+        <div>
+          <strong>{distance(a.driven)}</strong>
+          <span>{tr('without the blade')}</span>
+        </div>
+      </div>
+      {period === 'total' && since !== undefined && (
+        <span className={styles.dim}>
+          {since
+            ? tr('Counted since {date}.', {date: date(since)})
+            : tr("Counting started before the mower's clock was set, so the start date isn't known.")}
+        </span>
+      )}
+
+      {stats.parts.some((p) => PARTS[p.key]) && (
+        <>
+          <h3>
+            {tr('Maintenance')}
             <InfoTip>
               {tr(
-                "Counted by MowBite on the mower: how long the mow motor turned, how far the mower drove with and without it and how often it set off to mow. It only counts since the update that brought this count, older mows aren't in it.",
+                'By the hours the blade has turned since the last maintenance. When something is due, MowBite sends a push message if push messages are set up and "Maintenance due" is checked there.',
               )}
             </InfoTip>
-          </h2>
-          {!open && <small className={due ? styles.due : undefined}>{summary}</small>}
-        </span>
-      </summary>
-      <div className={styles.body}>
-        <div className={styles.periods} role="group">
-          {PERIODS.map((p) => (
-            <button key={p.key} className={period === p.key ? styles.on : undefined} onClick={() => setPeriod(p.key)}>
-              {tr(p.label)}
-            </button>
+          </h3>
+          {stats.parts.map((p) => (
+            <PartRow key={p.key} stats={stats} part={p} onStats={setStats} />
           ))}
-        </div>
-        <div className={styles.values}>
-          <div>
-            <strong>{hours(a.blade)}</strong>
-            <span>{tr('mowed')}</span>
-          </div>
-          <div>
-            <strong>{a.runs}</strong>
-            <span>{a.runs === 1 ? tr('mow') : tr('mows')}</span>
-          </div>
-          <div>
-            <strong>{distance(a.mowed)}</strong>
-            <span>{tr('with the blade')}</span>
-          </div>
-          <div>
-            <strong>{distance(a.driven)}</strong>
-            <span>{tr('without the blade')}</span>
-          </div>
-        </div>
-        {period === 'total' && since !== undefined && (
-          <span className={styles.dim}>
-            {since
-              ? tr('Counted since {date}.', {date: date(since)})
-              : tr("Counting started before the mower's clock was set, so the start date isn't known.")}
-          </span>
-        )}
-
-        {stats.parts.some((p) => PARTS[p.key]) && (
-          <>
-            <h3>
-              {tr('Maintenance')}
-              <InfoTip>
-                {tr(
-                  'By the hours the blade has turned since the last maintenance. When something is due, MowBite sends a push message if push messages are set up and "Maintenance due" is checked there.',
-                )}
-              </InfoTip>
-            </h3>
-            {stats.parts.map((p) => (
-              <PartRow key={p.key} stats={stats} part={p} onStats={setStats} />
-            ))}
-          </>
-        )}
-      </div>
-    </details>
+        </>
+      )}
+    </FoldCard>
   );
 }

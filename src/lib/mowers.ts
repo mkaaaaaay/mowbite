@@ -1,3 +1,5 @@
+import {awayStore, NotFromAway, whenReached, type AwayAddress} from './away';
+import {homeConfirmed, homeStore, homeTold, OtherMowerError, type Expected} from './homeMower';
 import {leaveFirst} from './leaving';
 import type {SetupWifiGesture} from './mowerOs';
 import {isApp} from './native';
@@ -40,17 +42,35 @@ export function portOf(text: string): number | null {
 export const addressPortBad = (input: string) => !!ADDRESS.exec(input.trim())?.[2] && parseAddress(input)?.port === null;
 
 export function appMowers(): OtherMower[] {
+  return parseMowers(storedMowers());
+}
+export function parseMowers(text: string): OtherMower[] {
   try {
-    return JSON.parse(localStorage.getItem(APP_KEY) ?? '[]');
+    return JSON.parse(text);
   } catch {
     return [];
   }
+}
+
+// the list as it's stored, told to who shows it when it changes here (hooks/useAppMowers)
+const listeners = new Set<() => void>();
+export function storedMowers(): string {
+  try {
+    return localStorage.getItem(APP_KEY) ?? '[]';
+  } catch {
+    return '[]';
+  }
+}
+export function onAppMowers(l: () => void): () => void {
+  listeners.add(l);
+  return () => void listeners.delete(l);
 }
 
 export function saveAppMowers(list: OtherMower[]) {
   try {
     localStorage.setItem(APP_KEY, JSON.stringify(list));
   } catch {}
+  listeners.forEach((l) => l());
 }
 
 // the mowers there are to switch to: the phone's list in the app, the shared one on a mower
@@ -183,6 +203,31 @@ export const keptOs = (): boolean | null => {
   return typeof os === 'boolean' ? os : null;
 };
 
+// the id of a mower of the list (mowbite/auth/status), kept for its entry once it was connected at home, else the one its
+// second address was entered for. null for none, and for the mower the page comes from: that one is always itself
+const MOWER_KEY = 'mowerId';
+export const noteMower = (id: string) => noteForMower(MOWER_KEY, id);
+export function knownMower(m = selectedMower()): string | null {
+  return !m || m.id === DEMO_ID ? null : (readStored<string>(mowerKey(MOWER_KEY, m.id)) ?? m.away?.mowerId ?? null);
+}
+// the owner said that this mower is also the one without an id: it runs OpenMower now and then
+const PLAIN_KEY = 'mowerPlain';
+export const expectedMower = (): Expected => ({id: knownMower(), plain: readMower<boolean>(PLAIN_KEY) === true});
+// the owner says that the mower at the address now is the one of this entry. the second address was the other one's: one the
+// app entered goes, it enters the new one itself
+export function confirmMower() {
+  const {said} = homeStore.get();
+  if (said === undefined) return;
+  const m = selectedMower();
+  if (!isDemo()) noteForMower(PLAIN_KEY, said === null || null);
+  if (said !== null && !isDemo()) {
+    noteMower(said);
+    if (m?.away?.auto) enterAway(m.id, undefined, false);
+    else if (m?.away?.mowerId) enterAway(m.id, {...m.away, mowerId: said});
+  }
+  homeConfirmed();
+}
+
 const SETUP_WIFI_KEY = 'mowbiteSetupWifi';
 
 // the gesture that opens the setup WLAN of the mower looked at, kept for when the app can't reach it any more
@@ -224,7 +269,8 @@ export function mowerByAddress(api: string, list: OtherMower[]): OtherMower | un
   return onHost.find((m) => appPort(m) === port) ?? (onHost.length === 1 ? onHost[0] : undefined);
 }
 
-// where the selected mower's MowBite answers (sensor history, backups, schedule)
+// where the selected mower's MowBite answers at home (sensor history, backups, schedule), what's kept for it goes by this
+// from away too: mowerFetch takes the address
 export function apiBase(): string {
   if (typeof window === 'undefined') return '';
   const m = selectedMower();
@@ -237,5 +283,28 @@ export const pageFromMower = () => !isApp() && !apiBase();
 // a request to the selected mower's MowBite, the demo mower answers it itself
 export async function mowerFetch(url: string, init?: RequestInit): Promise<Response> {
   if (isDemo()) return (await import('./demo/api')).demoFetch(url, init);
-  return fetch(url, init);
+  const m = selectedMower();
+  const reads = (init?.method ?? 'GET') === 'GET';
+  const atHome = async () => {
+    if (!reads) await homeTold();
+    if (!reads && homeStore.get().who === 'other') throw new OtherMowerError();
+    return fetch(url, init);
+  };
+  if (!m?.away) return atHome();
+  // with a second address it's first known over which one the mower answers. there nothing is changed on one that isn't
+  // known to be the one entered, and nothing read of one that isn't told yet
+  await whenReached();
+  const away = awayStore.get();
+  if (!away) return atHome();
+  if (away.who !== 'known' && (away.who !== 'look' || !reads)) throw new NotFromAway();
+  const base = apiBase();
+  return fetch(url.startsWith(base) ? mowerBase({...m, host: away.address.host}) + url.slice(base.length) : url, init);
+}
+
+// the second address of a mower in the app's list entered, changed or taken out (undefined): the one looked at takes it with the
+// next try to connect. out: the owner took it out, not the app
+export function enterAway(id: string, away: AwayAddress | undefined, out = !away) {
+  const change = (m: OtherMower): OtherMower => ({...m, away, noAway: !out ? undefined : m.away?.auto ? m.away.host : m.noAway});
+  saveAppMowers(appMowers().map((m) => (m.id === id ? change(m) : m)));
+  if (viewed?.id === id) viewed = change(viewed);
 }

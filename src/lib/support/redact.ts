@@ -154,9 +154,10 @@ const PATTERN = {
   flag: new RegExp(`(?<![\\w-])(--?(?:${SECRET_KEYS}))(\\s+|=)([^\\s-][^\\s]*)`, 'gi'),
   xml: new RegExp(`(name=["'][^"']*(?:${SECRET_KEYS})[^"']*["']\\s+value=["'])([^"']*)`, 'gi'),
   bearer: /\b(bearer)(\s+)[A-Za-z0-9._~+/=-]{6,}|(?<=authorization["']?\s*[:=]\s*["']?)(basic)(\s+)[A-Za-z0-9._~+/=-]{6,}/gi,
-  // up to three numbers after the word: "Datum: 52.273, 9.781, 85.1"; a date (Datum: 04.12.2026) isn't one
+  // up to three numbers after the word: "Datum: 52.273, 9.781, 85.1"; a date (Datum: 04.12.2026) isn't one, nor the path
+  // controller's gains and errors (kp_lat, ki_lon, lat_error)
   degrees:
-    /(?<![A-Za-z])(lat(?:itude)?|lon(?:gitude)?|lng|datum(?:_[a-z]+)?)((?:_[a-z]+)?["']?\s*[:=]?\s*["']?)-?\d+\.\d+(?!\d|\.\d)(?:\s*,\s*-?\d+\.\d+(?!\d|\.\d)){0,2}/gi,
+    /(?<![A-Za-z])(?<!k[pid]_)(lat(?:itude)?|lon(?:gitude)?|lng|datum(?:_[a-z]+)?)(?!_error)((?:_[a-z]+)?["']?\s*[:=]?\s*["']?)-?\d+\.\d+(?!\d|\.\d)(?:\s*,\s*-?\d+\.\d+(?!\d|\.\d)){0,2}/gi,
   // long strings of mixed case and digits, the way tokens and keys look; plain hex (hashes, ids) stays. ntfy's tokens
   token: /(?<![A-Za-z0-9+/_=-])(?:(?=[A-Za-z0-9+/_=-]*[a-z])(?=[A-Za-z0-9+/_=-]*[A-Z])(?=[A-Za-z0-9+/_=-]*\d)[A-Za-z0-9+/_=-]{24,}|tk_[a-z0-9]{20,})/g,
   // also next to letters: 52.2734561N, map_52.2734561.json

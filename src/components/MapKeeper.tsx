@@ -6,6 +6,7 @@ import {useMowerParams} from '@/hooks/useMowerParams';
 import {useMowerBody} from '@/lib/mowerBody';
 import {holdMessages, passMessages} from '@/lib/mqttClient';
 import {settingsStore} from '@/lib/settings';
+import {barePath} from '@/lib/tabs';
 import {usePathname} from 'next/navigation';
 import {Activity, Component, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 
@@ -40,7 +41,7 @@ function whenIdle(f: () => void, delay: number): () => void {
 // drawn ahead in the background once the app idles. What it's drawn from (the map, the settings, the mower's body and
 // params) draws it again while hidden, so it's up to date when it's shown
 export default function MapKeeper() {
-  const on = usePathname().replace(/(.)\/$/, '$1') === '/map';
+  const on = barePath(usePathname()) === '/map';
   const [kept, setKept] = useState(on);
   if (on && !kept) setKept(true);
   const keptNow = useRef(kept);

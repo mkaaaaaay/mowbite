@@ -1,0 +1,113 @@
+/* how a thing of the map is drawn (MapThingFields), in the layers and in the map settings */
+.fields {
+  --name: 78px;
+  --swatch: 27px;
+  --between: 7px;
+  display: grid;
+  gap: 12px;
+}
+
+@media (max-width: 379px) {
+  .fields {
+    --name: 66px;
+    --swatch: 24px;
+    --between: 5px;
+  }
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--name) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+
+.row > span {
+  color: var(--text-secondary);
+  font-size: var(--text-s);
+}
+
+.dim,
+.warn {
+  margin: 0;
+  font-size: var(--text-s);
+  line-height: 1.35;
+}
+
+.dim {
+  color: var(--text-secondary);
+}
+
+.warn {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #b98a2c;
+  background: color-mix(in srgb, #b98a2c 22%, transparent);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--between);
+}
+
+.swatches > * {
+  flex: none;
+  width: var(--swatch);
+  height: var(--swatch);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--field-border);
+  cursor: pointer;
+}
+
+.swatches [aria-checked='true'],
+.swatches [data-picked] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* any color: the field shows the wheel instead of the picked one */
+.swatches input {
+  appearance: none;
+  background: conic-gradient(#ef5350, #fdd835, #67e087, #29b6f6, #ff1fa3, #ef5350);
+}
+
+.swatches input::-webkit-color-swatch-wrapper {
+  opacity: 0;
+}
+
+.swatches input::-moz-color-swatch {
+  opacity: 0;
+}
+
+.opacity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 46px;
+  align-items: center;
+  gap: 8px;
+}
+
+.opacity input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.opacity span {
+  font-size: var(--text-s);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.reset {
+  composes: settings from './MapLayers.module.css';
+  justify-self: start;
+}
+
+.reset:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

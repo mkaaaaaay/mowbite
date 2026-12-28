@@ -10,19 +10,20 @@ let last: {pct: number; at: number} | null = null;
 const kept = () => (last && Date.now() - last.at <= 120000 ? last.pct : undefined);
 
 // how full the battery is in % from the container (battery.cgi?level), every 20 s while the page is open. undefined:
-// not known (an older container, MowBite not running as one, another board), OpenMower's percentage is shown then
-export function useBatteryLevel(): number | undefined {
+// not known (an older container, MowBite not running as one, another board), OpenMower's percentage is shown then.
+// wanted false: not asked for
+export function useBatteryLevel(wanted = true): number | undefined {
   const {level, none} = useUpdates();
   const enabled = containerHas(level, 'level');
   const [pct, setPct] = useState(kept);
   // the container's version not known yet (the mower wasn't there when the app came up): asked again
   useEffect(() => {
-    if (level !== null || none) return;
+    if (!wanted || level !== null || none) return;
     const every = setInterval(() => void mowerHas('level'), 20000);
     return () => clearInterval(every);
-  }, [level, none]);
+  }, [wanted, level, none]);
   useEffect(() => {
-    if (!enabled) return;
+    if (!wanted || !enabled) return;
     let alive = true;
     const get = () =>
       void loadLevel().then((l) => {
@@ -36,6 +37,6 @@ export function useBatteryLevel(): number | undefined {
       alive = false;
       clearInterval(every);
     };
-  }, [enabled]);
+  }, [wanted, enabled]);
   return enabled ? pct : undefined;
 }

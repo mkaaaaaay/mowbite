@@ -1,7 +1,7 @@
 'use client';
 
 import type {MapArea, Point} from '@/hooks/useMowerMap';
-import {containsPoint, polygonArea} from '@/lib/geometry';
+import {containsPoint, middleOf, polygonArea} from '@/lib/geometry';
 import {tr} from '@/lib/i18n';
 import {isPin, pinAt, realInsides, standing, type MowerBody} from '@/lib/mowerBody';
 import {autoMowAngle} from '@/lib/mowStripes';
@@ -413,18 +413,17 @@ const SEATS = ['table', 'furniture', 'lounge', 'lounger', 'bench', 'pingPong', '
 // which way a thing that faces a way does by itself: towards the nearest table or seats within 6 m (a pin's too), else
 // towards the middle of the lawn it stands in. degrees in the svg (at: map to svg), 0 without either
 export function facing(a: MapArea, areas: MapArea[], looks: Record<string, string> | undefined, at: (p: Point) => Point): number {
-  const mid = (o: Point[]) => ({x: o.reduce((s, p) => s + p.x, 0) / o.length, y: o.reduce((s, p) => s + p.y, 0) / o.length});
-  const from = mid(a.outline);
+  const from = middleOf(a.outline);
   let near: {d: number; to: Point} | null = null;
   for (const b of areas) {
     if (b === a || b.outline.length < 3 || (!standing(b) && !isPin(b) && b.properties.type !== 'nav')) continue;
     if (!SEATS.includes(areaLook(b, looks))) continue;
-    const to = mid(b.outline);
+    const to = middleOf(b.outline);
     const d = Math.hypot(to.x - from.x, to.y - from.y);
     if (d < 6 && (!near || d < near.d)) near = {d, to};
   }
   const lawn = near ? null : areas.find((b) => b.properties.type === 'mow' && b.outline.length > 2 && containsPoint(b.outline, from.x, from.y));
-  const to = near?.to ?? (lawn ? mid(lawn.outline) : null);
+  const to = near?.to ?? (lawn ? middleOf(lawn.outline) : null);
   if (!to) return 0;
   const [p, q] = [at(from), at(to)];
   return (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
@@ -604,21 +603,23 @@ export function LookPicker({
             ✕
           </button>
         </div>
-        {auto !== null && (
-          <section className={styles.section}>
-            <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
-            <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
-          </section>
-        )}
-        {GROUPS.map((g) => {
-          const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
-          return shown.length ? (
-            <section key={g.key} className={styles.section}>
-              <h3>{tr(g.label)}</h3>
-              <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+        <div className={styles.panelBody}>
+          {auto !== null && (
+            <section className={styles.section}>
+              <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
+              <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
             </section>
-          ) : null;
-        })}
+          )}
+          {GROUPS.map((g) => {
+            const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
+            return shown.length ? (
+              <section key={g.key} className={styles.section}>
+                <h3>{tr(g.label)}</h3>
+                <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+              </section>
+            ) : null;
+          })}
+        </div>
       </div>
       <RemoteStop />
     </div>,

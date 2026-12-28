@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {MowerMap} from '@/hooks/useMowerMap';
-import {isGeoJson, mapFromGeoJson, mapToGeoJson} from './geojson';
+import {isGeoJson, lonLatOf, mapFromGeoJson, mapToGeoJson} from './geojson';
 
 const datum = {lat: 52.4735, lon: 13.4035};
 const MAP: MowerMap = {
@@ -151,6 +151,14 @@ describe('the map as geojson', () => {
     expect(map.docking_stations[0].heading).toBeCloseTo(90 - 28 * Math.PI, 9);
     expect(map.areas[0].properties).toMatchObject({outline_count: 2, outline_overlap_count: 4});
     expect(map.areas[0].properties.outline_offset).toBeUndefined();
+  });
+
+  it('says where a point of the map lies', () => {
+    const [lon, lat] = lonLatOf({x: 0, y: 0}, datum);
+    expect([lon, lat]).toEqual([expect.closeTo(datum.lon, 7), expect.closeTo(datum.lat, 7)]);
+    const [east, north] = lonLatOf({x: 100, y: 200}, datum);
+    expect((north - lat) * 111320).toBeGreaterThan(190);
+    expect((east - lon) * 111320 * Math.cos((lat * Math.PI) / 180)).toBeGreaterThan(90);
   });
 
   it("leaves the planner's settings and an area's margin of a file out, an area there keeps its own", () => {

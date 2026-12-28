@@ -10,6 +10,8 @@ import {brokerHost} from '@/lib/mqttClient';
 import {RpcError} from '@/lib/rpc';
 import {useRouter} from 'next/navigation';
 import {useState, useSyncExternalStore} from 'react';
+import {useAway} from '@/hooks/useAway';
+import {HomeOnlyNote} from './HomeOnly';
 import LogoMark from './Logo';
 import {LoginFlow, NameField, PasswordField, Waiting} from './LoginFlow';
 import {Sheet} from './LoginSettings';
@@ -28,47 +30,68 @@ export default function LoginLayer() {
   const flow = useSyncExternalStore(flowStore.subscribe, flowStore.get, () => null);
   const ask = useSyncExternalStore(askStore.subscribe, askStore.get, () => null);
   const router = useRouter();
+  const away = useAway();
   if (!shown || !status) return null;
+  // from away: in once the mower showed that it knows this device's key (lib/auth/login). without it there's only the stop, a page
+  // that came from there signs in
+  const signsIn = !!away?.address.page && status.state === 'set' && (view === 'login' || away.login === 'refused');
+  if (away && away.login !== 'in' && !signsIn) {
+    if (status.state === 'open' || away.login === 'asking') return null;
+    return (
+      <Screen name="away" status={status}>
+        {away.login === 'refused' ? <p data-away-refused>{tr("This isn't your mower, or your access was removed. Sign in again at home.")}</p> : <HomeOnlyNote />}
+      </Screen>
+    );
+  }
 
   const leave = (to?: string) => {
     startFlow(null);
     if (to) router.push(to);
   };
   // not in: nothing but signing in, and the steps it leads to, with the way to another mower
-  const out = view === 'login' || view === 'unset';
+  const out = view === 'login' || view === 'unset' || signsIn;
   const kind = flow ?? (view === 'unset' ? 'unset' : null);
   let screen: React.ReactNode = null;
   if (kind) screen = <LoginFlow key={kind} kind={kind} leave={leave} />;
-  else if (view === 'login') screen = <SignIn status={status} refused={refused} />;
+  else if (view === 'login' || signsIn) screen = <SignIn status={status} refused={refused || away?.login === 'refused'} />;
   return (
     <>
       {screen && (
-        <div className={styles.layer} data-login-layer={kind ?? 'sign-in'}>
-          <div className={styles.card}>
-            {out && (
-              <div className={styles.brand}>
-                <LogoMark />
-                <span>
-                  <b>MowBite</b>
-                  <span className={styles.dim}>
-                    {status.name || tr('Mower')} · {brokerHost()}
-                  </span>
-                </span>
-              </div>
-            )}
-            {screen}
-            {out && (
-              <div className={styles.foot}>
-                <span className={styles.small}>{tr('STOP works without signing in too.')}</span>
-                <MowerSwitch />
-              </div>
-            )}
-          </div>
-        </div>
+        <Screen name={kind ?? 'sign-in'} status={out ? status : null}>
+          {screen}
+        </Screen>
       )}
       {view === 'open' && !flow && <LoginNote status={status} />}
       {ask && <ConfirmSheet key={ask.id} ask={ask} />}
     </>
+  );
+}
+
+// status: which mower it is and the way to another one, while there's nothing else to go to
+function Screen({name, status, children}: {name: string; status: AuthStatus | null; children: React.ReactNode}) {
+  return (
+    <div className={styles.layer} data-login-layer={name}>
+      <div className={styles.card}>
+        {status && (
+          <div className={styles.brand}>
+            <LogoMark />
+            <span>
+              <b>MowBite</b>
+              <span className={styles.dim}>
+                {status.name || tr('Mower')} · {brokerHost()}
+              </span>
+            </span>
+          </div>
+        )}
+        {children}
+        {status && (
+          <div className={styles.foot}>
+            <span className={styles.small}>{tr('STOP works without signing in too.')}</span>
+            <MowerSwitch />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -93,7 +116,7 @@ function LoginNote({status}: {status: AuthStatus}) {
       </p>
       <p className={styles.small}>{tr('STOP always works, with or without a login.')}</p>
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={() => close(true)}>
+        <button type="button" className={styles.btn} data-primary onClick={() => close(true)}>
           {tr('Turn on')}
         </button>
         <button type="button" className={styles.btn} onClick={() => close(false)}>
@@ -167,7 +190,7 @@ function SignIn({status, refused}: {status: AuthStatus; refused: boolean}) {
             {error}
           </p>
         )}
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !chosen} onClick={() => signIn(pick!)}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !chosen} onClick={() => signIn(pick!)}>
           {chosen ? tr('Replace “{name}” and sign in', {name: chosen.name}) : tr('Replace a device')}
         </button>
         <button type="button" className={styles.btn} onClick={() => setFull(null)}>
@@ -219,11 +242,11 @@ function SignIn({status, refused}: {status: AuthStatus; refused: boolean}) {
           {error}
         </p>
       )}
-      <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || wait > 0 || !pw || !deviceName(name)} onClick={() => signIn()}>
+      <button type="button" className={styles.btn} data-primary disabled={busy || wait > 0 || !pw || !deviceName(name)} onClick={() => signIn()}>
         {wait > 0 ? tr('Sign in (in {time})', {time: mmss(wait)}) : tr('Sign in')}
       </button>
       {busy && <Waiting title={tr('Waiting for the mower…')} />}
-      <button type="button" className={`${styles.btn} ${styles.ghost}`} onClick={() => startFlow('forgot')}>
+      <button type="button" className={`${styles.btn} ${styles.ghost}`} data-flat onClick={() => startFlow('forgot')}>
         {tr('Forgot the password?')}
       </button>
     </>
@@ -272,7 +295,7 @@ function ConfirmSheet({ask}: {ask: Ask}) {
         }
       />
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !pw} onClick={ok}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !pw} onClick={ok}>
           {tr('Confirm')}
         </button>
         <button type="button" className={styles.btn} disabled={busy} onClick={() => ask.done(false)}>

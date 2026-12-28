@@ -2,9 +2,11 @@
 
 // which version of this interface the file has, counted up when a signature changes or something's added (2: the
 // garden's life, 3: the pictures drawn anew with gradients, drawThing takes an id, seed, color and m, placeThings at their
-// real size, new pictures, the whole garden at once in gardenAreas)
-export const ART_API = 3;
+// real size, new pictures, the whole garden at once in gardenAreas, 4: gardenLife's weather, 5: the icons
+// move, draw takes charging and awaited, chargingSign)
+export const ART_API = 5;
 const mapIcons = require('@/components/mapIcons');
+const mapSigns = require('@/components/mapSigns');
 const gardenLook = require('@/components/gardenLook');
 const gardenPictures = require('@/components/gardenPictures');
 const mowStripes = require('@/lib/mowStripes');
@@ -13,7 +15,7 @@ const life = require('@/components/gardenLife');
 const sun = require('@/lib/sun');
 
 // the mower's icon by its key (the app's first one for an unknown key): fit is a real mower's width over its length,
-// side a side view, upright a figure. draw takes {speed, emergency, blades}
+// side a side view, upright a figure. draw takes {speed, emergency, blades, charging}
 export function mowerIcon(key) {
   const icon = mapIcons.mowerIcon(key);
   return {
@@ -25,10 +27,15 @@ export function mowerIcon(key) {
   };
 }
 
-// the dock's icon: real is a real station's size (m), drawn at its size under the docked mower
+// beside a mower on the charger, in its box, never turned with it: left of a figure (upright), else right of it
+export const chargingSign = (upright) => render(mapSigns.charging(upright));
+
+// the dock's icon: real is a real station's size (m), drawn at its size under the docked mower: length, width and pins, how
+// far they stick out to a mower that drives in nose first, or behind, how far the box's middle is behind the point of one
+// that backs in. draw takes {awaited}
 export function dockIcon(key) {
   const icon = mapIcons.dockIcon(key);
-  return {key: icon.key, real: icon.real ?? null, draw: () => render(icon.draw())};
+  return {key: icon.key, real: icon.real ?? null, draw: (o) => render(icon.draw(o ?? {}))};
 }
 
 export const MOWER_KEYS = mapIcons.MOWER_ICONS.map((icon) => icon.key);
@@ -63,27 +70,24 @@ export const bodyShape = mowerBody.bodyShape;
 export const realEdges = mowerBody.realEdges;
 export const insideEdge = mowerBody.insideEdge;
 
-// the garden's life (2): light and shadows after the sun, the season and the weather on the lawn, the lawn growing back
-// and cut where the mower goes, a mowing edge of stones. each part on its own (lifeOf: settings.garden), the sun's
-// position and the season from the map's place on earth
+// the garden's life (2): light and shadows after the sun, the lawn growing back and cut where the
+// mower goes, a mowing edge of stones. each part on its own (lifeOf: settings.garden), the sun's position from the
+// map's place on earth
 export const lifeOf = life.lifeOf;
 export const heightOf = life.heightOf;
 export const shadowOf = life.shadowOf;
 export const lightOf = life.lightOf;
-export const sprinkles = life.sprinkles;
-export const drawSprinkle = (s, m, season) => render(life.drawSprinkle(s, m, season, 0));
 export const cutPaths = life.cutPaths;
 export const freshness = life.freshness;
 export const lifeDefs = (uid, m) => render(life.LifeDefs({uid, m}));
 export const sunPosition = sun.sunPosition;
-export const seasonOf = sun.seasonOf;
 
 // all of it at once in MapView's layers as svg text, null with none of it on. input: {areas, garden, looks, body, fit,
-// uid, now, datum, weather, rain, mower, jobs, track, edgeLine, hidden, lookVariants, lookSizes, lookTurns, lookClosed, lookGrounds}, see LifeInput in src/components/gardenLife.tsx.
+// uid, now, datum, mower, jobs, track, edgeLine, hidden, lookVariants, lookSizes, lookTurns, lookClosed, lookGrounds}, see LifeInput in src/components/gardenLife.tsx.
 // defs into the svg's defs, then over the areas in this order: lawn, the real lawn in the obstacles, things (instead of
 // the areas' own), stones (along the lawns, instead of their real edges' line), sky. long: the active lawns are filled with
-// url(#{uid}long). canopies: the crowns and parasols, they go over the mower, and covers the circles {cx, cy, r} where
-// they hide it (the app draws the mower's outline there)
+// url(#{uid}long). canopies: the crowns and parasols, they go over the mower, and covers the circles {cx, cy, r} where they
+// hide it (the app draws the mower's outline there)
 export function gardenLife(input) {
   const scene = life.lifeScene(input);
   if (!scene) return null;

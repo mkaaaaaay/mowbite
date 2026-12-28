@@ -13,14 +13,18 @@ import {
   EVENTS,
   FALLBACK,
   GUIDED,
+  LEFT_OUT,
   NOT_DRIVEN,
   REASONS,
+  SETTING_CHANGES,
+  UNATTENDED,
   WRAPPERS,
   fill,
   fits,
   pick,
   type Severity,
 } from './reasonTexts';
+import {upperFirst} from './text';
 
 // events from the mower's event history (events.history rpc), grouped into runs for the activity page
 
@@ -48,6 +52,8 @@ export interface MowerEvent {
   enabled?: boolean;
   area_id?: string;
   area_name?: string;
+  // AREA_SKIPPED PLAN_TIMEOUT: sent home while it planned
+  called_home?: boolean;
   // AREA_SKIPPED OBSTACLES_COVER_REST: the paths of the area left unmowed, in m
   left_out?: number;
   // JOB_COMPLETE, JOB_RESET (api 105): how many pieces of the plan stayed unmowed, their length is left_out
@@ -94,6 +100,10 @@ export interface MowerEvent {
   below_default?: string[];
   // HOLD: until when the MowBite Updater holds it (unix s)
   until?: number;
+  // DOCKING with UNATTENDED and HOME_START: how long it stood (min) and why; CONTINUE_START: what sent it home before
+  minutes?: number;
+  paused_reason?: string;
+  after?: string;
   // SCHEDULED_START: when the plan of the schedule starts (unix s)
   at?: number;
   // EMERGENCY_RESET_REFUSED: the tilt and the limit for letting go in degrees, how old the IMU's last data is, the
@@ -124,6 +134,8 @@ export interface MowerEvent {
   // UNEXPECTED_RESTART: whether it waits for a reset, the state then, the kernel's line or what the OS found (english)
   hold?: boolean;
   state_before?: string;
+  // when the kernel crashed (unix s), null when it isn't known
+  crashed_at?: number | null;
   // UNEXPECTED_RESTART with NODE_STALLED: the part the watch ended MowBite OS for
   stalled?: {node?: string; seconds?: number; limit?: number} | null;
   // also MowBite OS's schedule: why its run ends (SCHEDULE: end or pause)
@@ -133,9 +145,11 @@ export interface MowerEvent {
   safety?: boolean;
   // MOWING_REFUSED with CLOCK_UNSAFE: why the clock isn't safe (never_synced, clock_jump, gnss_mismatch)
   clock_reason?: string;
-  // DATA_ROLLBACK (restored or confirmed) and MOWING_REFUSED with it: when the backup that came back was made, and
-  // whether the map waits to be confirmed
+  // DATA_ROLLBACK (restored or confirmed), SETTING_CHANGED (changed or confirmed) with the setting
   what?: string;
+  setting?: string;
+  // DATA_ROLLBACK and MOWING_REFUSED with it: when the backup that came back was made, and
+  // whether the map waits to be confirmed
   backup_of?: number;
   confirm?: boolean;
   // worked out here, not from OpenMower: a navigation error that only came because it was sent home (see markSentHome)
@@ -189,7 +203,7 @@ function homeText(r?: string): string {
 // worth showing in a run's summary and the day's list though it isn't a problem: why it went home (not a pause), how
 // each run of a docking test ended
 export function noteworthy(e: MowerEvent, state?: string, os = false): boolean {
-  if (describe(e, state, os).severity !== 'info' || e.type === 'DOCKING_TEST_RUN') return true;
+  if (describe(e, state, os).severity !== 'info' || e.type === 'DOCKING_TEST_RUN' || (e.type === 'DOCKING' && e.reason === 'UNATTENDED')) return true;
   const why = e.type === 'DOCKING' ? homeReason(e.reason) : null;
   return why !== null && why !== 'paused';
 }
@@ -285,11 +299,12 @@ export function reasonText(e: MowerEvent): string {
   return wrap && fits(WRAPPERS[wrap], e) ? fill(tr(WRAPPERS[wrap].en), {text}) : text;
 }
 
+// words as a sentence, with its full stop
+export const sentence = (text: string) => `${upperFirst(text)}${/[.!?]$/.test(text) ? '' : '.'}`;
+
 // a reason of an answer (no event) in words, as a sentence
-export function reasonSentence(reason: string, type: string, fields: object = {}): string {
-  const text = reasonText({...fields, id: '', t: 0, type, reason});
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? '' : '.'}`;
-}
+export const reasonSentence = (reason: string, type: string, fields: object = {}): string =>
+  sentence(reasonText({...fields, id: '', t: 0, type, reason}));
 
 // the reason in words of the app's language, one it doesn't know as it came
 export function refusalReason(r?: string, action?: string, e?: MowerEvent): string {
@@ -462,7 +477,7 @@ function restartText(e: MowerEvent): string | undefined {
     else said.push(tr("It was working, so it doesn't drive or mow until the emergency stop is reset."));
     said.push(tr('Look at the mower and around it, then reset the emergency stop.'));
   }
-  if (e.reason === 'KERNEL_CRASH' || e.reason === 'OS_CRASH' || e.reason === 'NODE_STALLED') said.push(tr('If it happens again, save the log for a report.'));
+  if (e.reason === 'KERNEL_CRASH' || e.reason === 'OS_CRASH' || e.reason === 'NODE_STALLED') said.push(tr('If it happens again, create a support package.'));
   return said.join(' ') || undefined;
 }
 
@@ -526,6 +541,9 @@ export function resetRefusedText(e: MowerEvent): string {
   return why ? tr('Not reset: {reason}', {reason: why}) : tr('Not reset');
 }
 
+// between mows an entry opens for an emergency stop and for what has an explanation, the others are only text
+export const opens = (e: MowerEvent, os = false) => e.type === 'EMERGENCY' || !!explain(e, undefined, undefined, os);
+
 // what the mower's code does when it logs these, the event itself carries nothing more
 // gpsTimeout: the mower's mower_logic/gps_timeout in seconds, if known
 export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os = false): string | undefined {
@@ -537,10 +555,11 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
         return POSITION_PAUSE.includes(e.reason)
           ? tr('It continues by itself once the position has been good for a while.')
           : e.reason === 'OBSTACLE'
-            ? tr('Careful: once the camera has seen the spot clear for a while, it mows on by itself, with the blade running. Press STOP on the mower first if you need to get close.')
+            ? tr('Careful: Once the camera sees the spot stay clear or the mower finds a way around, it resumes mowing on its own, with the blade running. Press STOP on the mower first if you need to get close.')
             : tr('It goes on by itself once that is over.');
       if (e.reason === 'NO_WAY_AROUND')
         return tr('It waits where it is. Take the obstacle away, then continue: it drives its plan as before and no longer avoids the spot.');
+      if (e.reason === 'LIFTED_BRIEFLY') return tr('The blade is off, and the mower is waiting. Check why it was lifted. If everything is OK, tap "Continue".');
       if (e.reason === 'SCHEDULE')
         return tr("The schedule ended mowing, but it can't go home by itself from here, so it waits where it is. Continue it or bring it home, the next plan continues the mow.");
       // a reason to go home, but it has no way there (no docking station, no contacts at the back)
@@ -554,6 +573,8 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
       return tr('The mower stays where it is. Once the reason is gone, start it again.');
     case 'DATA_ROLLBACK':
       return e.what === 'restored' ? rollbackHelp(e, !!e.confirm) : undefined;
+    case 'REMOTE_ACCESS_EXPIRES':
+      return tr("Renew the sign-in in Settings › Mower › Remote access. This also works when you're away.");
     case 'GEOMETRY_CHANGED': {
       const small = (e.below_default ?? []).map((k) => tr(SIZE_NAMES[k] ?? readable(k)));
       return small.length ? tr('Set smaller than the factory values: {sizes}.', {sizes: small.join(', ')}) : undefined;
@@ -671,19 +692,19 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
     case 'AREA_SKIPPED':
       // MowBite OS's catalog has these words
       if (e.reason === 'BODY_OUT') return tr('Record the area larger or check the settings of the planner.');
-      if (e.reason === 'NO_PLAN') return tr('Check the shape of the area and the settings of the planner.');
+      if (e.reason === 'NO_PLAN' || (e.reason === 'PLAN_TIMEOUT' && !e.called_home)) return tr('Check the shape of the area and the settings of the planner.');
       if (e.reason === 'START_UNREACHABLE') return tr('Check that a drivable area connects the mower with this area.');
       if (e.reason === 'OBSTACLES_COVER_REST') return tr('Take the obstacles away and mow the area again later.');
       return undefined;
     case 'PIECE_LEFT_OUT': {
-      const unstable = e.reason === 'POSITION_UNSTABLE';
-      return [
-        unstable && tr('The mower lost its position twice at this spot. It skips the piece and mows the rest of the area.'),
-        e.retry ? tr('As soon as the rest of the area is done, it comes back for it once.') : tr('It stays unmowed in this job.'),
-        unstable && tr('If it happens at the same spot often, check the reception there (e.g. by a house wall or under trees).'),
-      ]
+      const t = LEFT_OUT[e.reason ?? ''];
+      return [t && tr(t.help), e.retry ? tr('As soon as the rest of the area is done, it comes back for it once.') : tr('It stays unmowed in this job.'), t && tr(t.fix)]
         .filter(Boolean)
         .join(' ');
+    }
+    case 'SETTING_CHANGED': {
+      const change = e.what === 'confirmed' ? undefined : SETTING_CHANGES[e.reason ?? ''];
+      return change && `${tr(change.help)} ${tr(change.fix)}`;
     }
     case 'JOB_COMPLETE':
     case 'JOB_RESET': {
@@ -703,6 +724,7 @@ export function explain(e: MowerEvent, state?: string, gpsTimeout?: number, os =
         return tr('It docks by the dock camera alone from where it stood, without map or position, slowly and with the blade off. Stop docking or STOP on the mower ends it.');
       if (e.reason === 'PLANNER_TIMEOUT' || e.reason === 'PLANNER_MISSING')
         return tr("The planner didn't answer while mowing, so the mower is going to the dock. The mow is kept: start mowing again later. If it stays that way, restart MowBite OS.");
+      if (e.reason === 'UNATTENDED') return `${tr(UNATTENDED.help)} ${tr(UNATTENDED.fix)}`;
       if (e.reason === 'SCHEDULE') return tr("The plan's time is up or its areas are paused. The next plan continues the mow.");
       if (isReasonCode(e.reason))
         return e.reason === 'MANUAL'
@@ -729,7 +751,8 @@ function dockTryText(e: MowerEvent): string | undefined {
     const camera = dockCameraText(e);
     if (camera) return camera;
     const test = DOCK_TEST_CAUSES[e.cause ?? ''];
-    if (test) return `${tr(test.help)} ${tr(test.fix)}`;
+    // (the next try may drive off while someone pushes it)
+    if (test) return `${tr(test.help)} ${tr(e.type === 'DOCKING_RETRY' ? 'It will try again on its own. Keep your distance.' : test.fix)}`;
     // the planner's causes, reasons of their own
     if (e.cause && REASONS[e.cause]) {
       const why = reasonText({...e, reason: e.cause});
@@ -807,6 +830,9 @@ export function parseEvent(payload: string): MowerEvent | null {
   }
 }
 
+// the job is over: mowed to the end or dropped
+export const jobOver = (e: MowerEvent) => e.type === 'JOB_COMPLETE' || e.type === 'JOB_RESET';
+
 // the line as it is in the file: id, t, type, the event's own fields, then position and ids
 export function rawLine(e: MowerEvent): string {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- worked out here, not in the file
@@ -816,6 +842,7 @@ export function rawLine(e: MowerEvent): string {
 
 export type Outcome =
   | 'done'
+  | 'nothing'
   | 'paused'
   | 'battery'
   | 'rain'
@@ -845,6 +872,10 @@ export interface Run {
 
 export type Entry = {kind: 'run'; run: Run} | {kind: 'event'; event: MowerEvent};
 
+// the run that ended a job with something mowed in it, before a break for charging too (runs: the ones around it)
+export const endedMow = (run: Run, runs: Run[]) =>
+  run.outcome === 'done' || (run.outcome === 'nothing' && runs.some((r) => !!r.jobId && r.jobId === run.jobId && r.bladeSeconds > 0));
+
 // each event with the state the mower was in at that moment
 export function withState(events: MowerEvent[]): {event: MowerEvent; state?: string}[] {
   let state: string | undefined;
@@ -873,23 +904,31 @@ export function markSentHome(sorted: MowerEvent[]): MowerEvent[] {
 // MowBite OS from api 4 on: charging in the dock only once DOCKED says the current came, it's newer than what leaves it
 // unconfirmed: a start of MowBite OS, a docking or undocking given up, the charge lost, the mower off the contacts
 // (setting off, or seen off them: left is the time of the newest event then, in the mower's clock, -Infinity for none).
-// null when the events have none of them
+// null when the events have none of them. slow: CHARGING_SLOW, only a small current so far (a battery charged gently, api 112)
+export type ChargeConfirmed = boolean | 'slow' | null;
 const UNCONFIRMS = new Set(['BOOTED', 'CHARGING_LOST', 'DOCKING_FAILED', 'UNDOCKING_FAILED', 'UNDOCKED']);
-export function chargeConfirmed(events: readonly MowerEvent[], left?: number): boolean | null {
+export function chargeConfirmed(events: readonly MowerEvent[], left?: number): ChargeConfirmed {
   const sorted = [...events].sort((a, b) => a.t - b.t);
   for (let i = sorted.length - 1; i >= 0; i--) {
     const e = sorted[i];
     if (left !== undefined && e.t <= left) return false;
     if (e.type === 'DOCKED') return true;
+    if (e.type === 'CHARGING_SLOW') return 'slow';
     if (UNCONFIRMS.has(e.type) || (e.type === 'STATE' && e.state !== 'IDLE' && e.state !== 'AREA_RECORDING')) return false;
   }
   return left !== undefined ? false : null;
 }
 
+// OpenMower paused while it undocks says that it heads home until it stops (checkSafety), left out: it goes nowhere then
+const withoutPauseEcho = (sorted: MowerEvent[]): MowerEvent[] =>
+  withState(sorted).flatMap(({event: e, state}) => (e.type === 'DOCKING' && e.reason === 'Manual pause' && state === 'UNDOCKING' ? [] : [e]));
+// the events by time, each as what it was
+export const corrected = (sorted: MowerEvent[]): MowerEvent[] => markSentHome(withoutPauseEcho(sorted));
+
 // os: the mower runs MowBite OS, it doesn't dock yet (until its stage 4): idle after mowing ends the run there, no DOCKED
 // comes. on OpenMower idle in the middle of a run (an emergency, put in the dock by hand) goes on until it's docked
 export function groupRuns(events: MowerEvent[], live: boolean, now = Date.now() / 1000, os = false): Entry[] {
-  const sorted = markSentHome([...events].sort((a, b) => a.t - b.t));
+  const sorted = corrected([...events].sort((a, b) => a.t - b.t));
   const out: Entry[] = [];
   let run: MowerEvent[] | null = null;
 
@@ -973,7 +1012,8 @@ function summarize(events: MowerEvent[], finished: boolean, now: number, cut: bo
   let outcome: Outcome = 'returned';
   if (!finished) outcome = 'running';
   else if (hand) outcome = 'manual';
-  else if (has('JOB_COMPLETE')) outcome = 'done';
+  // every area left out: complete for the mower, but the blade never ran
+  else if (has('JOB_COMPLETE')) outcome = has('AREA_SKIPPED') && !events.some((e) => e.type === 'BLADES' && e.enabled) ? 'nothing' : 'done';
   else if (events.some((e) => e.type === 'EMERGENCY' && e.emergency)) outcome = 'emergency';
   else if (events.some((e) => e.type === 'DOCKING_FAILED' && e.reason === 'NO_CHARGE_CURRENT')) outcome = 'no_charge';
   else if (has('DOCKING_FAILED')) outcome = 'dock_failed';
@@ -1001,6 +1041,7 @@ function summarize(events: MowerEvent[], finished: boolean, now: number, cut: bo
 
 export const OUTCOMES: Record<Outcome, {label: string; tone: 'good' | 'neutral' | 'bad' | 'live'}> = {
   done: {label: 'Finished', tone: 'good'},
+  nothing: {label: 'Nothing mowed', tone: 'neutral'},
   paused: {label: 'Sent home', tone: 'neutral'},
   battery: {label: 'Back to charge', tone: 'neutral'},
   rain: {label: 'Back because of rain', tone: 'neutral'},

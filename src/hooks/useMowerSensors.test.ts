@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {infosFrom, sensorId, sensorValue} from './useMowerSensors';
+import {infosFrom, isSilent, sensorId, sensorValue} from './useMowerSensors';
 
 describe('the sensors as they come from the mower', () => {
   it('are a list of sensors, anything else none', () => {
@@ -22,5 +22,10 @@ describe('the sensors as they come from the mower', () => {
     const words = ['idle', 'charging', 'done', 'other'].map((v) => sensorValue('charge_state', v));
     expect(words).toEqual(['Not Charging', 'Fast Charge', 'Done', 'other']);
     expect(sensorValue('om_charge_state', 'Fast Charge')).toBe('Fast Charge');
+  });
+
+  it('have an old value once one stops while the others go on, not when all of them stop', () => {
+    expect([isSilent(50_000, 50_000), isSilent(40_000, 50_000), isSilent(39_999, 50_000)]).toEqual([false, false, true]);
+    expect(isSilent(undefined, 50_000)).toBe(false);
   });
 });

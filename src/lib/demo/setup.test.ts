@@ -9,7 +9,7 @@ import {createWorld} from './world';
 // what the OS's interface says of the checks, the roles and the parts of the steps
 type Catalog = Record<string, {texts: Texts}>;
 const api = JSON.parse(readFileSync(join(__dirname, '../os-api.schema.json'), 'utf8')) as {
-  'x-setup': {checks: Record<string, {texts: Texts; values: Catalog}>; roles: Catalog; modes: Catalog; wheel_parts: Catalog; blade_parts: Catalog};
+  'x-setup': {checks: Record<string, {texts: Texts; values: Catalog}>; conditions: Catalog; roles: Catalog; modes: Catalog; wheel_parts: Catalog; blade_parts: Catalog};
 };
 const MEASURE = [
   'fw_link',
@@ -42,7 +42,7 @@ type Run = {
 };
 
 // the demo's setup program with these switches on window, an emergency stop the test presses and the events it said
-function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}) {
+function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}, calibration = false) {
   const window = {...flags};
   vi.stubGlobal('window', window);
   let pressed = false;
@@ -53,7 +53,7 @@ function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}
     () => (pressed = false),
     false,
     () => {},
-    false,
+    calibration,
     {state: () => 'IDLE', drivers: () => true, driversOn: () => {}, ...host},
   );
   const get = () => d.methods[RPC.setupGet]({}) as Setup;
@@ -164,6 +164,16 @@ describe("the demo's measurement of firmware", () => {
       for (const [part, texts] of Object.entries(parts(id))) expect(texts.en?.name, part).toBe(catalog[part].texts.en?.name);
     const rates = steps[0].values.slice(0, 6);
     expect(rates.map((v) => v.texts.en?.name)).toEqual(['sensor_info', 'speed', 'motors', 'version', 'battery', 'bms'].map((m) => `${checks.link.values.rate.texts.en?.name} ${m}`));
+  });
+
+  it("says every other step in the catalog's words too, but for those of the step list's own", () => {
+    const own = ['hardware', 'stop', 'wheels', 'fix', 'outdoors', 'correction', 'area'];
+    const {checks, conditions, roles} = api['x-setup'];
+    const steps = demo({}, {}, true).get().steps.filter((x) => !x.firmware);
+    expect(own.filter((id) => !steps.some((s) => s.id === id))).toEqual([]);
+    const same = steps.filter((s) => !own.includes(s.id));
+    expect(same.map((s) => s.id)).toEqual(expect.arrayContaining(['summary', 'ntrip', 'calibration']));
+    for (const s of same) expect(s.texts, s.id).toEqual((roles[s.id] ?? conditions[s.id] ?? checks[s.check]).texts);
   });
 
   it('locks each step behind those of the run before it, names them and turns the start down', () => {

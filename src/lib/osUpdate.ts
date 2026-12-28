@@ -1,10 +1,11 @@
 import {useSyncExternalStore} from 'react';
 import {numericDay, shortDay} from './dates';
-import {tr} from './i18n';
+import {tr, type Lang} from './i18n';
 import {knownSystemInfo, isMowbiteOs} from './mowerOs';
 import {onTopic} from './mqttClient';
 import {RPC, TOPIC, UPDATE_GATED} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
+import {keptRestart, tellRestart} from './systemRestart';
 import {APP_VERSION, isNewer, OS_API} from './updates';
 
 // MowBite OS's own updater (its host, masterplan 3.5): each part with what runs, what's new and where the way back goes,
@@ -33,6 +34,8 @@ export interface Available extends Version {
   blocked: Blocked | null;
   // where it was found: the inbox on the mower or the release index on the net
   from?: 'inbox' | 'net';
+  // update.news has something to tell of it (api 120 on)
+  news?: boolean;
 }
 export interface Component {
   // os, planner, app, host, or one a newer MowBite OS adds
@@ -49,6 +52,50 @@ export interface Component {
   source?: 'own' | 'bundled';
   own_skipped?: {revision: string; reason: string} | null;
 }
+// how long the restart into another system takes, in s: it's back, from when the app says it goes back by itself, from
+// when only the battery helps, and how long the new one has to come up
+export interface RestartTimes {
+  expected_s: number;
+  guide_after_s: number;
+  battery_after_s: number;
+  check_s: number;
+}
+// the kernel of a Tron (api 115): a row like a part's, its revision the release (uname -r). Only installed from the
+// app, after its question
+export interface Kernel extends Component {
+  // boot: the fixed one the installer wrote, recovery: one the app installed
+  slot: 'boot' | 'recovery';
+  // the maker's kernel is still there to start from, an update takes its place
+  vendor_exit: boolean;
+  // the last one that didn't stay (its release empty when it was lost), until the next that does
+  fallback: {reason: string; release: string; t: number} | null;
+  times: RestartTimes;
+  // right before a restart (lib/systemRestart)
+  restart: {at: number; slot: 'boot' | 'recovery'} | null;
+}
+// the base system of a Tron, what MowBite OS runs on (api 126): a row like the kernel's, its revision the id of a package
+// or INSTALLER for the one the installer wrote
+export interface Base extends Omit<Component, 'crashes_since_install'> {
+  // the last one that didn't stay, until the next that does
+  fallback: {reason: string; revision: string; t: number} | null;
+  times: RestartTimes;
+  restart: {at: number; system: 'new' | 'before'} | null;
+}
+export const INSTALLER = 'installer';
+// both of them as the app shows them
+export type SystemId = 'base' | 'kernel';
+// why one the mower left by itself is held back
+export const FELL_BACK: Record<SystemId, string> = {base: 'BASE_FELL_BACK', kernel: 'KERNEL_FELL_BACK'};
+export interface System extends Component {
+  id: SystemId;
+  // the one of the installer runs, there is none before it
+  fixed: boolean;
+  vendorExit: boolean;
+  fallback: Base['fallback'];
+  times: RestartTimes;
+  // fresh: into the new one, else back into the one before
+  restart: {at: number; fresh: boolean} | null;
+}
 export type Phase = 'idle' | 'verifying' | 'unpacking' | 'waiting_gate' | 'switching' | 'checking';
 export type Step = Exclude<Phase, 'idle'>;
 export interface Last {
@@ -57,7 +104,12 @@ export interface Last {
   message: string;
   revision: string | null;
   component: string;
+  // the part's name (api 115 on)
+  name?: string;
   t: number;
+  // with reason BATTERY_LOW
+  battery_percentage?: number;
+  limit?: number;
 }
 export interface Auto {
   enabled: boolean;
@@ -102,10 +154,21 @@ export interface UpdateStatus {
   reason: string | null;
   // with reason SCHEDULED_START: when the plan starts (unix s, api 55 on)
   at?: number | null;
-  // in verifying and unpacking: how far, 0 to 100, and the bytes so far (api 55 on)
+  // in verifying and unpacking: how far, 0 to 100, and the bytes so far (api 55 on). in checking how much of its time is
+  // over (api 138 on), null before the first good answer; how it ended says last alone
   percent?: number | null;
   bytes?: number | null;
+  // with reason BATTERY_LOW: the charge and what the update of a kernel or a base system asks for, in %
+  battery_percentage?: number;
+  limit?: number;
   components: Component[];
+  // null or absent on a mower that takes no kernel from the app
+  kernel?: Kernel | null;
+  // a Tron held still for a kernel that isn't confirmed, also with phase idle or kernel null (api 116 on)
+  kernel_trial_hold?: boolean;
+  // the same two for its base system (api 126 on)
+  base?: Base | null;
+  base_trial_hold?: boolean;
   auto: Auto;
   last: Last | null;
   // absent on a host that doesn't look on the net
@@ -119,14 +182,52 @@ export const osUpdatesOffered = (methods: Set<string> | null | undefined) => (of
 // what the updater said last and when it came in
 export type Seen = {status: UpdateStatus; at: number};
 let seen: Seen | null = null;
+// how often the mower told it by itself
+let told = 0;
 let listening = false;
 const listeners = new Set<() => void>();
 
-function take(status: unknown) {
+// one row for both, held back too when the mower left the new one by itself after its update was over
+function system(row: Kernel | Base, own: Pick<System, 'id' | 'fixed' | 'vendorExit' | 'fallback' | 'restart'>): System {
+  const {available: a} = row;
+  const f = own.fallback;
+  const left = !!a && !a.blocked && f?.revision === a.revision;
+  const available = left ? {...a, blocked: {reason: FELL_BACK[own.id], result: 'rolled_back' as const, t: f!.t}} : a;
+  return {crashes_since_install: 0, ...row, ...own, available};
+}
+const baseRow = (b: Base): System =>
+  system(b, {
+    id: 'base',
+    fixed: b.running?.revision === INSTALLER,
+    vendorExit: false,
+    fallback: b.fallback,
+    restart: b.restart && {at: b.restart.at, fresh: b.restart.system === 'new'},
+  });
+// (a kernel has no number, its release is what it's called by)
+const named = <V extends Version | null>(v: V): V => v && {...v, version: v.version ?? v.revision};
+const kernelRow = (k: Kernel): System =>
+  system(
+    {...k, running: named(k.running), previous: named(k.previous), available: named(k.available)},
+    {
+      id: 'kernel',
+      fixed: k.slot === 'boot',
+      vendorExit: k.vendor_exit,
+      fallback: k.fallback && {reason: k.fallback.reason, revision: k.fallback.release, t: k.fallback.t},
+      restart: k.restart && {at: k.restart.at, fresh: k.restart.slot === 'recovery'},
+    },
+  );
+// the systems under MowBite OS that this mower takes from the app
+export const systemsOf = (s: UpdateStatus): System[] => [...(s.base ? [baseRow(s.base)] : []), ...(s.kernel ? [kernelRow(s.kernel)] : [])];
+export const asSystem = (c: Component | undefined): System | undefined => (c && 'times' in c ? (c as System) : undefined);
+
+// keeps a status, false for anything else
+function take(status: unknown): boolean {
   const s = status as UpdateStatus | null;
-  if (!s || typeof s.phase !== 'string' || !Array.isArray(s.components) || !s.auto) return;
+  if (!s || typeof s.phase !== 'string' || !Array.isArray(s.components) || !s.auto) return false;
   seen = {status: s, at: Date.now() / 1000};
+  tellRestart(systemsOf(s));
   listeners.forEach((l) => l());
+  return true;
 }
 
 function subscribe(l: () => void) {
@@ -134,7 +235,7 @@ function subscribe(l: () => void) {
     listening = true;
     onTopic(TOPIC.updateStatus, (payload) => {
       try {
-        take(JSON.parse(payload.toString()));
+        if (take(JSON.parse(payload.toString()))) told++;
       } catch {}
     });
   }
@@ -143,13 +244,16 @@ function subscribe(l: () => void) {
 }
 
 export const useUpdateStatus = (): Seen | null => useSyncExternalStore(subscribe, () => seen, () => null);
+export const useSystemRestart = () => useSyncExternalStore(subscribe, keptRestart, () => null);
 
 // every call names the app's version: the automatic update leaves out what needs a newer app than the one seen last.
-// command: sent only while connected, never later after a reconnect (a start or rollback)
+// command: sent only while connected, never later after a reconnect (a start or rollback). What the mower told by itself
+// while the answer was on its way is as new or newer, the answer isn't shown then
 const call = (method: string, params: object = {}, command = false) => {
   const p = {...params, app_version: APP_VERSION};
+  const before = told;
   return (command ? callCommand<UpdateStatus>(method, p, 10000) : callRpc<UpdateStatus>(method, p)).then((s) => {
-    take(s);
+    if (told === before) take(s);
     return s;
   });
 };
@@ -163,14 +267,35 @@ const started = (s: UpdateStatus) => {
 // the update going on was started from this app, not by the automatic one: no newer result has come since
 const startedHere = (s: UpdateStatus) => startedAfter !== undefined && (s.last?.t ?? null) === startedAfter;
 
+// what a release brings, plain text with one thing a line
+export interface News extends Version {
+  notes: Record<Lang, string>;
+}
+export const newsLines = (n: News, lang: Lang): string[] =>
+  n.notes[lang]
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+// the releases after the one running up to the one there is for a part (revision), the newest first. null: the mower has another one by
+// now, its status comes
+export async function loadNews(component: string, revision: string): Promise<News[] | null> {
+  const r = await callRpc<{revision: string | null; news: News[]}>(RPC.updateNews, {component, app_version: APP_VERSION});
+  return r.revision === revision ? r.news : null;
+}
+
 export const askUpdateStatus = () => call(RPC.updateStatus);
 export const checkUpdates = () => call(RPC.updateCheck);
-// the newest version of a part, or the one named. reset_jobs (planner only): not waiting for an open mowing job
-export const startUpdate = (component: string, opts: {revision?: string; reset_jobs?: boolean} = {}) =>
+// reset_jobs (planner only): not waiting for an open mowing job. confirm (kernel and base system only, they refuse without):
+// their question was answered here
+export interface UpdateOpts {
+  reset_jobs?: true;
+  confirm?: true;
+}
+// the newest version of a part, or the one named
+export const startUpdate = (component: string, opts: UpdateOpts & {revision?: string} = {}) =>
   call(RPC.updateStart, {component, ...opts}, true).then(started);
 export const abortUpdate = () => call(RPC.updateAbort);
-export const rollBack = (component: string, resetJobs = false) =>
-  call(RPC.updateRollback, {component, ...(resetJobs && {reset_jobs: true})}, true).then(started);
+export const rollBack = (component: string, opts: UpdateOpts = {}) => call(RPC.updateRollback, {component, ...opts}, true).then(started);
 export const setAutoUpdate = (auto: Partial<Auto>) => call(RPC.updateSetAuto, auto);
 // stable releases only or previews too, the mower then looks on the net again
 export const setChannel = (channel: Channel) => call(RPC.updateSetChannel, {channel});
@@ -182,21 +307,45 @@ export function netLook(o: Origin): {text: string; at?: number; bad: boolean} {
   return {text: tr(ORIGIN_TEXT[o.result] ?? ORIGIN_TEXT.failed), at: o.checked_at, bad: !ORIGIN_FINE.has(o.result)};
 }
 
-// the part the update going on is for
-export const updating = (s: UpdateStatus) => (s.phase === 'idle' ? undefined : s.components.find((c) => c.id === s.component));
+// the parts and the systems under them, whose rows the status keeps apart
+export const partsOf = (s: UpdateStatus): Component[] => [...s.components, ...systemsOf(s)];
+const partOf = (s: UpdateStatus, id: string | null) => partsOf(s).find((c) => c.id === id);
 
-// the update going on leads back to the version before, not on to a new one
-export const goingBack = (s: UpdateStatus) => !!s.revision && updating(s)?.previous?.revision === s.revision;
+// the part the update going on is for
+export const updating = (s: UpdateStatus) => (s.phase === 'idle' ? undefined : partOf(s, s.component));
+
+// the installer's kernel or base system runs and has this revision: once the mower went back to it, it names none before it
+const onFixed = (c: Component | undefined, revision: string | null) => !!asSystem(c)?.fixed && c!.running?.revision === revision;
+// the base system of an earlier package runs again: it has another one before it, but it isn't on trial
+const onBaseBefore = (s: UpdateStatus) => s.component === 'base' && !s.base_trial_hold && s.base?.running?.revision === s.revision;
+
+// the update going on leads back to the version before, not on to a new one. without a revision to the one MowBite OS
+// brings along
+export const goingBack = (s: UpdateStatus) =>
+  s.phase !== 'idle' && (!s.revision || updating(s)?.previous?.revision === s.revision || onFixed(updating(s), s.revision) || onBaseBefore(s));
 
 // the version the update going on leads to
 export function runTarget(s: UpdateStatus): Version | undefined {
   const c = updating(s);
-  return [c?.available, c?.previous].find((v) => v?.revision === s.revision) ?? undefined;
+  return [c?.available, c?.previous, c?.running].find((v) => v?.revision === s.revision) ?? undefined;
 }
 
 // the last one went back by hand: that ends as installed too, the version left is then the one held back
-export const wentBackByHand = (s: UpdateStatus) =>
-  s.last?.result === 'installed' && s.components.find((c) => c.id === s.last!.component)?.available?.blocked?.reason === 'ROLLED_BACK_BY_HAND';
+export function wentBackByHand(s: UpdateStatus): boolean {
+  if (s.last?.result !== 'installed') return false;
+  const c = partOf(s, s.last.component);
+  if (onFixed(c, s.last.revision)) return true;
+  // (a kernel only goes back to the fixed one)
+  return c?.id !== 'kernel' && c?.available?.blocked?.reason === 'ROLLED_BACK_BY_HAND';
+}
+
+// what a Tron is held still for until it is confirmed, one at a time
+export const onTrial = (s: UpdateStatus): SystemId | null => (s.base_trial_hold ? 'base' : s.kernel_trial_hold ? 'kernel' : null);
+// held still after the update of it failed: the mower still has to restart into the one before
+export const systemReturns = (s: UpdateStatus) => {
+  const id = onTrial(s);
+  return !!id && s.phase === 'idle' && s.last?.component === id && s.last.result === 'failed';
+};
 
 const IDLE_MS = 10000;
 // the updater is done with what it was at (an accepted abort ends a moment after its answer)
@@ -224,7 +373,7 @@ export async function withoutJobWait(s: UpdateStatus) {
   const back = goingBack(s);
   await abortUpdate();
   await idle();
-  await (back ? rollBack(c.id, true) : startUpdate(c.id, {revision: s.revision, reset_jobs: true}));
+  await (back ? rollBack(c.id, {reset_jobs: true}) : startUpdate(c.id, {revision: s.revision, reset_jobs: true}));
 }
 
 // the steps of the update going on and the one it's at. Going back has nothing to check or unpack

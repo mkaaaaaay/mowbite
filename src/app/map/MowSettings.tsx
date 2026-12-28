@@ -2,12 +2,13 @@ import InfoTip from '@/components/InfoTip';
 import {useCanSetParams} from '@/components/MowerParamSettings';
 import Link from 'next/link';
 import {useAreaProperties} from '@/lib/areaProps';
+import {fullTurn} from '@/lib/mowDirection';
 import {slic3rPlans, usePlannerSettings} from '@/lib/mowerBody';
 import {FIELDS, FIRST_PASS, helpOf, noOwnStrategy} from '@/lib/plannerFields';
 import {useOpenMower} from '@/lib/mowerOs';
 import simple from '@/components/PlannerSimple.module.css';
 import {dec, tr} from '@/lib/i18n';
-import {useState} from 'react';
+import {createContext, useContext, useState} from 'react';
 import {duration} from '@/lib/dates';
 import {savedRate} from '@/lib/planProgress';
 import type {PlanChosen, PlanDuration} from '@/lib/mowPlan';
@@ -81,6 +82,10 @@ function OverrideField({
 type Props = {
   area: Area;
   autoAngle: number;
+  // where the lanes go when that's not the angle shown (deg)
+  lanesAt?: number;
+  // the planner turned them further after finished mows
+  turnedOn?: boolean;
   // placeholder for an empty field, e.g. "global 2"
   globalValue: (key: Override) => string;
   remember: () => void;
@@ -106,9 +111,19 @@ type Props = {
   planZones?: number;
   // the MowBite Planner is on the mower: the outline passes are set in its menu, not here
   byPlanner?: boolean;
+  // a narrow strip (lib/narrowStrip), and why the mower doesn't mow it
+  strip: {on: boolean; problem: string | null};
   // the plan with what it was made from as a file
   onSaveCase?: () => Promise<void>;
 };
+
+// the area picked, for its direction and its plan: they go on while the menu round them waits (Still)
+export const LiveMow = createContext<Props | null>(null);
+function useLiveMow() {
+  const props = useContext(LiveMow);
+  if (!props) throw new Error('not in a LiveMow');
+  return props;
+}
 
 // without the MowBite Planner: the per-area overrides of OpenMower's mowing settings, the angle and the plan
 export default function MowSettings(props: Props) {
@@ -124,8 +139,8 @@ export default function MowSettings(props: Props) {
         )}
       </p>
       {!props.byPlanner && <OpenMowerArea {...props} />}
-      <AreaDirection {...props} />
-      <AreaPlanInfo {...props} />
+      <AreaDirection />
+      <AreaPlanInfo />
     </div>
   );
 }
@@ -184,7 +199,8 @@ export function OpenMowerArea({area, globalValue, remember, update, inMenu}: Pro
 
 // the direction of an area's lanes: its angle, with the MowBite Planner also the range, turning further and, while it
 // has no angle, its own way of working the direction out. With the planner this is in its menu (Direction)
-export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, angle}: Props) {
+export function AreaDirection() {
+  const {area, autoAngle, lanesAt, turnedOn, remember, update, onAngleEdit, angle} = useLiveMow();
   const supported = useAreaProperties();
   const om = useOpenMower();
   const p = area.properties;
@@ -223,7 +239,10 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
         <span className={styles.dirLabel}>
           {tr('Mow angle (°)')}
           <InfoTip>
-            {tr("Direction of the stripes, counted counterclockwise like on a map: 0° = east, 90° = north, 180° = west, 270° (or -90°) = south. 0° and 180° give the same lanes, the mower only starts them from the other side. Empty = automatic: the direction from the outline's first point to the first one more than 2 m away, for a recorded area the direction you set off in.")}
+            {tr('Direction of the stripes, counted counterclockwise like on a map: 0° = east, 90° = north, 180° = west, 270° (or -90°) = south. 0° and 180° give the same lanes, the mower only starts them from the other side.')}{' '}
+            {strategies?.settable
+              ? tr('Empty = automatic: the "Automatic direction" setting below applies.')
+              : tr("Empty = automatic: the direction from the outline's first point to the first one more than 2 m away, for a recorded area the direction you set off in.")}
           </InfoTip>
         </span>
         <AngleField key={area.id} angle={p.angle} autoAngle={autoAngle} onFocus={remember} update={update} />
@@ -237,6 +256,9 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
           {tr('Auto')}
         </button>
       </div>
+      {lanesAt !== undefined && (
+        <p className={[styles.dirNote, styles.lanesAt].join(' ')}>{tr(turnedOn ? 'Turned further: the lanes are now at {deg}°.' : 'The lanes are at {deg}°.', {deg: lanesAt})}</p>
+      )}
       {ranged && (
         <div className={styles.dirRow}>
           <span className={styles.dirLabel}>
@@ -315,7 +337,7 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
           {p.angle !== undefined && ownStrategy !== undefined ? (
             <p className={styles.dirNote}>
               {tr('This area has its own mow angle and its own automatic direction, the planner uses the automatic direction.')}{' '}
-              <button className={simple.link} onClick={() => setStrategy(undefined)}>
+              <button className={simple.link} data-flat onClick={() => setStrategy(undefined)}>
                 {tr('take the mow angle')}
               </button>
             </p>
@@ -340,22 +362,24 @@ export function AreaDirection({area, autoAngle, remember, update, onAngleEdit, a
 }
 
 // an area's plan: shown on the map or not, how long, and a hint when the last mow there ran at another angle
-export function AreaPlanInfo({
-  area,
-  showStripes,
-  onToggleStripes,
-  toolWidth,
-  mismatch,
-  previewCorrection,
-  onPreviewCorrection,
-  planFromMower,
-  planAngle,
-  planLength,
-  planChosen,
-  planDuration,
-  planZones,
-  onSaveCase,
-}: Props) {
+export function AreaPlanInfo() {
+  const {
+    area,
+    showStripes,
+    onToggleStripes,
+    toolWidth,
+    mismatch,
+    previewCorrection,
+    onPreviewCorrection,
+    planFromMower,
+    planAngle,
+    planLength,
+    planChosen,
+    planDuration,
+    planZones,
+    strip,
+    onSaveCase,
+  } = useLiveMow();
   const rate = savedRate();
   const om = useOpenMower();
   const plannerSettings = usePlannerSettings();
@@ -366,47 +390,55 @@ export function AreaPlanInfo({
         <p className={styles.dim}>{tr('No mowing plan, this area is inactive.')}</p>
       ) : area.properties.mowable === false ? (
         <p className={styles.dim}>{tr("No mowing plan, this area is set to don't mow.")}</p>
+      ) : strip.problem ? (
+        <p className={styles.dim}>{tr('No mowing plan, "Narrow strip" doesn\'t work here.')}</p>
       ) : (
         <label className={[styles.toggle, styles.toggleLong].join(' ')}>
           <input type="checkbox" checked={showStripes} onChange={onToggleStripes} />
           <span>
             {tr('show mowing plan')}
-            {planChosen
-              ? ` (${tr('{n} cm apart', {n: dec(Math.round(planChosen.lane_spacing * 1000) / 10)})}${
-                  planChosen.mode === 'auto' ? `, ${tr('picked by the planner')}` : ''
-                }, ${planChosen.perimeter_passes === 1 ? tr('1 outline pass') : tr('{n} outline passes', {n: planChosen.perimeter_passes})}${
-                  planChosen.fill_pattern === 'concentric' ? `, ${tr('rings')}` : ''
-                }${planZones ? `, ${tr('{n} parts with their own direction', {n: planZones})}` : ''})`
-              : toolWidth
-                ? ` (${tr('{n} cm apart', {n: Math.round(toolWidth * 100)})})`
-                : ''}
-            {' · '}
-            {planFromMower ? (slic3r ? tr('from the mower, Slic3r') : tr('from the mower')) : tr('estimate')}
-            {planFromMower && planAngle !== undefined && `, ${Math.round((((planAngle * 180) / Math.PI) % 180 + 180) % 180)}°`}
-            <InfoTip>
-              {planFromMower && plannerSettings && !slic3r
-                ? om
-                  ? tr("The plan as the MowBite Planner calculates it on the mower, unsaved changes included. A turn OpenMower still has left over in checkpoint.bag isn't in it.")
-                  : tr('The plan as the MowBite Planner calculates it on the mower, unsaved changes included.')
-                : planFromMower
-                  ? tr('The plan as the mower calculates it, unsaved changes included, at the angle it really mows.')
-                  : tr('Estimate of where the mower drives: outline passes first, then stripes one mower width apart. Can differ from the real plan on unusual shapes.')}
-            </InfoTip>
+            {/* a strip has no estimate while the planner works its plan out */}
+            {(planFromMower || !strip.on) && (
+              <>
+                {planChosen
+                  ? ` (${tr('{n} cm apart', {n: dec(Math.round(planChosen.lane_spacing * 1000) / 10)})}${
+                      planChosen.mode === 'auto' ? `, ${tr('picked by the planner')}` : ''
+                    }, ${planChosen.perimeter_passes === 1 ? tr('1 outline pass') : tr('{n} outline passes', {n: planChosen.perimeter_passes})}${
+                      planChosen.fill_pattern === 'concentric' ? `, ${tr('rings')}` : ''
+                    }${planZones ? `, ${tr('{n} parts with their own direction', {n: planZones})}` : ''})`
+                  : toolWidth
+                    ? ` (${tr('{n} cm apart', {n: Math.round(toolWidth * 100)})})`
+                    : ''}
+                {' · '}
+                {planFromMower ? (slic3r ? tr('from the mower, Slic3r') : tr('from the mower')) : tr('estimate')}
+                {planFromMower && planAngle !== undefined && `, ${Math.round((((planAngle * 180) / Math.PI) % 180 + 180) % 180)}°`}
+                <InfoTip>
+                  {planFromMower && plannerSettings && !slic3r
+                    ? om
+                      ? tr("The plan as the MowBite Planner calculates it on the mower, unsaved changes included. A turn OpenMower still has left over in checkpoint.bag isn't in it.")
+                      : tr('The plan as the MowBite Planner calculates it on the mower, unsaved changes included.')
+                    : planFromMower
+                      ? tr('The plan as the mower calculates it, unsaved changes included, at the angle it really mows.')
+                      : tr('Estimate of where the mower drives: outline passes first, then stripes one mower width apart. Can differ from the real plan on unusual shapes.')}
+                </InfoTip>
+              </>
+            )}
           </span>
         </label>
       )}
       {showStripes && planLength > 0 && (
         <p className={styles.dim}>
-          {tr('{m} m to mow', {m: Math.round(planLength)})}
+          {tr('{m} m to drive', {m: Math.round(planLength)})}
+          {/* (not from the mowing speed for a strip, backing out is slower) */}
           {planDuration
             ? ` · ${tr('about {time}', {time: duration(planDuration.min * 60)})}`
-            : rate && ` · ${tr('about {time}', {time: duration(planLength / rate)})}`}
+            : !strip.on && rate && ` · ${tr('about {time}', {time: duration(planLength / rate)})}`}
           <InfoTip>
             {planDuration
               ? planDuration.runs > 0
-                ? tr("Length of all passes and stripes. The time is the planner's, corrected by the last {n} finished mows of all areas.", {n: planDuration.runs})
-                : tr("Length of all passes and stripes. The time is the planner's estimate, it gets corrected by the finished mows.")
-              : tr('Length of all passes and stripes. The time is based on the last mow you watched on the dashboard.')}
+                ? tr("Length of the whole route, including turns and drives. The time is the planner's, corrected by the last {n} finished mows of all areas.", {n: planDuration.runs})
+                : tr("Length of the whole route, including turns and drives. The time is the planner's estimate, it gets corrected by the finished mows.")
+              : tr('Length of the whole route, including turns and drives. The time is based on the last mow you watched on the dashboard.')}
           </InfoTip>
         </p>
       )}
@@ -449,6 +481,7 @@ function SaveCase({save, planner}: {save: () => Promise<void>; planner: boolean}
       <button
         type="button"
         className={simple.link}
+        data-flat
         disabled={busy}
         onClick={() => {
           setBusy(true);
@@ -472,8 +505,6 @@ function SaveCase({save, planner}: {save: () => Promise<void>; planner: boolean}
   );
 }
 
-// the whole turn, 0 to 359: 90° and 270° give the same lanes, but the mower starts them on the other side
-const fullTurn = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
 export const shownAngle = (area: Area, autoAngle: number) => fullTurn((area.properties.angle ?? autoAngle) / DEG);
 
 // the angle as a number, 0 to 359 (-90 is taken as 270). what's typed stays as it is while typing, it's shown
@@ -525,6 +556,7 @@ export function AngleSlider({
   return (
     <input
       type="range"
+      data-turns
       min={0}
       max={359}
       step={1}
@@ -568,6 +600,7 @@ export function AngleStep({area, autoAngle, remember, update, onEdit, by}: Param
   return (
     <button
       className={styles.angleStep}
+      data-turns
       onClick={() => {
         remember();
         update({angle: fullTurn(shownAngle(area, autoAngle) + by) * DEG}, false);
@@ -581,14 +614,16 @@ export function AngleStep({area, autoAngle, remember, update, onEdit, by}: Param
 }
 
 // on phones the settings are far below the map, so the angle can be turned right on it while watching the stripes
-export function AngleOnMap(props: {area: Area; autoAngle: number; remember: () => void; update: UpdateArea; onEdit?: () => void}) {
+export function AngleOnMap(props: {area: Area; autoAngle: number; lanesAt?: number; remember: () => void; update: UpdateArea; onEdit?: () => void}) {
   return (
     <div className={styles.angleOnMap}>
       <AngleCompass rad={props.area.properties.angle ?? props.autoAngle} />
       <AngleStep {...props} by={-1} />
       <AngleSlider {...props} />
       <AngleStep {...props} by={1} />
-      <strong>{shownAngle(props.area, props.autoAngle)}°</strong>
+      <strong>
+        {shownAngle(props.area, props.autoAngle)}°{props.lanesAt !== undefined && <span>{tr('now {deg}°', {deg: props.lanesAt})}</span>}
+      </strong>
     </div>
   );
 }

@@ -12,6 +12,9 @@ vi.mock('./mowers', () => ({
       : new Response(net.body, {status: net.status}),
 }));
 
+// (a mower that keeps none itself, those are in osBackups.test.ts)
+vi.mock('./rpc', async (actual) => ({...(await actual<typeof import('./rpc')>()), rpcMethods: async () => null}));
+
 const {backupFirst, deleteBackup, keepOf, listBackups, loadBackup, parseMapFile, saveBackup} = await import('./backups');
 const {forget} = await import('./fresh');
 
@@ -23,20 +26,20 @@ describe('deleteBackup', () => {
 
   it('is done when the container says so', async () => {
     net.status = 200;
-    await expect(deleteBackup('a')).resolves.toBeUndefined();
+    await expect(deleteBackup({id: 'a'})).resolves.toBeUndefined();
   });
 
   it('fails when the container refuses it', async () => {
     net.status = 500;
-    await expect(deleteBackup('a')).rejects.toThrow('error 500');
+    await expect(deleteBackup({id: 'a'})).rejects.toThrow('error 500');
   });
 
   it('names the container only on OpenMower', async () => {
     net.status = 500;
-    await expect(deleteBackup('a')).rejects.toThrow('container');
+    await expect(deleteBackup({id: 'a'})).rejects.toThrow('container');
     for (const os of [true, null]) {
       net.os = os;
-      await expect(deleteBackup('a')).rejects.toThrow(/^The mower answered with error 500\.$/);
+      await expect(deleteBackup({id: 'a'})).rejects.toThrow(/^The mower answered with error 500\.$/);
     }
   });
 });
@@ -123,7 +126,7 @@ describe('loadBackup', () => {
     net.status = 200;
     const body = {areas: [{id: 'x', properties: {type: 'mow', outline_offset: -3, outline_count: 1}, outline: []}], docking_stations: [{id: 'd', position: {x: 0, y: 0}, heading: 4}]};
     net.body = JSON.stringify(body);
-    const {map} = await loadBackup('a');
+    const {map} = await loadBackup({id: 'a'});
     expect(map.areas[0].properties).toEqual({type: 'mow', outline_count: 1});
     expect(map.docking_stations[0].heading).toBeCloseTo(4 - 2 * Math.PI, 9);
     net.body = '';

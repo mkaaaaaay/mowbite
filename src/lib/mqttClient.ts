@@ -1,8 +1,13 @@
 import mqtt, {type IClientOptions, type MqttClient} from 'mqtt';
-import {accessConnected, accessTurnedDown, connectAccess, dropAllAccess} from './auth/access';
+import {accessConnected, accessTurnedDown, awaitKey, connectAccess, dropAllAccess, type Access} from './auth/access';
+import {AWAY_PORT, awayStore, awayTopic, homeTopic, isAwayAddress, isTailscale, mayGoAway, mowerIdOf, noteGone, noteLogin, noteReached, setAway, wentOut, whoAtFirst, whoSays, type AwayAddress, type AwayLogin} from './away';
 import {toB64url} from './base64';
+import {noteLink} from './callLog';
 import {demoClient} from './demo/client';
-import {isDemo, selectedMower, writeStored, WS_PORT} from './mowers';
+import {homeConnected, homeGone, homeHolds, homeSaid, homeStore, NO_ID_MS, PLAIN_MS, SILENT_MS} from './homeMower';
+import {DEMO_MOWER_ID, demoFlags} from './demo/flags';
+import {expectedMower, isDemo, knownMower, noteMower, selectedMower, writeStored, WS_PORT} from './mowers';
+import {isApp} from './native';
 import type {OtherMower} from './settings';
 import {TOPIC} from './openmower';
 
@@ -26,8 +31,30 @@ function mqttUrl(): string {
   return config().mqttUrl || process.env.NEXT_PUBLIC_MOWER_MQTT_WS_URL || `ws://${window.location.hostname}:${WS_PORT}`;
 }
 
+// where MowBite OS answers a page it served itself over Tailscale: only on AWAY_PORT. a name without a dot can be the one at
+// home or Tailscale's. null where the container or the build says where the broker is (its config.js always has mqttUrl)
+let ownPage: AwayAddress | null | undefined;
+function pageAddress(): AwayAddress | null {
+  if (ownPage !== undefined) return ownPage;
+  const host = typeof window === 'undefined' ? '' : window.location.hostname;
+  const told = 'mqttUrl' in config() || !!process.env.NEXT_PUBLIC_MOWER_MQTT_WS_URL;
+  const either = /^[a-z0-9-]+$/i.test(host) && host !== 'localhost';
+  return (ownPage = !told && !isApp() && (isTailscale(host) || either) ? {host, wsPort: AWAY_PORT, page: true} : null);
+}
+// there's no way home from such a page
+const awayAlways = () => !selectedMower() && !!pageAddress() && isTailscale(pageAddress()!.host);
+
+// the second address of the mower looked at, null without one
+function awayAddress(): AwayAddress | null {
+  const m = selectedMower();
+  if (!m) return pageAddress();
+  return isAwayAddress(m.away) ? m.away : null;
+}
+
 // the host the app reaches the broker at, '' for none (the demo)
 export function brokerHost(): string {
+  const now = awayStore.get();
+  if (now) return now.address.host;
   try {
     return new URL(mqttUrl()).hostname;
   } catch {
@@ -55,14 +82,18 @@ let client: MqttClient | null = null;
 
 export function getMqttClient(): MqttClient {
   if (!client) {
-    client = isDemo() ? demoClient() : connect();
+    client = isDemo() ? demoOther(demoAway(demoClient())) : connect();
     client.on('connect', () => {
+      // (first who answers there: the broker sends what it kept in this order)
+      if (awayStore.get() || knownMower()) client!.subscribe(withPrefix(TOPIC.authStatus));
       if (handlers.size) client!.subscribe([...handlers.keys()].map(withPrefix));
     });
     client.on('message', (full, payload, packet) => {
-      const topic = unprefix(full);
-      if (topic === null) return;
+      const wired = unprefix(full);
+      if (wired === null) return;
+      const topic = onAwayPort() ? homeTopic(wired, clientAs()) : wired;
       const retained = !!packet?.retain;
+      if (!heardAway(topic, payload, retained)) return;
       if (held && !NEVER_HELD.some((t) => topic.startsWith(t))) held.list.push([topic, payload, retained]);
       else deliver(topic, payload, retained);
     });
@@ -135,27 +166,19 @@ export function noteMqtt(said: 'openmower' | {mqtt?: number}) {
 // what the broker says to a login it doesn't take: 3.1.1 5, MQTT 5 0x86 or 0x87
 const REFUSED = [5, 0x86, 0x87];
 
-// a connection without an access turned down: only the broker's listener for the mower's own Wi-Fi does that, a device
-// signs in elsewhere first
-let away = false;
-const awayListeners = new Set<() => void>();
-function setAway(now: boolean) {
-  if (away === now) return;
-  away = now;
-  awayListeners.forEach((l) => l());
-}
-export const turnedAway = {
-  subscribe(l: () => void) {
-    awayListeners.add(l);
-    return () => awayListeners.delete(l);
-  },
-  get: () => away,
-};
-
 // the access kept for the mower this broker showed last (logged in on MowBite OS), read anew for every try: another tab
 // may have logged in or out meanwhile
-function takeAccess(o: Pick<IClientOptions, 'username' | 'password'>) {
+// (over the second address only the one its mower just proved to know, see connectProved, at home too once it could)
+function accessNow(): Access | null {
+  const now = awayStore.get();
+  const p = proved && proved.away === !!now && proved.host === brokerHost() && Date.now() < proved.until ? proved.access : null;
+  proved = null;
+  if (now) return onAwayPort() ? p : null;
   const a = connectAccess(brokerKey());
+  return a?.proves && a.key !== p?.key ? null : a;
+}
+function takeAccess(o: Pick<IClientOptions, 'username' | 'password'>) {
+  const a = accessNow();
   o.username = a?.user;
   o.password = a?.key;
 }
@@ -166,16 +189,158 @@ export function connectAgain() {
   if (client.connected) client.stream.destroy();
 }
 
+// The mower proved to know this device's key (lib/auth/login): the next try goes straight back there with it. That try alone
+// and soon, each connection asks anew: by then something else can be at the address
+const PROVED_MS = 10000;
+let proved: {away: boolean; host: string; access: Access; until: number} | null = null;
+export function connectProved(access: Access) {
+  const now = awayStore.get();
+  if (!client || (now && (now.who !== 'known' || !onAwayPort()))) return;
+  proved = {away: !!now, host: brokerHost(), access, until: Date.now() + PROVED_MS};
+  reconnectHere();
+}
+// the connection ended to make a new one at once, over the same address first
+let here = false;
+export function reconnectHere() {
+  if (!client) return;
+  here = true;
+  client.options.reconnectPeriod = AT_ONCE_MS;
+  client.stream.destroy();
+}
+// how long mqtt.js waits before it tries again, and for a connection ended only to come back at once
+const RECONNECT_MS = 1000;
+const AT_ONCE_MS = 50;
+
+const clientId = () => client?.options?.clientId ?? '';
+const clientAs = () => client?.options?.username ?? clientId();
+const onAwayPort = () => awayStore.get()?.address.wsPort === AWAY_PORT;
+// a topic as the broker connected now has it
+const onWire = (topic: string) => (onAwayPort() ? awayTopic(topic, clientAs()) : topic);
+
+// what came over the second address before it's known who sent it, handed on once it's the mower
+let early: [string, Buffer, boolean][] = [];
+const EARLY_MAX = 500;
+// at home the id is compared with the one kept for the mower looked at, the first one seen is kept. without one after a while
+// it has none
+let noId: ReturnType<typeof setTimeout> | undefined;
+let stateHeard = false;
+function noIdAfter(ms: number) {
+  clearTimeout(noId);
+  noId = setTimeout(() => homeStore.get().said === undefined && homeSaid(expectedMower(), null), ms);
+}
+function heardHome(topic: string, payload: Buffer) {
+  if (isDemo()) return;
+  if (topic === TOPIC.authStatus) {
+    const id = mowerIdOf(payload.toString());
+    if (!id) return;
+    clearTimeout(noId);
+    const expected = expectedMower();
+    if (!expected.id) noteMower(id);
+    homeSaid(expected, id);
+  } else if (topic === TOPIC.robotState && !stateHeard) {
+    stateHeard = true;
+    const {who, said} = homeStore.get();
+    if (said === undefined && (who === 'other' || (who === 'unsure' && !expectedMower().plain))) noIdAfter(NO_ID_MS);
+  }
+}
+// a message may be handed on. over the second address the status of the login tells who answers there, another mower
+// than the one entered is left at once
+function heardAway(topic: string, payload: Buffer, retained: boolean): boolean {
+  const now = awayStore.get();
+  if (!now) {
+    heardHome(topic, payload);
+    return true;
+  }
+  if (topic === TOPIC.authStatus) {
+    const who = whoSays(now.address, payload.toString());
+    setAway({...now, who});
+    noteReached();
+    const waited = early;
+    early = [];
+    if (who === 'known') waited.forEach((m) => deliver(...m));
+    if (who === 'other') client?.stream.destroy();
+    return who !== 'other';
+  }
+  if (now.who === 'unsure' && early.length < EARLY_MAX) early.push([topic, payload, retained]);
+  return now.who === 'known' || now.who === 'look';
+}
+
+// Every message and subscription of the app goes through here: over the second address only what lib/away lets out, on
+// the topics MowBite OS has there, to another mower at home only what lib/homeMower does
+function guard(c: MqttClient) {
+  const subscribe = c.subscribe.bind(c) as (topics: string | string[], ...rest: unknown[]) => MqttClient;
+  const wired = (full: string) => withPrefix(onWire(unprefix(full) ?? full));
+  c.subscribe = ((topics: string | string[], ...rest: unknown[]) =>
+    subscribe(!onAwayPort() ? topics : Array.isArray(topics) ? topics.map(wired) : wired(topics), ...rest)) as MqttClient['subscribe'];
+  const publish = c.publish.bind(c) as (topic: string, message: string | Buffer, ...rest: unknown[]) => MqttClient;
+  c.publish = ((full: string, message: string | Buffer, ...rest: unknown[]) => {
+    const now = awayStore.get();
+    const topic = unprefix(full);
+    if (!now) return topic === null || !homeHolds(topic, message.toString()) ? publish(full, message, ...rest) : c;
+    const body = message.toString();
+    if (topic === null || !mayGoAway(topic, body, now.address, now.who, now.login === 'in' ? c.options.username : undefined)) return c;
+    wentOut(topic, body);
+    return publish(withPrefix(onWire(topic)), message, ...rest);
+  }) as MqttClient['publish'];
+}
+
+// how long a try at the address at home waits while there's a second one, and one at that
+const HOME_TRY_MS = 4000;
+const AWAY_TRY_MS = 10000;
+const awayUrl = (a: AwayAddress) => `ws://${a.host}:${a.wsPort}`;
+
+// back home while connected from away: looked for now and then while the page is open, the connection there then ends and the
+// next try goes home first
+const HOME_LOOK_MS = 60000;
+let looking = false;
+function lookHome(c: MqttClient) {
+  if (looking || !c.connected || !awayStore.get() || awayAlways() || document.visibilityState !== 'visible') return;
+  looking = true;
+  const ws = new WebSocket(mqttUrl(), 'mqtt');
+  const done = (there: boolean) => {
+    if (!looking) return;
+    looking = false;
+    clearTimeout(timer);
+    ws.close();
+    if (there && awayStore.get()) c.stream.destroy();
+  };
+  const timer = setTimeout(() => done(false), HOME_TRY_MS);
+  ws.onopen = () => done(true);
+  ws.onerror = ws.onclose = () => done(false);
+}
+
+// (window.mowbiteDemoAway: the demo mower as from away: true for a page that came from there, 'look' for one not confirmed as
+// the owner's, 'app' for one entered in the app, or with its login's 'asking', 'in' or 'refused')
+function demoAway(c: MqttClient): MqttClient {
+  const how = demoFlags().mowbiteDemoAway;
+  if (!how) return c;
+  const address = {host: '10.8.0.5', wsPort: WS_PORT};
+  if (how === 'look') setAway({address, who: 'look'});
+  else if (how === true) setAway({address: {...address, page: true}, who: 'known'});
+  else setAway({address: {...address, mowerId: DEMO_MOWER_ID}, who: 'known', login: how === 'app' ? undefined : (how as AwayLogin)});
+  guard(c);
+  return c;
+}
+
+// (window.mowbiteDemoOtherMower: another mower than before at the demo mower's address)
+function demoOther(c: MqttClient): MqttClient {
+  if (!demoFlags().mowbiteDemoOtherMower) return c;
+  homeSaid({id: DEMO_MOWER_ID, plain: false}, 'demo2');
+  guard(c);
+  return c;
+}
+
 function connect(): MqttClient {
-  nextVersion = mqtt5Stored() ? 5 : 4;
-  const access = connectAccess(brokerKey());
+  if (awayAlways()) setAway({address: pageAddress()!, who: 'known'});
+  nextVersion = mqtt5Stored() && !awayStore.get() ? 5 : 4;
+  const access = accessNow();
   const c = mqtt.connect(mqttUrl(), {
     protocolVersion: nextVersion,
     // MowBite OS answers a login only to this id (1 to 64 of A-Za-z0-9._-), so nobody can guess it
     clientId: `mb_${toB64url(crypto.getRandomValues(new Uint8Array(16)))}`,
     ...(access && {username: access.user, password: access.key}),
     // mqtt.js tries one connection after the other, the next only once the last is gone
-    reconnectPeriod: 1000,
+    reconnectPeriod: RECONNECT_MS,
     // a broker turning the connection down (CONNACK with an error, e.g. while it starts) is tried again like a lost one,
     // mqtt.js gives up on it otherwise
     reconnectOnConnackError: true,
@@ -186,7 +351,15 @@ function connect(): MqttClient {
     queueQoSZero: false,
     // the topics are subscribed again above, once each
     resubscribe: false,
+    // each try takes the address it's the turn of
+    transformWsUrl: (url) => {
+      const now = awayStore.get();
+      return now ? awayUrl(now.address) : url;
+    },
+    ...(awayAddress() && {connectTimeout: awayStore.get() ? AWAY_TRY_MS : HOME_TRY_MS}),
   });
+  guard(c);
+  if (awayAddress()) setInterval(() => lookHome(c), HOME_LOOK_MS);
   // back from the background (app minimised, phone asleep): a page that couldn't ping for 15 s (1.5 x keepalive) has
   // been dropped by the broker, often without its socket saying so. when nothing came for that long the socket is
   // closed, mqtt.js connects again a second later instead of after the keepalive. never a connect of its own next to
@@ -207,7 +380,9 @@ function connect(): MqttClient {
   };
   watchSocket();
   c.on('reconnect', () => {
-    c.options.protocolVersion = nextVersion;
+    // (MQTT 5 only at home, what's kept about it is about the broker there)
+    c.options.protocolVersion = awayStore.get() ? 4 : nextVersion;
+    c.options.reconnectPeriod = RECONNECT_MS;
     takeAccess(c.options);
     queueMicrotask(watchSocket);
   });
@@ -217,11 +392,20 @@ function connect(): MqttClient {
     shut = 0;
   };
   c.on('connect', () => {
+    noteLink(true);
     connectedVersion = c.options.protocolVersion ?? 4;
     acked = true;
     shut = 0;
-    setAway(false);
+    noteReached();
+    stateHeard = false;
+    if (!awayStore.get()) {
+      homeConnected(expectedMower());
+      const {who} = homeStore.get();
+      if (who !== 'known') noIdAfter(who === 'unsure' && expectedMower().plain ? PLAIN_MS : SILENT_MS);
+    }
     accessConnected(c.options.password ? String(c.options.password) : null);
+    awaitKey(!awayStore.get() && !c.options.password && !!connectAccess(brokerKey())?.proves);
+    if (c.options.password) noteLogin('in');
   });
   c.on('error', (e) => {
     // turned down with this device's access: the next tries go without it, the status then tells whose (lib/auth/access)
@@ -231,16 +415,27 @@ function connect(): MqttClient {
       c.options.username = c.options.password = undefined;
       return;
     }
-    if (refused) setAway(true);
     if (c.options.protocolVersion !== 5 || nextVersion !== 5 || acked || !('code' in e) || typeof e.code !== 'number' || e.code <= 0) return;
     // (mqtt.js tries again a second later, with 3.1.1 then)
     back();
   });
   c.on('close', () => {
     if (opened && !acked && c.options.protocolVersion === 5 && nextVersion === 5 && ++shut >= 2) back();
-    opened = acked = false;
+    // nothing there at one address: the next try at the other. a mower that answers at home, though it turns the login
+    // down, and one connected before is tried at home first, one that comes back at once where it is
+    const second = awayAddress();
+    early = [];
+    clearTimeout(noId);
+    awaitKey(false);
+    homeGone(expectedMower());
+    noteLink(false);
+    noteGone();
+    setAway(second && (awayAlways() || (here && !!awayStore.get()) || (!opened && !awayStore.get())) ? {address: second, who: whoAtFirst(second)} : null);
+    if (second) c.options.connectTimeout = awayStore.get() ? AWAY_TRY_MS : HOME_TRY_MS;
+    opened = acked = here = false;
   });
   document.addEventListener('visibilitychange', () => {
+    lookHome(c);
     if (document.visibilityState !== 'visible' || !c.connected || Date.now() - lastPacket < 15000) return;
     lastPacket = Date.now();
     c.stream.destroy();

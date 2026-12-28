@@ -1,6 +1,7 @@
 import type {MowerMap} from '@/hooks/useMowerMap';
 import {loadUpdate, type UpdateState} from '../autoUpdate';
 import {BATTERY_PATH} from '../battery';
+import {callLog} from '../callLog';
 import {dayPieces} from '../dates';
 import {mergePlanner, readKeptPlan, readKeptPlanner, type KeptPlan, type PlannerLine} from '../diagnosis';
 import type {MowerEvent} from '../events';
@@ -50,6 +51,8 @@ export interface Collected {
   os: Partial<Record<OsMethod, unknown>>;
   // the tracks of the jobs in the window (position.history), oldest first
   tracks: {job_id: string; track: unknown}[] | null;
+  // this page's last calls to the mower, the ones for the package among them
+  calls: ReturnType<typeof callLog>;
   missing: Record<string, Why>;
 }
 
@@ -157,7 +160,7 @@ export async function collect(c: CollectInput): Promise<Collected> {
   const missing: Record<string, Why> = {};
   const methods = rpcMethods();
   const days = dayPieces(from, to).length;
-  const out: Omit<Collected, 'missing'> = {
+  const out: Omit<Collected, 'missing' | 'calls'> = {
     methods: null,
     version: null,
     updater: null,
@@ -267,5 +270,5 @@ export async function collect(c: CollectInput): Promise<Collected> {
   ];
   await inTurn(jobs);
   const list = await methods;
-  return {...out, methods: list ? [...list].sort() : null, missing};
+  return {...out, methods: list ? [...list].sort() : null, calls: callLog(), missing};
 }
