@@ -1,6 +1,7 @@
 import type {Point} from '@/hooks/useMowerMap';
 import type {MowerEvent} from './events';
 import {isDemo, mowerKey} from './mowers';
+import type {PlanPiece} from './mowPlan';
 
 // The mower's plan for an area (mowing.plan) split at where it is: the robot state has the path it's on and the
 // index of the pose in that path (current_path, current_path_index). The plan comes simplified, pose_index says which
@@ -20,29 +21,32 @@ export interface PlanSegment {
   type: SegmentType;
   start: number;
   end: number;
+  // one of the moves at the end over what the plan leaves unmowed (mop_up)
+  mopUp?: true;
 }
 
 // a path's points cut into pieces by what they are, from its segments and pose_index. The stretch from one point to
 // the next is what the segment its first pose lies in says, stretches of a kind in a row are one piece, and the point
 // where a piece ends starts the next so the line goes on. Without segments the whole path is one piece: perimeter
 // for an outline pass, lane otherwise
-export function planPieces(p: PlanPath): {type: SegmentType; points: Point[]}[] {
+export function planPieces(p: PlanPath): PlanPiece[] {
   if (!p.points.length) return [];
   if (!p.segments?.length || !p.index || p.index.length !== p.points.length) return [{type: p.outline ? 'perimeter' : 'lane', points: p.points}];
   const segs = [...p.segments].sort((a, b) => a.start - b.start);
-  const typeAt = (pose: number) => {
+  const segmentAt = (pose: number) => {
     let found = segs[0];
     for (const s of segs) if (s.start <= pose) found = s;
-    return found.type;
+    return found;
   };
-  const out: {type: SegmentType; points: Point[]}[] = [];
+  const pieceOf = ({type, mopUp}: PlanSegment, points: Point[]): PlanPiece => ({type, ...(mopUp && {mopUp}), points});
+  const out: PlanPiece[] = [];
   for (let i = 1; i < p.points.length; i++) {
-    const t = typeAt(p.index[i - 1]);
+    const s = segmentAt(p.index[i - 1]);
     const last = out[out.length - 1];
-    if (last && last.type === t) last.points.push(p.points[i]);
-    else out.push({type: t, points: [p.points[i - 1], p.points[i]]});
+    if (last && last.type === s.type && last.mopUp === s.mopUp) last.points.push(p.points[i]);
+    else out.push(pieceOf(s, [p.points[i - 1], p.points[i]]));
   }
-  return out.length ? out : [{type: typeAt(p.index[0]), points: p.points}];
+  return out.length ? out : [pieceOf(segmentAt(p.index[0]), p.points)];
 }
 
 export interface PlanProgress {

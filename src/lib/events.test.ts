@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {clock, numericDayClock} from './dates';
 import {OM_WORDS} from './platformWords';
 import {setLangChoice} from './i18n';
+import {SETTING_CHANGES} from './reasonTexts';
 import {
   AFTER_CAMERA,
   chargeConfirmed,
@@ -10,6 +11,7 @@ import {
   EMERGENCY_HELP,
   emergencyFlags,
   emergencyText,
+  endedMow,
   eventSource,
   explain,
   groupRuns,
@@ -17,6 +19,7 @@ import {
   NOT_DRIVEN_HELP,
   listed,
   noteworthy,
+  opens,
   parseEvent,
   rawLine,
   reasonSentence,
@@ -187,6 +190,22 @@ describe('groupRuns', () => {
     expect(outcome('BATTERY_HOT')).toBe('battery_hot');
     expect(outcome('DARK')).toBe('dark');
     expect(outcome('MANUAL')).toBe('paused');
+  });
+
+  it('leaves out that it heads home while it undocks, OpenMower says so twice a second for a pause set then', () => {
+    const paused = (...at: number[]) => at.map((t) => ev(t, 'DOCKING', {reason: 'Manual pause'}));
+    const run = (events: MowerEvent[]) => {
+      const e = groupRuns(events, false)[0];
+      return e.kind === 'run' ? [e.run.outcome, e.run.events.filter((x) => x.type === 'DOCKING').map((x) => x.t)] : null;
+    };
+    // stopped on its way out
+    expect(run([ev(0, 'STATE', {state: 'UNDOCKING'}), ...paused(5, 5.5, 6), ev(6.2, 'STATE', {state: 'IDLE'})])).toEqual(['returned', []]);
+    // the stop came to nothing: it does go home from mowing
+    const lost = [ev(0, 'STATE', {state: 'UNDOCKING'}), ...paused(5, 5.5), ev(6, 'UNDOCKED'), ev(6, 'STATE', {state: 'MOWING'}), ...paused(6.4), ev(7, 'STATE', {state: 'DOCKING'}), ev(40, 'DOCKED')];
+    expect(run(lost)).toEqual(['paused', [6.4]]);
+    // another reason counts while it undocks too
+    const low = ev(5, 'DOCKING', {reason: 'Battery average voltage low: 24.2 V'});
+    expect(run([ev(0, 'STATE', {state: 'UNDOCKING'}), low, ev(6, 'STATE', {state: 'IDLE'})])).toEqual(['battery', [5]]);
   });
 
   it("says when MowBite OS gave up docking because no current came, it stays on the contacts", () => {
@@ -370,6 +389,11 @@ describe('heading home and charging on MowBite OS', () => {
     expect(chargeConfirmed([ev(5, 'DOCKED')], 8)).toBe(false);
     expect(chargeConfirmed([ev(5, 'DOCKED')], 3)).toBe(true);
     expect(chargeConfirmed([], 3)).toBe(false);
+    // a small current first: slow, then charging once DOCKED comes, or not after the charge is lost
+    expect(chargeConfirmed([ev(5, 'BOOTED'), ev(10, 'CHARGING_SLOW', {current: 0.2})])).toBe('slow');
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2}), ev(20, 'DOCKED')])).toBe(true);
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2}), ev(20, 'CHARGING_LOST', {reason: 'NO_CHARGE_CURRENT'})])).toBe(false);
+    expect(chargeConfirmed([ev(10, 'CHARGING_SLOW', {current: 0.2})], 12)).toBe(false);
     // left: the newest event when it was seen off them, the DOCKED known then doesn't count, one after it does
     expect(chargeConfirmed([ev(5, 'DOCKED')], 5)).toBe(false);
     expect(chargeConfirmed([ev(5, 'DOCKED'), ev(9, 'DOCKED')], 5)).toBe(true);
@@ -759,6 +783,28 @@ describe('runs on MowBite OS', () => {
     expect(runs(done, true)[0].outcome).toBe('done');
   });
 
+  it('says nothing was mowed when every area was left out', () => {
+    const late = ev(300, 'AREA_SKIPPED', {area_name: 'Front', reason: 'PLAN_TIMEOUT'});
+    const out = [ev(100, 'STATE', {state: 'UNDOCKING'}), ev(110, 'STATE', {state: 'MOWING'}), ev(111, 'AREA', {area_name: 'Front'})];
+    const home = [ev(400, 'JOB_COMPLETE'), ev(401, 'STATE', {state: 'DOCKING'}), ev(450, 'DOCKED')];
+    expect(runs([...out, late, ...home], false).map((r) => [r.outcome, r.problems])).toEqual([['nothing', 1]]);
+    // another area was mowed
+    const other = [ev(310, 'BLADES', {enabled: true}), ev(390, 'BLADES', {enabled: false})];
+    expect(runs([...out, late, ...other, ...home], false).map((r) => [r.outcome, r.problems])).toEqual([['done', 1]]);
+    // a job over two runs, the area left out in the second one
+    const first = [...out, ...other, ev(395, 'DOCKING', {reason: 'Battery low'}), ...home.slice(1)].map((e) => ({...e, job_id: 'a'}));
+    const second = [...out, late, ...home].map((e) => ({...e, t: e.t + 1000, job_id: 'a'}));
+    const both = runs([...first, ...second], false);
+    expect(both.map((r) => [r.outcome, endedMow(r, both)])).toEqual([
+      ['battery', false],
+      ['nothing', true],
+    ]);
+    expect(endedMow(both[1], [both[1]])).toBe(false);
+    // sent home while it planned: that's why it went
+    const called = ev(300, 'AREA_SKIPPED', {area_name: 'Front', reason: 'PLAN_TIMEOUT', called_home: true});
+    expect(runs([...out, called, ev(401, 'DOCKING', {reason: 'Battery low'}), ...home.slice(1)], false)[0].outcome).toBe('battery');
+  });
+
   it('leaves the next start a run of its own', () => {
     expect(runs([...day, ev(1000, 'STATE', {state: 'MOWING'}), ev(1100, 'STATE', {state: 'IDLE'})], true).map((r) => [r.start, r.end])).toEqual([
       [100, 710],
@@ -871,6 +917,10 @@ describe('reasons as fixed names (MowBite OS)', () => {
     expect(explain(os('STATE', {state: 'PAUSED', reason: 'TIMEOUT', resume: 'user'}), 'MOWING', undefined, true)).toMatch(/until you continue/);
     expect(explain(os('STATE', {state: 'PAUSED', reason: 'MANUAL', resume: 'user'}), 'MOWING', undefined, true)).toBeUndefined();
     expect(explain(os('STATE', {state: 'PAUSED', reason: 'TIMEOUT', resume: 'user'}), 'MOWING')).toBeUndefined();
+    // (too briefly for an emergency stop: nothing to reset, it says to look first)
+    const lifted = os('STATE', {state: 'PAUSED', reason: 'LIFTED_BRIEFLY', resume: 'user'});
+    expect(describeEvent(lifted, 'MOWING', true).text).toBe('Paused: lifted briefly while mowing');
+    expect(explain(lifted, 'MOWING', undefined, true)).toBe('The blade is off, and the mower is waiting. Check why it was lifted. If everything is OK, tap "Continue".');
   });
 
   it('tells drives, jumps and the map', () => {
@@ -915,23 +965,42 @@ describe('reasons as fixed names (MowBite OS)', () => {
     expect(said('REVERSING_WITHOUT_SIGHT', {reason: 'TOO_DARK', source: 'rear'})).toBe('Driving backward, obstacle detection off (too dark)');
     expect(said('REVERSING_WITHOUT_SIGHT', {reason: 'NEW', source: 'rear'})).toBe('Driving backward, obstacle detection off');
     expect(said('STUCK', {reason: 'WHEELS_SLIPPING', try: 1, tries: 2})).toBe('Stuck, backing out (1/2): wheels slipping');
+    expect(said('DRIVE_ON_START', {seconds: 3})).toBe('Moving again in 3 s');
     expect(said('OBSTACLE_SIGHT', {ok: false, reason: 'NO_POSE'})).toBe("Obstacle detection can't see: the mower doesn't know its position or heading yet");
     expect(said('REVERSING_WITHOUT_SIGHT', {reason: 'NO_POSE', source: 'rear'})).toBe('Driving backward, obstacle detection off (heading not known yet)');
   });
 
   it('says how the mower got free where it had no room to set off, and when that did not help', () => {
     const freed = {reason: 'OUTSIDE', escape_result: 'freed', escape: 0.3, escape_try: 1, try: 1, tries: 1};
-    expect(said('STUCK', {...freed, escape_way: 'left'})).toBe('No room to set off, moved ahead to the left to get free');
+    expect(said('STUCK', {...freed, escape_way: 'left'})).toBe('No room to set off, moved forward left to get free');
     expect(said('STUCK', {...freed, escape: -0.2, escape_way: 'back'})).toBe('No room to set off, moved back to get free');
     expect(said('STUCK', {...freed, escape_way: 'sideways'})).toBe('No room to set off, moved to get free');
-    expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'failed', escape_try: 3})).toBe("Paused: no room to set off, getting free didn't help");
+    expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'failed', escape_try: 3})).toBe("Paused: no room to set off, couldn't get free");
     expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE', escape_result: 'none'})).toBe('Paused: no room to set off, no way to get free');
     expect(said('STATE', {state: 'PAUSED', reason: 'OUTSIDE'})).toBe('Paused: no room to set off');
     const home = os('DOCKING_RETRY', {reason: 'approach_failed', cause: 'OUTSIDE', escape_result: 'failed', attempt: 1, attempts: 3} as Partial<MowerEvent>);
-    expect(describeEvent(home, undefined, true).text).toContain("no room to set off, getting free didn't help");
+    expect(describeEvent(home, undefined, true).text).toContain("no room to set off, couldn't get free");
     expect(explain(home, undefined, undefined, true)).toBe(
+      'At the start of the way to the dock the mower stood too close to an obstacle or the edge. It will try again on its own. Keep your distance.',
+    );
+    // (pushed only once it gave up)
+    expect(explain(os('DOCKING_FAILED', {reason: 'approach_failed', cause: 'OUTSIDE', attempts: 3} as Partial<MowerEvent>), undefined, undefined, true)).toBe(
       'At the start of the way to the dock the mower stood too close to an obstacle or the edge. Push the mower a little way onto open lawn.',
     );
+  });
+
+  it('says which way a stuck mow path gets free, and why mowing paused when that did not help (api 114)', () => {
+    const stuck = {reason: 'TIMEOUT', try: 1, tries: 3};
+    expect(said('STUCK', {...stuck, escape_way: 'back'})).toBe('Stuck, backing out (1/3): not making progress, maybe stuck');
+    expect(said('STUCK', {...stuck, escape_way: 'left'})).toBe('Stuck, moving forward left to get free (1/3): not making progress, maybe stuck');
+    expect(said('STUCK', {...stuck, reason: 'WHEELS_SLIPPING', escape_way: 'right'})).toBe('Stuck, moving forward right to get free (1/3): wheels slipping');
+    expect(said('STUCK', {...stuck, escape_way: 'ahead'})).toBe('Stuck, moving forward to get free (1/3): not making progress, maybe stuck');
+    const paused = (fields: Record<string, unknown>) => said('STATE', {state: 'PAUSED', ...fields});
+    expect(paused({reason: 'TIMEOUT', escape_result: 'none'})).toBe('Paused: not making progress, found no way out');
+    expect(paused({reason: 'TIMEOUT', escape_result: 'failed', escape_way: 'back', back: 'TIMEOUT'})).toBe("Paused: not making progress, backing out didn't help");
+    expect(paused({reason: 'WHEELS_SLIPPING', escape_result: 'failed', escape_way: 'left'})).toBe("Paused: wheels slipping, couldn't get free");
+    expect(paused({reason: 'WHEELS_SLIPPING', escape_result: 'none'})).toBe('Paused: wheels slipping, found no way out');
+    expect(paused({reason: 'TIMEOUT', backed_out: 2})).toBe('Paused: not making progress, maybe stuck');
   });
 
   it('says why mowing by hand or its blade was turned down, and why the blade went off', () => {
@@ -1064,7 +1133,7 @@ describe('MowBite OS started again without its own stop', () => {
     // the watch ended it for a part that hung
     const stalled = explain(restart('NODE_STALLED', true, {cause: 'OS_CRASH', stalled: {node: 'mowbite_logic', seconds: 12, limit: 10}}));
     expect(stalled).toMatch(/^A part of MowBite OS stopped responding, so MowBite OS was ended and started again\. The part that hung: mowbite_logic\./);
-    expect(stalled).toMatch(/save the log for a report\.$/);
+    expect(stalled).toMatch(/create a support package\.$/);
     // a hold from an earlier restart stays after a cut in idle
     expect(explain(restart('POWER_LOSS', true, {state_before: 'IDLE'}))).toMatch(/It still waits for the reset after an earlier restart\./);
   });
@@ -1092,6 +1161,24 @@ describe("MowBite OS's schedule in the events", () => {
     expect(os('SCHEDULE_START_CANCELED', {source: 'new'})).toBe('Scheduled start canceled');
   });
 
+  it('says that it goes on by itself, and why not: a plan that starts instead told from one that was stopped', () => {
+    expect(os('CONTINUE_START', {after: 'rain', seconds: 10, until: 1_800_000_010})).toBe('Continuing on its own in 10 s');
+    const not = (source: string, resume = 'user') => os('CONTINUE_CANCELED', {source, resume});
+    expect(not('end')).toBe("Won't continue on its own: not enough time left");
+    expect(not('schedule', 'auto')).toBe("Won't continue on its own: a schedule is starting instead");
+    expect(not('schedule')).toBe("Won't continue on its own: the schedule was stopped");
+    expect(not('new')).toBe("Won't continue on its own");
+  });
+
+  it('says that it drives home with nobody at it, in the day too, and what to do then', () => {
+    expect(os('HOME_START', {paused_reason: 'STUCK', minutes: 15, seconds: 30, until: 1_800_000_030})).toBe('Driving to the dock on its own in 30 s');
+    expect(os('HOME_CANCELED', {source: 'obstacle', resume: 'user'})).toBe("Won't drive to the dock on its own: an obstacle is in the way");
+    const home = ev(0, 'DOCKING', {reason: 'UNATTENDED', paused_reason: 'STUCK', minutes: 15, severity: 'info', resume: 'user'});
+    expect(describeEvent(home, undefined, true).text).toBe('Going home on its own');
+    expect(noteworthy(home, undefined, true)).toBe(true);
+    expect(explain(home)).toMatch(/Check why it stopped, then start mowing again\.$/);
+  });
+
   it("says why it ends a run, and what it does when it can't go home", () => {
     expect(os('DOCKING', {reason: 'SCHEDULE', detail: 'end'})).toBe("Heading home: the plan's end time has come");
     expect(explain(ev(1, 'DOCKING', {reason: 'SCHEDULE', detail: 'end', resume: 'auto', severity: 'info'}))).toBe(
@@ -1102,6 +1189,11 @@ describe("MowBite OS's schedule in the events", () => {
     const narrow = ev(1, 'AREA_SKIPPED', {reason: 'BODY_OUT', severity: 'warning', resume: 'auto'});
     expect(describeEvent(narrow, undefined, true)).toEqual({text: "Area skipped: on its plan the mower would stick out past the area's edges", severity: 'warning'});
     expect(os('AREA_SKIPPED', {reason: 'NO_PLAN'})).toBe("Area skipped: the planner can't make a plan for this area");
+    const late = ev(1, 'AREA_SKIPPED', {reason: 'PLAN_TIMEOUT', severity: 'warning', message: 'The area was left out: no plan in 7 min'});
+    expect(describeEvent(late)).toEqual({text: 'Area skipped: the planner took too long on this area', severity: 'warning'});
+    expect(explain(late)).toBe('Check the shape of the area and the settings of the planner.');
+    expect(describeEvent({...late, called_home: true}).text).toBe('Area skipped: the mower was sent home before the plan was ready');
+    expect(explain({...late, called_home: true})).toBeUndefined();
     expect(explain(ev(1, 'AREA_SKIPPED', {reason: 'START_UNREACHABLE'}))).toBe('Check that a drivable area connects the mower with this area.');
     const rest = ev(1, 'AREA_SKIPPED', {reason: 'OBSTACLES_COVER_REST', left_out: 41.6, severity: 'warning', resume: 'auto'});
     expect(describeEvent(rest, undefined, true)).toEqual({
@@ -1119,6 +1211,12 @@ describe("MowBite OS's schedule in the events", () => {
     const by = ev(1, 'PIECE_LEFT_OUT', {reason: 'MANUAL', retry: false, severity: 'info', resume: 'auto'});
     expect(describeEvent(by, undefined, true)).toEqual({text: 'Piece left out', severity: 'info'});
     expect(explain(by)).toBe('It stays unmowed in this job.');
+    const noWay = ev(1, 'PIECE_LEFT_OUT', {reason: 'NO_WAY', retry: true, severity: 'warning', resume: 'auto'});
+    expect(describeEvent(noWay, undefined, true)).toEqual({text: 'Piece left out: no way to this spot', severity: 'warning'});
+    expect(explain(noWay)).toBe(
+      'The mower found no way to the spot where it wanted to go on mowing. It skips the piece and mows the rest of the area. As soon as the rest of the area is done, it comes back for it once. ' +
+        'If it happens at the same spot often, check whether something is in the way there or the area is very narrow.',
+    );
     expect(describeEvent(ev(1, 'PIECE_MOWED'), undefined, true).text).toBe('Left-out piece mowed');
     expect(explain(ev(1, 'JOB_COMPLETE', {left_out_pieces: 1, left_out: 3.2}))).toBe('1 piece (3 m) stayed unmowed.');
     expect(explain(ev(1, 'JOB_RESET', {left_out_pieces: 2, left_out: 7.4}))).toBe('2 pieces (7 m) stayed unmowed.');
@@ -1126,6 +1224,18 @@ describe("MowBite OS's schedule in the events", () => {
     const paused = ev(0, 'STATE', {state: 'PAUSED', reason: 'SCHEDULE', detail: 'end', severity: 'info', resume: 'user'});
     expect(describeEvent(paused, undefined, true)).toEqual({text: "Paused: the plan's end time has come", severity: 'info'});
     expect(explain(paused, 'MOWING', undefined, true)).toMatch(/next plan continues the mow/);
+  });
+
+  it('says what an update of MowBite OS changed, and that its notice was confirmed', () => {
+    const went = (extra: Partial<MowerEvent>) => ev(0, 'SETTING_CHANGED', {severity: 'info', resume: 'auto', ...extra});
+    const avoids = went({what: 'changed', reason: 'OBSTACLE_MODE_AVOID'});
+    const {name, help, fix} = SETTING_CHANGES.OBSTACLE_MODE_AVOID;
+    expect(describeEvent(avoids, undefined, true)).toEqual({text: name, severity: 'info'});
+    expect(explain(avoids)).toBe(`${help} ${fix}`);
+    const confirmed = went({what: 'confirmed', reason: 'OBSTACLE_MODE_AVOID'});
+    expect([describeEvent(confirmed, undefined, true).text, explain(confirmed)]).toEqual(['Notice about the changed setting confirmed', undefined]);
+    // a reason of a newer OS: never its code
+    expect(describeEvent(went({what: 'changed', reason: 'BRAND_NEW'}), undefined, true).text).toBe('Setting changed by an update');
   });
 
   it('says why a scheduled start was turned down', () => {
@@ -1170,5 +1280,15 @@ describe("MowBite OS's login", () => {
     const revoked = parseEvent('{"id":"e2","t":6,"type":"AUTH_DEVICE_REVOKED","kind":"ha","name":"Home Assistant"}')!;
     expect(describeEvent(revoked, undefined, true).text).toBe('Signed out: Home Assistant');
     expect(describeEvent(ev(7, 'AUTH_PASSWORD_SET'), undefined, true)).toEqual({text: 'New password for the login', severity: 'warning'});
+  });
+});
+
+describe('the entries between mows', () => {
+  it('open for an emergency stop and for what has an explanation', () => {
+    expect(opens(ev(1, 'EMERGENCY', {emergency: true, reason: '0'}), true)).toBe(true);
+    expect(opens(ev(1, 'UNEXPECTED_RESTART', {reason: 'KERNEL_CRASH', hold: true}), true)).toBe(true);
+    expect(opens(ev(1, 'CHARGING_LOST', {reason: 'NO_DOCK_CONTACT', battery_percentage: 98}), true)).toBe(true);
+    expect(opens(ev(1, 'REMOTE_ACCESS_EXPIRES'), true)).toBe(true);
+    for (const type of ['BOOTED', 'SHUTDOWN', 'CELLULAR']) expect(opens(ev(1, type), true)).toBe(false);
   });
 });

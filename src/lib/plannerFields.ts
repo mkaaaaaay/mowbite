@@ -1,5 +1,5 @@
 import {tr} from './i18n';
-import {RECORDED_LOOP} from './recordedLoop';
+import {NO_SIZES, RECORDED_LOOP} from './recordedLoop';
 // How the app shows the MowBite Planner's settings (planner.settings gives value, default, type, range and choices,
 // this adds a name, what it does, a group and how a value is typed in). Settings the planner has but this doesn't
 // know show up with their own name under "More", so a newer planner's settings can be set too. The groups are the
@@ -304,6 +304,19 @@ export const FIELDS: Record<string, Field> = {
     step: 0.01,
     area: true,
   },
+  blade_over_navigation: {
+    label: 'Blade over paths',
+    help: 'On: When turning, driving around obstacles, or mowing leftovers, the spinning blade may reach over paths (navigation areas) next to the lawn. Edges along paths get cleaner. Off: The blade stays over the lawn. For all areas.',
+    group: 'turns',
+  },
+  // only its choice strip is offered, as a switch of an area (lib/narrowStrip)
+  drive: {
+    label: 'Narrow strip',
+    help: "For a narrow area where the mower can't turn around, such as between two flower beds. On each track, it drives in forward while mowing. Then it slowly backs out along the same track with the blade stopped. It needs room to turn around at one end of the area. The area can be up to 30 m long, with no obstacle in the middle. Pattern, direction, and outline passes don't apply here.",
+    group: 'turns',
+    choices: {strip: 'on'},
+    area: true,
+  },
   back_out: {
     label: 'Back out of dead ends',
     help: "Where the mower can't turn at the end of a lane, it backs up along its own way to where it can. The body is checked like for any drive. Off: it turns only where it has room for it; where not, the end of the lane stays unmowed. For all areas.",
@@ -395,9 +408,8 @@ export const DROPPED_CHOICES: Record<string, string[]> = {fill_pattern: ['auto']
 export const COUNTED = ['angle_steps', 'finished_mows'];
 // not offered on MowBite OS until it's cleared there (masterplan 3.4 F4)
 const NOT_ON_OS = ['skip_lanes'];
-// left out everywhere until the app has a warning for them: the drive (slope and reverse drive backwards), the running
-// blade reaching over navigation areas beside the lawn
-export const HIDDEN = ['drive', 'blade_over_navigation'];
+// not a setting for all areas and in no list: the drive (slope and reverse drive backwards), an area's strip has a switch
+export const HIDDEN = ['drive'];
 // a setting left out of every menu and list: one of HIDDEN, or one the planner says it goes without (ignored; the planner
 // menu shows the recorded outline pass and backing out anyway, with why)
 export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDEN.includes(key) || !!s?.ignored;
@@ -405,15 +417,24 @@ export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDE
 const BACK_OUT_WHY: [string, string][] = [
   ["OpenMower's FTC drives forwards only", 'OpenMower on this mower drives a plan forward only.'],
   ['planner slic3r', 'Not with the planner "Slic3r (OpenMower)".'],
-  ['no body set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
+  ['no body set', NO_SIZES],
   ['MowBite OS: drives forwards only', 'MowBite OS drives forward only for now.'],
 ];
+// how far the spinning blade may reach over a path with blade_over_navigation on: the planner's reach (m) in whole cm,
+// rounded up; a planner without it (before interface 7) gets the warning without a number
+export function bladeReachText(s: {reach?: number} | undefined): string {
+  const reach = s?.reach;
+  if (typeof reach !== 'number' || !(reach > 0))
+    return tr('Careful: where a path borders the lawn, the spinning blade can reach over the path. Update the planner to see the exact distance here.');
+  return tr('Careful: where a path borders the lawn, the spinning blade can reach up to {cm} cm over the path.', {cm: Math.ceil(reach * 100 - 1e-6)});
+}
 export const backOutNote = (reason: string) =>
   tr('Backing out not possible: {reason}', {reason: tr(BACK_OUT_WHY.find(([starts]) => reason.startsWith(starts))?.[1] ?? reason)});
 // in the planner menu at the map (PlannerSimple), the lists for experts leave them out
 export const SIMPLE = [
   'planner',
   'back_out',
+  'blade_over_navigation',
   'fill_pattern',
   'crosshatch_angle',
   'lane_spacing_mode',

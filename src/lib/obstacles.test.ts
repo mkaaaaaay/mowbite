@@ -9,7 +9,7 @@ import {
   seenOnJob,
   detectionGone,
   sightLost,
-  sightValue,
+  sightRow,
   sightWarns,
   sinceOf,
   withoutObstacle,
@@ -113,6 +113,8 @@ describe('obstacles', () => {
 
   it('warns of no sight while the mower is out, only not for a heading it gets on the way out of the dock', () => {
     expect(sightWarns({reason: 'NO_POSE'}, 'UNDOCKING')).toBe(false);
+    expect(sightWarns({reason: 'NO_POSE'}, 'ALIGNING')).toBe(false);
+    expect(sightWarns({reason: 'TOO_DARK'}, 'ALIGNING')).toBe(true);
     expect(sightWarns({reason: 'NO_POSE'}, 'MOWING')).toBe(true);
     expect(sightWarns({reason: 'NO_POSE'}, 'DOCKING')).toBe(true);
     expect(sightWarns({reason: 'TOO_DARK'}, 'UNDOCKING')).toBe(true);
@@ -132,7 +134,9 @@ describe('the detection gone', () => {
 });
 
 describe('the sensor of the sight', () => {
-  it('says ok, off, a missing status and why it cannot see in words', () => {
-    expect(['ok', 'off', 'STATUS_MISSING', 'TOO_DARK'].map(sightValue)).toEqual(['Sees', 'Off', 'Obstacle detection not reporting', 'Too dark to see']);
+  it('runs, is off or cannot see with the reason under it, nothing said without a value', () => {
+    expect(['ok', 'off', '', undefined].map(sightRow)).toEqual([{state: 'Running'}, {state: 'Off'}, {state: '–'}, {state: '–'}]);
+    const notes = ['Obstacle detection not reporting', 'Too dark to see', "The mower doesn't know its position or heading yet"];
+    expect(['STATUS_MISSING', 'TOO_DARK', 'NO_POSE'].map(sightRow)).toEqual(notes.map((note) => ({state: "Can't see", note})));
   });
 });

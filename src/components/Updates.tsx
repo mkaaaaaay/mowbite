@@ -173,7 +173,7 @@ export function UpdateSettings({cardClass}: {cardClass: string}) {
           </span>
           {u.latest.apk && (
             <div>
-              <button className={[styles.button, styles.primary].join(' ')} // the app hands links to other sites to the phone's browser, which downloads the apk
+              <button className={styles.button} data-primary // the app hands links to other sites to the phone's browser, which downloads the apk
                 onClick={() => (window.location.href = u.latest!.apk!)}>
                 {tr('Download and install')}
               </button>

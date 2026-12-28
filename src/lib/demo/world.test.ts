@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
+import type {MowerMap} from '@/hooks/useMowerMap';
 import {MANUAL, MANUAL_MOWING} from '../manualMowing';
 import {ACTION, RPC, TOPIC} from '../openmower';
 import {parseBattery} from '../battery';
@@ -205,6 +206,25 @@ describe('the demo mower', () => {
     d.act(ACTION.startMowing);
     expect(d.state().current_state).toBe('UNDOCKING');
     expect(await d.rpc<unknown[]>(RPC.jobs)).toHaveLength(5);
+  });
+
+  it('stays where it is when its undocking is stopped, the job waits', async () => {
+    const d = world();
+    const stopped = d.state();
+    d.act(ACTION.goHome);
+    d.pass(120);
+    d.act(ACTION.startMowing);
+    d.pass(2, 1);
+    d.act(ACTION.abortUndocking);
+    const {pose} = d.state();
+    expect(d.state()).toMatchObject({current_state: 'IDLE', is_charging: 0});
+    d.pass(60);
+    expect(d.state()).toMatchObject({current_state: 'IDLE', pose: {x: pose.x, y: pose.y}});
+    const today = await d.rpc<{type: string}[]>(RPC.events, {date: '20260615'});
+    expect(today.at(-1)).toMatchObject({type: 'STATE', state: 'IDLE'});
+    d.act(ACTION.startMowing);
+    d.pass(120);
+    expect(d.state()).toMatchObject({current_state: 'MOWING', current_area: stopped.current_area});
   });
 
   it('skips the area on the way back to where the job stopped', () => {
@@ -484,6 +504,37 @@ describe('the mower around it, for a mock mower', () => {
     expect(m.state()).toMatchObject({current_state: 'IDLE', battery_percentage: 1, emergency: 0});
     expect(m.w.inspect()).toMatchObject({docked: true, away: false, job: null, emergency: 0});
     expect(m.events).toEqual([]);
+  });
+
+  // which way it faces against the way onto the contacts: 1 along it, -1 with its back to the station
+  it.each([
+    ['nose first, out backward', false, 1],
+    ['the Tron tail first, out forward', true, -1],
+  ])('docks %s, the station stays as it is', (_, backsIn, faces) => {
+    const heard: Record<string, string> = {};
+    let now = NOW;
+    const w = createWorld((topic, text) => (heard[topic] = text), {now, timer: false, start: 'docked', backsIn: () => backsIn});
+    const station = () => (JSON.parse(w.retained(TOPIC.map)[0][1]) as MowerMap).docking_stations[0];
+    const {heading, position} = station();
+    const seen: Record<string, number[]> = {};
+    const look = () => {
+      w.tick((now += 250));
+      const {current_state, pose} = JSON.parse(w.retained(TOPIC.robotState)[0][1]);
+      const sent = JSON.parse(heard[TOPIC.position]);
+      expect(sent.heading).toBe(pose.heading);
+      // on the straight before the station (undocking and docking end and start 1 m or more in front of it)
+      if (Math.hypot(pose.x - position.x, pose.y - position.y) < 0.9) (seen[current_state] ??= []).push(Math.cos(pose.heading - heading));
+    };
+    for (let i = 0; i < 20; i++) look();
+    w.published(TOPIC.action, ACTION.startMowing);
+    for (let i = 0; i < 400 && w.inspect().state !== 'MOWING'; i++) look();
+    w.published(TOPIC.action, ACTION.goHome);
+    for (let i = 0; i < 2000 && !w.inspect().docked; i++) look();
+    for (const state of ['IDLE', 'UNDOCKING', 'DOCKING']) {
+      expect(seen[state]?.length, state).toBeGreaterThan(0);
+      for (const c of seen[state]) expect(c, state).toBeCloseTo(faces, 5);
+    }
+    expect(station()).toMatchObject({heading, position});
   });
 
   it('sends its events as they happen', () => {

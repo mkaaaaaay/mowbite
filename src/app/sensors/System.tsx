@@ -1,7 +1,9 @@
 'use client';
 
 import {TempGauge} from '@/components/gauges';
+import NoConnection from '@/components/NoConnection';
 import Sparkline from '@/components/Sparkline';
+import {useOnConnect} from '@/hooks/useOnConnect';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import type {Sample} from '@/hooks/useSensorHistory';
 import {fmt, tr} from '@/lib/i18n';
@@ -33,16 +35,30 @@ function Bar({used, warn}: {used: number; warn?: boolean}) {
 export default function System({history}: {history: Record<string, Sample[] | undefined>}) {
   // undefined: loading, null: not served (no answer yet); a failed call after an answer keeps the last one
   const [sys, setSys] = useState<SystemInfo | null | undefined>(undefined);
+  // with the connection it's asked again at once, an answer from before doesn't count then
+  const [round, setRound] = useState(0);
+  useOnConnect(() => {
+    setSys((last) => last ?? undefined);
+    setRound((n) => n + 1);
+  });
   useEffect(() => {
-    const get = () => void loadSystem(true).then((s) => setSys((last) => s ?? last ?? null));
+    let alive = true;
+    const get = () => void loadSystem(true).then((s) => alive && setSys((last) => s ?? last ?? null));
     get();
     const every = setInterval(get, 30000);
-    return () => clearInterval(every);
-  }, []);
+    return () => {
+      alive = false;
+      clearInterval(every);
+    };
+  }, [round]);
   // on MowBite OS (system.stats) a call that failed is asked again, the container's sentence isn't said there
   const stats = !!useRpcMethods()?.has(RPC.systemStats);
-  if (sys === null && !stats) return <p className={styles.dim}>{tr('Only when MowBite runs as a container on the mower.')}</p>;
-  if (!sys || sys.memTotal === undefined) return <p className={styles.dim}>{tr('loading…')}</p>;
+  if (!sys || sys.memTotal === undefined)
+    return (
+      <NoConnection>
+        <p className={styles.dim}>{sys === null && !stats ? tr('Only when MowBite runs as a container on the mower.') : tr('loading…')}</p>
+      </NoConnection>
+    );
 
   const memUsed = sys.memTotal - (sys.memAvailable ?? 0);
   // the data volume only when it's a disk of its own

@@ -64,7 +64,7 @@ test.describe('sounds', () => {
     await page.goto('/settings/');
     const group = page.locator('#sounds');
     await group.locator('summary').first().click();
-    await expect(group.locator('[data-sound]')).toHaveCount(4);
+    await expect(group.locator('[data-sound]')).toHaveCount(5);
     await expect(page.locator('[data-om-sounds]')).toHaveCount(0);
 
     const start = group.locator('[data-sound="MOWING_START"]');
@@ -73,6 +73,10 @@ test.describe('sounds', () => {
     await expect(start).not.toContainText('STATE MOWING');
     await start.getByRole('button', {name: 'Listen'}).click();
     await expect(start).toContainText('Plays on the mower (2 s).');
+
+    const backwards = group.locator('[data-sound="BACKWARDS_START"]');
+    await expect(backwards).toContainText('Driving backward');
+    await expect(backwards).toContainText('from MowBite OS');
 
     const home = group.locator('[data-sound="DOCKING_START"]');
     await expect(home).toContainText('No sound');

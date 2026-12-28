@@ -1,7 +1,7 @@
 import {dec, tr} from './i18n';
 import {isMowbiteOs, knownSystemInfo, type BladeHeight} from './mowerOs';
 import {mowerFetch, apiBase} from './mowers';
-import {HEIGHT_AT_ONCE_API, OWN_LOGIC, OWN_NAMES_API, PARAM, RPC} from './openmower';
+import {AUTO_CONTINUE_API, HEIGHT_AT_ONCE_API, OWN_LOGIC, OWN_NAMES_API, PARAM, RPC} from './openmower';
 import {FIRST_PASS} from './plannerFields';
 import {callRpc} from './rpc';
 import {forgetImages} from './rpcImage';
@@ -22,8 +22,8 @@ export interface ParamField {
   // the label and help on MowBite OS where they differ
   osLabel?: string;
   osHelp?: string;
-  // the help on MowBite OS from that api on
-  osHelpFrom?: {api: number; help: string};
+  // what differs on MowBite OS from that api on
+  osFrom?: {api: number; words: Pick<ParamField, 'help' | 'choices' | 'same'>};
   type: 'int' | 'double' | 'bool' | 'choice';
   // in the mower's unit
   min?: number;
@@ -35,6 +35,11 @@ export interface ParamField {
   osDef?: number;
   // no effect on MowBite OS, left out there
   osHidden?: boolean;
+  // no effect on MowBite OS before that api, left out there
+  osSince?: number;
+  // a choice's values that do the same as another one on MowBite OS: not offered there, one it has reads like the other
+  osSame?: Record<number, number>;
+  same?: Record<number, number>;
   // shown in: the mower's value times scale, e.g. meters as cm
   unit?: string;
   scale?: number;
@@ -60,7 +65,11 @@ export interface ParamField {
 }
 
 // a value of a choice to offer: up to max, among those offered, and the one it has
-export const choiceShown = (f: ParamField, i: number, value: number) => i === value || (i <= (f.max ?? Infinity) && (f.offered?.includes(i) ?? true));
+export const choiceShown = (f: ParamField, i: number, value: number) =>
+  i === choiceNow(f, value) || (!(i in (f.same ?? {})) && i <= (f.max ?? Infinity) && (f.offered?.includes(i) ?? true));
+// the choice a value stands for, and its words: undefined for a value it doesn't know
+export const choiceNow = (f: ParamField, value: number) => f.same?.[value] ?? value;
+export const choiceText = (f: ParamField, value: number): string | undefined => f.choices?.[choiceNow(f, value)];
 // the question a choice asks before it changes from one value to another, null when it changes right away
 export const choiceQuestion = (f: ParamField, from: number, to: number) => f.confirmChoice?.find((c) => c.when(from, to))?.text ?? null;
 
@@ -82,9 +91,19 @@ export const PARAM_FIELDS: ParamField[] = [
   {key: 'mow_angle_offset_is_absolute', group: 'mowing', label: 'That is the direction itself, for every area', help: "Off: it's added to the direction each area has or the mower picks for it. On: all areas are mowed in that direction, counted from east.", type: 'bool', def: false},
   {key: 'mow_angle_increment', group: 'mowing', label: 'Turn further after every complete mow', help: 'Added each time all areas are done, so the lanes run another way next time. 0 keeps the direction.', type: 'double', min: 0, max: 180, def: 0, unit: '°', step: 5},
 
-  {key: 'rain_mode', group: 'auto', label: 'When the rain sensor is wet', type: 'choice', def: 0, osDef: 1, choices: ['Keep mowing', 'Go home', 'Go home and wait until dry', 'Pause automatic mode']},
-  {key: 'rain_delay_minutes', group: 'auto', label: 'Wait after the rain', help: 'With "wait until dry": how long it has to be dry before it mows on.', type: 'int', min: 30, max: 1440, def: 30, unit: 'min', step: 10},
+  {key: 'rain_mode', group: 'auto', label: 'When the rain sensor is wet', type: 'choice', def: 0, osDef: 1, osSame: {2: 1, 3: 1}, choices: ['Keep mowing', 'Go home', 'Go home and wait until dry', 'Pause automatic mode'], osFrom: {api: AUTO_CONTINUE_API, words: {same: {2: 1}, choices: ['Keep mowing', 'Go home, continue once dry', 'Go home, continue once dry', 'Go home and stay there']}}},
+  {key: 'rain_delay_minutes', group: 'auto', label: 'Wait after the rain', help: 'With "wait until dry": how long it has to be dry before it mows on.', osHelp: 'How long the rain sensor has to stay dry before the mower continues on its own.', type: 'int', min: 30, max: 1440, def: 30, unit: 'min', step: 10, osSince: AUTO_CONTINUE_API},
   {key: 'rain_check_seconds', group: 'auto', label: 'Rain counts after', help: 'The sensor has to be wet for this long without a break.', type: 'int', min: 20, max: 300, def: 20, unit: 's', step: 10},
+  // after going home for the battery, rain or heat; only while its schedule may start the mower (ParamRow)
+  {
+    key: 'auto_continue',
+    group: 'auto',
+    label: 'Continue mowing on its own',
+    help: 'After charging, rain, or cooling down, the mower continues the unfinished job. It gives a 10-second warning before starting. After sunset, it only sets off if the schedule allows it. After an emergency stop, a restart, or if you sent it home, it waits for you.',
+    type: 'bool',
+    def: true,
+    reported: true,
+  },
   // off: it mows on after sunset, DOCKING DARK never comes (masterplan 3.1a, O11)
   {
     key: 'dock_at_sunset',
@@ -96,14 +115,14 @@ export const PARAM_FIELDS: ParamField[] = [
     reported: true,
     confirmOff: 'Turn it off? It then mows on into the night, when hedgehogs and other animals are out.',
   },
-  {key: 'automatic_mode', group: 'auto', label: 'Starting by itself', help: "OpenMower's own automatic mode, separate from MowBite's schedule. If you use the schedule, leave it on manual, otherwise both start the mower.", osHidden: true, type: 'choice', def: 0, choices: ['Manual: only when started', 'Semi-automatic: after a start it mows the whole map, charging in between', 'Automatic: mows whenever it can'], confirmChoice: [{text: 'Change it? The mower then sets off again by itself, even when nobody is around.', when: (from, to) => to > 0 && to !== from}]},
+  {key: 'automatic_mode', group: 'auto', label: 'Automatic mode', help: 'This lets OpenMower start the mower on its own, separate from MowBite\'s schedule. If you use the schedule, leave it on "Manual". Otherwise, both will start the mower.', osHidden: true, type: 'choice', def: 0, choices: ['Manual: only when started', 'Semi-automatic: after a start it mows the whole map, charging in between', 'Automatic: mows whenever it can'], confirmChoice: [{text: 'Change it? The mower then sets off again by itself, even when nobody is around.', when: (from, to) => to > 0 && to !== from}]},
 
   {key: 'gps_timeout', group: 'gps', label: 'Mows on without a fix for 10 s plus', help: "After the fix is lost, OpenMower still takes it as good for 10 s, then the mower drives on for this long on wheel odometry, the blade still on: with 10 s for about 20 s. Then it stops with the blade off and waits for the fix.", osLabel: 'Docking waits for a good position for', osHelp: 'Mowing pauses as soon as the position is bad. Docking waits this long for a good position, then it gives up.', type: 'double', min: 0, max: 60, def: 10, osMin: 1, unit: 's', step: 1},
   {key: 'max_position_accuracy', group: 'gps', label: 'Required GPS accuracy', help: "OpenMower's max_position_accuracy: a position less accurate than this counts as no fix. An RTK fix is within a few cm.", osHelp: 'A position less accurate than this counts as no fix. An RTK fix is within a few cm.', type: 'double', min: 0.01, max: 1, def: 0.2, osMax: 0.3, osDef: 0.1, unit: 'cm', scale: 100, step: 1},
   {key: 'gps_wait_time', group: 'gps', label: 'Wait after the fix is back', type: 'double', min: 0, max: 60, def: 10, unit: 's', step: 1},
 
   {key: 'docking_approach_distance', group: 'docking', label: 'Approach in a straight line from', help: 'How far in front of the dock the mower lines up before it drives in.', type: 'double', min: 0, max: 5, def: 1.5, osMin: 0.5, osMax: 2, unit: 'm', step: 0.1},
-  {key: 'docking_distance', group: 'docking', label: 'Drives in at most this far', help: 'How far it drives forward looking for the charging contacts.', type: 'double', min: 0, max: 100, def: 2, unit: 'm', step: 0.1},
+  {key: 'docking_distance', group: 'docking', label: 'Drives in at most this far', help: 'How far it drives forward looking for the charging contacts.', type: 'double', min: 0, max: 100, def: 2, unit: 'm', step: 0.1, osHidden: true},
   {key: 'docking_retry_count', group: 'docking', label: 'Retries when docking', help: 'How often it backs out and tries again before it gives up.', type: 'int', min: 0, max: 50, def: 4, osMax: 5},
   // MowBite OS only (api 96), what it learned is under it (DockLearned)
   {
@@ -119,7 +138,7 @@ export const PARAM_FIELDS: ParamField[] = [
 
   {key: 'motor_hot_temperature', group: 'motor', label: 'Too hot to mow from', help: 'The mow motor pauses and the mower goes home.', type: 'double', min: 20, max: 150, def: 70, unit: '°C', step: 1},
   {key: 'motor_cold_temperature', group: 'motor', label: 'Cool enough again at', type: 'double', min: 20, max: 150, def: 40, unit: '°C', step: 1},
-  {key: 'mow_height_mm', group: 'motor', label: 'Cutting height', help: "Applies from the next start of the blade. 0 is the mower's own height.", osHelpFrom: {api: HEIGHT_AT_ONCE_API, help: "Applies at once, also while the blade runs. 0 is the mower's own height."}, type: 'int', min: 0, max: 150, def: 0, unit: 'mm', step: 1, bladeHeight: true},
+  {key: 'mow_height_mm', group: 'motor', label: 'Cutting height', help: "Applies from the next start of the blade. 0 is the mower's own height.", osFrom: {api: HEIGHT_AT_ONCE_API, words: {help: "Applies at once, also while the blade runs. 0 is the mower's own height."}}, type: 'int', min: 0, max: 150, def: 0, unit: 'mm', step: 1, bladeHeight: true},
   // MowBite OS only, for its incidents
   {
     key: 'journal_enabled',
@@ -137,7 +156,7 @@ export const PARAM_FIELDS: ParamField[] = [
     label: 'Obstacles the sensors see',
     help: 'Show: they appear on the map with what the mower did, and it mows on as before. Stop: it stands with the blade off while one is in the way and goes on once the place is free. Drive around: like Stop, but an object that stands still is driven around with the blade on, the circle around it stays unmowed. For people and animals it always stops. Only what this mower can do is offered.',
     type: 'choice',
-    def: 0,
+    def: 3,
     choices: ['Off', 'Show on the map', 'Stop for them', 'Drive around them'],
     // what stops it for people and animals taken away, and driving around with the blade on instead of standing
     confirmChoice: [
@@ -199,15 +218,16 @@ export const PARAM_FIELDS: ParamField[] = [
 ];
 
 export const paramField = (key: string) => PARAM_FIELDS.find((f) => f.key === key);
-// the field with MowBite OS's range, default and help (of its api) on it
+// the field with MowBite OS's range, default and words (of its api) on it
 export const onOs = (f: ParamField, os: boolean, api = 0): ParamField =>
-  os ? {...f, label: f.osLabel ?? f.label, help: osHelp(f, api) ?? f.help, min: f.osMin ?? f.min, max: f.osMax ?? f.max, def: f.osDef ?? f.def} : f;
-const osHelp = (f: ParamField, api: number) => (f.osHelpFrom && api >= f.osHelpFrom.api ? f.osHelpFrom.help : f.osHelp);
+  os
+    ? {...f, label: f.osLabel ?? f.label, help: f.osHelp ?? f.help, min: f.osMin ?? f.min, max: f.osMax ?? f.max, def: f.osDef ?? f.def, same: f.osSame, ...(f.osFrom && api >= f.osFrom.api && f.osFrom.words)}
+    : f;
 // the ones this mower has, none of the reported ones before its params came
 export const paramShown = (f: ParamField, params: Record<string, unknown>) => !f.reported || paramName(f.key) in params;
 // the fields of a group this mower has
-export const groupFields = (group: ParamGroup, params: Record<string, unknown>, os: boolean) =>
-  PARAM_FIELDS.filter((f) => f.group === group && paramShown(f, params) && !(os && f.osHidden));
+export const groupFields = (group: ParamGroup, params: Record<string, unknown>, os: boolean, api: number) =>
+  PARAM_FIELDS.filter((f) => f.group === group && paramShown(f, params) && !(os && (f.osHidden || api < (f.osSince ?? 0))));
 // a cutting height inside what the mower sets, 0 stays its own
 export const fitHeight = (mm: number, b: BladeHeight) => (mm === 0 ? 0 : Math.min(b.max_mm, Math.max(b.min_mm, mm)));
 export const paramName = (key: string) => PARAM.mowerLogic(key);
@@ -222,6 +242,11 @@ export function paramValue(params: Record<string, unknown>, f: ParamField): numb
   if (f.type === 'bool') return typeof v === 'boolean' ? v : typeof v === 'number' ? v !== 0 : (f.def as boolean);
   return typeof v === 'number' ? v : (f.def as number);
 }
+// what the mower does when it rains, undefined for a value this app doesn't know
+export const rainText = (params: Record<string, unknown>, os: boolean, api: number): string | undefined => {
+  const f = onOs(paramField('rain_mode')!, os, api);
+  return choiceText(f, paramValue(params, f) as number);
+};
 
 // a value that doesn't go with the others the mower has: the mow motor's "too hot" has to be above "cool again", or it
 // pauses and goes on in turns (MowBite OS turns that down itself, OpenMower takes it)

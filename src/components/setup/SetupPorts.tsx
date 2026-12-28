@@ -97,13 +97,10 @@ export function SetupPorts() {
 
   return (
     <section className={styles.card} data-ports>
-      <button type="button" className={styles.head} aria-expanded={open} onClick={toggle}>
+      <button type="button" className={styles.head} data-flat="line" data-fold aria-expanded={open} onClick={toggle}>
         <span>
           <b>{tr('Serial ports')}</b>
           <span>{tr('What is plugged in and what it sends')}</span>
-        </span>
-        <span className={styles.fold} aria-hidden>
-          ▾
         </span>
       </button>
       {open && (
@@ -116,7 +113,7 @@ export function SetupPorts() {
             </p>
           )}
           {ports && (ports.ports.length ? <ul className={styles.ports}>{ports.ports.map(row)}</ul> : <p className={styles.dim}>{tr('The mower has no serial ports.')}</p>)}
-          <button type="button" className={styles.reload} disabled={loading || !!listening} onClick={load}>
+          <button type="button" className={styles.reload} data-flat="tall" disabled={loading || !!listening} onClick={load}>
             {loading ? tr('connecting…') : tr('Read the ports again')}
           </button>
         </>

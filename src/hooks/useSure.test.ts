@@ -1,29 +1,13 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {newPage, rendered} from '@/test/hooks';
 import {useSure} from './useSure';
 
-// the hook outside react: its state and refs kept between calls in the order it asks for them, like a component's
-const hooks = vi.hoisted(() => ({slots: [] as unknown[], at: 0}));
-vi.mock('react', () => ({
-  useState: (init: unknown) => {
-    const i = hooks.at++;
-    if (!(i in hooks.slots)) hooks.slots[i] = init;
-    return [hooks.slots[i], (v: unknown) => (hooks.slots[i] = typeof v === 'function' ? v(hooks.slots[i]) : v)];
-  },
-  useRef: (init: unknown) => {
-    const i = hooks.at++;
-    if (!(i in hooks.slots)) hooks.slots[i] = {current: init};
-    return hooks.slots[i];
-  },
-}));
-const render = () => {
-  hooks.at = 0;
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- react is replaced above, each call is one render
-  return useSure();
-};
+vi.mock('react', async () => (await import('@/test/hooks')).react);
+const render = () => rendered(useSure);
 
 afterEach(() => {
   vi.useRealTimers();
-  hooks.slots = [];
+  newPage();
 });
 
 describe('two taps to be sure', () => {

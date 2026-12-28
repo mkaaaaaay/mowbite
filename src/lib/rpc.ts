@@ -1,5 +1,9 @@
 import {withPassword} from './auth/ask';
+import {awayRefusal, NOT_FROM_AWAY} from './away';
+import {keyAwaited, onKeySettled} from './auth/access';
 import {boxNeeded, confirmed} from './auth/login';
+import {noteCall} from './callLog';
+import {homeHolds, homeStore, OTHER_MOWER} from './homeMower';
 import {appBranch, getMqttClient, mqtt5, onTopic, responseTopic, withPrefix} from './mqttClient';
 import {RPC, TOPIC} from './openmower';
 
@@ -22,10 +26,29 @@ export class RpcError extends Error {
   }
 }
 
+// connected, but this call has to wait: this device's key waits for the mower to show that it knows it, or it isn't told yet
+// which mower answers. onSettled: either may be over
+const notYet = (body: string) => keyAwaited() || homeHolds(TOPIC.rpcRequest, body) === 'unsure';
+function onSettled(l: () => void) {
+  const offs = [onKeySettled(l), homeStore.subscribe(l)];
+  return () => offs.forEach((off) => off());
+}
+
+// a call that doesn't go out now: over the second address as the mower would refuse it, at home to another mower or before
+// it's told which one it is. null when it does
+export function heldError(method: string, body: string): RpcError | null {
+  const at = homeHolds(TOPIC.rpcRequest, body);
+  if (at) return at === 'other' ? new RpcError(method, 'held', OTHER_MOWER) : new RpcError(method, 'timeout', 'offline');
+  const no = awayRefusal(method, body);
+  if (!no) return null;
+  return no === 'home_only' ? new RpcError(method, -32600, 'only at home', {event: 'REQUEST_REFUSED', reason: 'HOME_ONLY'}) : new RpcError(method, 'held', NOT_FROM_AWAY);
+}
+
 // a call the mower doesn't know, e.g. another OpenMower version
 export const isMissingMethod = (e: unknown) => e instanceof RpcError && e.code === -32601;
-// MowBite OS turned a map down, another one was stored after the one the app last read
-export const mapChanged = (e: unknown) => e instanceof RpcError && e.code === -32001 && e.method === RPC.replaceMap;
+// MowBite OS turned a map or the answer for a part of it down, another map was stored after the one the app last read
+export const mapChanged = (e: unknown) =>
+  e instanceof RpcError && e.code === -32001 && [RPC.replaceMap, RPC.mapFrameConfirm, RPC.mapBackupRestore].some((m) => m === e.method);
 
 // each copy of the app counts its calls after a random name of its own: two phones, two tabs, a page and the app all
 // hear the same answers, and another one's answer must not count for a call of this one (a map saved by nobody)
@@ -184,7 +207,7 @@ let reasked = 0;
 export async function callRpc<T = unknown>(method: string, params: unknown[] | object = [], timeoutMs = 10000): Promise<T> {
   if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
   if (unavailable(await rpcMethods(), method)) throw new RpcError(method, -32601, 'Method not found');
-  return send<T>(method, params, timeoutMs).catch((e) => {
+  return send<T>(method, params, timeoutMs, {again: AGAIN.has(method)}).catch((e) => {
     if (e instanceof RpcError && e.listed && Date.now() - reasked >= REASK_MS) {
       reasked = Date.now();
       askMethodsAgain();
@@ -199,9 +222,10 @@ export const MAX_RPC_BYTES = 1_900_000;
 
 // calls that set a whole state (the map, parameters), sent twice they leave the same: the connection dropping before
 // their answer sends them again once it's back, the call or its answer may have gone with it (a map save at the station
-// over a weak wifi, the app reconnecting the same second). the others aren't sent twice, the planner's settings neither:
-// waited for up to ten minutes, a second phone's change meanwhile would be overwritten
-const AGAIN = new Set<string>([RPC.replaceMap, RPC.setParams, RPC.plannerAngleReset]);
+// over a weak wifi, the app reconnecting the same second). the planner's settings and plans too, they're only read and
+// waited for a minute and more. the others aren't sent twice, a change of the planner's settings neither: waited for up
+// to ten minutes, a second phone's change meanwhile would be overwritten. one sent as a command never is
+const AGAIN = new Set<string>([RPC.replaceMap, RPC.setParams, RPC.plannerAngleReset, RPC.plannerSettings, RPC.plannerPlan]);
 
 // A command to the mower as a call (MowBite OS, masterplan App ↔ OS): never sent again by itself and never waiting for
 // the connection, a start that went out minutes later would drive off then. an answer after the time still comes to
@@ -211,8 +235,8 @@ export const LATE_MS = 60000;
 // with MowBite OS's login set, the calls that carry secrets go only in the box of a confirmation (lib/auth/login)
 export function callCommand<T = unknown>(method: string, params: object, timeoutMs: number, late?: (answer: T | RpcError) => void): Promise<T> {
   if (boxNeeded(method)) return withPassword(method, () => confirmed<T>(method, params, timeoutMs));
-  if (!getMqttClient().connected) return Promise.reject(new RpcError(method, 'timeout', 'offline'));
-  return send<T>(method, params, timeoutMs, late);
+  if (!getMqttClient().connected || notYet(JSON.stringify({method}))) return Promise.reject(new RpcError(method, 'timeout', 'offline'));
+  return send<T>(method, params, timeoutMs, {late});
 }
 
 // A stop (blade off, the end of a drive) like a command, but offline it waits for the connection within its time: a stop
@@ -227,17 +251,16 @@ export function callStop<T = unknown>(method: string, params: object, timeoutMs:
 export async function callApp<T = unknown>(method: string, params: object, timeoutMs: number): Promise<T> {
   const via = (await appMethods())?.has(method) ? appBranch() : null;
   if (!via) throw new RpcError(method, -32601, 'Method not found');
-  if (!getMqttClient().connected) throw new RpcError(method, 'timeout', 'offline');
+  if (!getMqttClient().connected || notYet(JSON.stringify({method}))) throw new RpcError(method, 'timeout', 'offline');
   listenOn(via.response);
-  return send<T>(method, params, timeoutMs, undefined, via);
+  return send<T>(method, params, timeoutMs, {via});
 }
 
 function send<T>(
   method: string,
   params: unknown[] | object,
   timeoutMs: number,
-  late?: (answer: T | RpcError) => void,
-  via?: {request: string; response: string},
+  {late, via, again}: {late?: (answer: T | RpcError) => void; via?: {request: string; response: string}; again?: boolean} = {},
 ): Promise<T> {
   ensureListening();
   const id = `${instance}-${nextId++}`;
@@ -247,9 +270,18 @@ function send<T>(
   const bytes = body.length > MAX_RPC_BYTES / 3 ? new TextEncoder().encode(body).length : body.length;
   if (bytes > MAX_RPC_BYTES) return Promise.reject(new RpcError(method, 'too_large', String(bytes)));
 
-  return new Promise<T>((resolve, reject) => {
+  const note = noteCall(method);
+  const answered = new Promise<T>((resolve, reject) => {
     // with MQTT 5 the answer is asked to this client's topic alone (the connection it goes out on counts)
     const publish = () => {
+      // (looked at when it goes out: the connection it waited for can be the one from away)
+      const no = heldError(method, body);
+      if (no) {
+        const refused = pending.get(id);
+        pending.delete(id);
+        return refused?.reject(no);
+      }
+      note.sent();
       const own = via?.response ?? (mqtt5() ? responseTopic() : null);
       c.publish(withPrefix(via?.request ?? TOPIC.rpcRequest), body, own ? {properties: {responseTopic: withPrefix(own)}} : {});
     };
@@ -257,16 +289,29 @@ function send<T>(
     // reported as failed can't happen later after all. subscribed again first, the answer could beat the
     // subscription right after a reconnect
     const topics = [TOPIC.rpcResponse, ...(responseTopic() ? [responseTopic()!] : [])].map(withPrefix);
-    const onConnect = () => c.subscribe(topics, () => pending.has(id) && publish());
-    // (every failed try to connect again closes once more, it still goes out once)
-    const onClose = () => {
-      c.off('connect', onConnect);
-      c.once('connect', onConnect);
+    let stopWaiting = () => {};
+    const wait = () => {
+      stopWaiting();
+      let waiting = true;
+      const look = () => {
+        if (!waiting || !c.connected || notYet(body)) return;
+        stopWaiting();
+        // (the connection can end before the SUBACK)
+        c.subscribe(topics, () => pending.has(id) && (c.connected && !notYet(body) ? publish() : wait()));
+      };
+      c.on('connect', look);
+      // (once everybody has heard: as a connection starts, the key's wait is set right after)
+      const off = onSettled(() => queueMicrotask(look));
+      stopWaiting = () => {
+        waiting = false;
+        c.off('connect', look);
+        off();
+      };
     };
     const done = () => {
       clearTimeout(timer);
-      c.off('connect', onConnect);
-      c.off('close', onClose);
+      stopWaiting();
+      c.off('close', wait);
     };
     const timer = setTimeout(() => {
       pending.delete(id);
@@ -293,8 +338,14 @@ function send<T>(
       },
     });
 
-    if (AGAIN.has(method)) c.on('close', onClose);
-    if (c.connected) publish();
-    else c.once('connect', onConnect);
+    // (every failed try to connect again closes once more, it still goes out once)
+    if (again) c.on('close', wait);
+    if (c.connected && !notYet(body)) publish();
+    else wait();
   });
+  answered.then(
+    () => note.end('ok'),
+    (e: RpcError) => note.end(e.code),
+  );
+  return answered;
 }

@@ -1,11 +1,20 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {describe, expect, it} from 'vitest';
+import {afterAll, describe, expect, it} from 'vitest';
 import {chargeSamples, fullCharges, parseBattery, parseLevel} from './battery';
 // docker/battery.awk with the names from openmower.sh, as in the container
 const AWK_SH = ['-c', '. ./docker/openmower.sh && exec awk -f docker/battery.awk'];
+// in memory where there is some: awk appends to its files line by line, beside other writes to the disk 50 times slower
+const TMP = existsSync('/dev/shm') ? '/dev/shm' : tmpdir();
+const made: string[] = [];
+const tempDir = () => {
+  const d = mkdtempSync(join(TMP, 'battery-'));
+  made.push(d);
+  return d;
+};
+afterAll(() => made.forEach((d) => rmSync(d, {recursive: true, force: true})));
 
 describe('battery', () => {
   const cycles = parseBattery(
@@ -35,7 +44,7 @@ describe('battery', () => {
 const AWK = {timeout: 30_000};
 describe('what the container writes', AWK, () => {
   const run = (input: string) => {
-    const out = join(mkdtempSync(join(tmpdir(), 'battery-')), 'battery.log');
+    const out = join(tempDir(), 'battery.log');
     spawnSync('sh', AWK_SH, {input, env: {...process.env, LC_ALL: 'C', OUT: out, STATE: ''}});
     return existsSync(out) ? readFileSync(out, 'utf8') : '';
   };
@@ -61,7 +70,7 @@ describe('what the container writes', AWK, () => {
     const jump = 1001 + 3 * 86400;
     expect(run(start + line(jump, 'om_charge_current', 0.9) + line(jump + 1, 'om_v_battery', 29) + line(jump + 2, 'om_charge_state', 'Done'))).not.toContain('charge');
     // Done first, then the voltage: the next Done ends it
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const env = {...process.env, LC_ALL: 'C', OUT: join(d, 'battery.log'), STATE: join(d, 'state')};
     spawnSync('awk', ['-f', 'docker/battery.awk'], {input: start + line(1100, 'om_charge_current', 0.9), env});
     spawnSync('awk', ['-f', 'docker/battery.awk'], {input: line(1200, 'om_charge_state', 'Done') + line(1201, 'om_v_battery', 29) + line(1202, 'om_charge_state', 'Done'), env});
@@ -77,7 +86,7 @@ describe('what the container writes', AWK, () => {
 
 // what the battery's capacity is read from: HEALTH, STATE across a restart and the traces of the charges
 describe('battery health', AWK, () => {
-  const dir = () => mkdtempSync(join(tmpdir(), 'battery-'));
+  const dir = () => tempDir();
   const awk = (d: string, input: string, env: Record<string, string> = {}) =>
     spawnSync('sh', AWK_SH, {
       input,
@@ -295,7 +304,7 @@ describe('battery level', AWK, () => {
   const limits = (empty: number, full: number) =>
     `0 sensor_infos/json [{"sensor_id":"om_v_battery","has_min_max":true,"min_value":${empty},"max_value":${full}}]\n`;
   const board = (b: string) => `0 params/json {"/ll/bind_ip":"0.0.0.0","/ll/board":"${b}","/ll/services/power/battery_full_voltage":28.2}\n`;
-  const level = (input: string, d = mkdtempSync(join(tmpdir(), 'battery-')), state = '', prefix = '') => {
+  const level = (input: string, d = tempDir(), state = '', prefix = '') => {
     spawnSync('sh', AWK_SH, {
       input,
       env: {...process.env, LC_ALL: 'C', OUT: join(d, 'battery.log'), STATE: state, LEVEL: join(d, 'level'), MOWER_MQTT_PREFIX: prefix},
@@ -342,7 +351,7 @@ describe('battery level', AWK, () => {
   });
 
   it("doesn't go up while not charging", () => {
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const mown = infos + span(1, 600, () => 26.6, mowing);
     const before = level(mown, d)!.pct;
     // the blade stops on the way home, the voltage comes back by more than the blade took
@@ -380,7 +389,7 @@ describe('battery level', AWK, () => {
   });
 
   it('keeps it across a restart, after 10 minutes without it it starts from the voltage again', () => {
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const state = join(d, 'state');
     const first = level(infos + span(1, 600, () => 26.6, mowing), d, state)!.pct;
     // back 5 minutes later, standing: the voltage came back, the level stays
@@ -398,7 +407,7 @@ describe('battery level', AWK, () => {
   });
 
   it('keeps what it showed when it comes back during the same charge', () => {
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const state = join(d, 'state');
     const first = level(infos + span(1, 600, () => 26.9, mowing) + span(600, 1200, () => 28.3, cc), d, state)!;
     expect(first.how).toBe('charging');
@@ -453,7 +462,7 @@ describe('battery level', AWK, () => {
       [24.5, 25.9],
       [28, 28.4],
     ]) {
-      const d = mkdtempSync(join(tmpdir(), 'battery-'));
+      const d = tempDir();
       const input = limits(empty, full) + span(1, 60, () => 26, cc) + line(60, 'om_charge_state', 'Done');
       expect(level(input, d)).toBeNull();
       expect(readFileSync(join(d, 'battery.log'), 'utf8')).toMatch(/^charge 2 60 /);
@@ -480,7 +489,7 @@ describe('battery level', AWK, () => {
     done(h6 + 1500, h6 + 1620, () => 28.27);
 
   it('goes down at Done as fast as the last time the mower stood there until the charger topped it up', () => {
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const state = join(d, 'state');
     // 6 hours at Done, the voltage down from 28.27 to 27.6 V (about 82 %): 3 % an hour
     expect(level(cycle(true), d, state)).toMatchObject({pct: 100, how: 'full'});
@@ -493,19 +502,19 @@ describe('battery level', AWK, () => {
 
   it("doesn't learn it from a Done it didn't see come", () => {
     // MowBite came up while the charger said Done already: the hours since Done aren't known
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const state = join(d, 'state');
     level(cycle(false), d, state);
     expect(level(infos + done(h6 + 1620, 9.5 * 3600, () => 28.1), d, state)).toMatchObject({pct: 100, how: 'full'});
     // nor after an hour without it, a top up may have gone by
-    const d2 = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d2 = tempDir();
     const state2 = join(d2, 'state');
     level(cycle(true), d2, state2);
     expect(level(infos + done(9 * 3600, 10 * 3600, () => 28.1), d2, state2)).toMatchObject({pct: 100, how: 'full'});
   });
 
   it('starts from the charge after an hour without it, another charge may have begun', () => {
-    const d = mkdtempSync(join(tmpdir(), 'battery-'));
+    const d = tempDir();
     const state = join(d, 'state');
     level(infos + span(1, 600, () => 26.9, mowing) + span(600, 1200, () => 28.3, cc), d, state);
     // 6 hours later charging from low again

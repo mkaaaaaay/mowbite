@@ -69,7 +69,7 @@ const OS_CARDS: [string, string, string?][] = [
   [
     'The result',
     'Each value next to the one set now, with how far it changes and how sure it is. Only values the mower trusts and accepts can be checked, big changes you check yourself. The mower saves what you apply as its dimensions. You can revert to the earlier values until the next drive.',
-    'If the dimensions were changed after a drive, its values no longer fit: drive again. In the setup its step gets a check mark once you apply values or keep the dimensions on purpose, a new drive opens it again.',
+    'If the dimensions were changed after a drive, its values no longer fit: drive again. In the setup its step gets a checkmark once you apply values or keep the dimensions on purpose, a new drive opens it again.',
   ],
   [
     'Values that stay fixed',
@@ -102,7 +102,7 @@ function OsGuide() {
             {more && <p className={styles.dim}>{tr(more)}</p>}
           </section>
         ))}
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>
@@ -325,7 +325,7 @@ export default function CalibrationGuidePage() {
           </p>
         </section>
 
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>

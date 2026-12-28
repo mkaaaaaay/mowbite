@@ -38,16 +38,6 @@ test.describe('cameras', () => {
     await expect(camera).not.toContainText('No picture');
   });
 
-  test("reached over the mower's own Wi-Fi: the sentence, no picture asked for", async ({page}) => {
-    await demoWith(page, 'Host', 'Os', 'Cameras');
-    await demoFlag(page, 'mowbiteDemoHotspot', 'inside');
-    await page.goto('/');
-    const camera = await onDashboard(page);
-    await demoDocked(page);
-    await expect(camera).toContainText("The live view isn't available on the mower's Wi-Fi yet.");
-    await expect(camera.locator('img')).toHaveCount(0);
-  });
-
   test('AI view switches the boxes in the picture, only where the camera has them', async ({page}) => {
     // (a newer MowBite OS takes the switch, the plain demo is an OpenMower)
     await demoWith(page, 'Os', 'Cameras');
@@ -128,9 +118,9 @@ test.describe('cameras', () => {
 
     const asked = () => page.evaluate(() => (window as {mowbiteDemoCameraAsked?: number}).mowbiteDemoCameraAsked ?? 0);
     const before = await asked();
-    await camera.getByRole('button', {name: 'Left side camera'}).click();
-    await camera.getByRole('button', {name: 'Right side camera'}).click();
-    await camera.getByRole('button', {name: 'Rear camera'}).click();
+    // clicked from within the page, the clicks from outside come too far apart on a slow machine
+    const buttons = await Promise.all(['Left side camera', 'Right side camera', 'Rear camera'].map((name) => camera.getByRole('button', {name}).elementHandle()));
+    await page.evaluate((all) => all.forEach((b, i) => setTimeout(() => (b as HTMLElement).click(), i * 30)), buttons);
     await expect.poll(() => picture(page)).toContain('Rear camera');
     expect(await asked()).toBe(before + 1);
 

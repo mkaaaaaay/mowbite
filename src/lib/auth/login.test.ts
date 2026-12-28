@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {sha256} from '@noble/hashes/sha2.js';
 import {fromB64url, toB64url} from '../base64';
-import {boxKeys, open, seal} from './box';
+import {boxKeys, mowerMac, open, seal} from './box';
 import srpVectors from './srp_vectors.json';
 
 // the app's half of the login against a mower that answers with the vectors of MowBite OS (first vector: its a, B, m1, m2, K)
@@ -13,6 +13,8 @@ let calls: Call[];
 let answer: (c: Call) => {result?: unknown; error?: unknown} | null;
 let stored: Map<string, unknown>;
 let reconnects: number;
+// the access the next connection over the second address was given
+let proved: unknown[];
 let heard: typeof status | null;
 const handlers = new Map<string, (p: Buffer, t?: string, retained?: boolean) => void>();
 // where the accesses for the address are kept
@@ -69,6 +71,7 @@ const load = async () => {
     withPrefix: (t: string) => t,
     brokerKey: () => 'ws://mower:9001|',
     connectAgain: () => reconnects++,
+    connectProved: (a: unknown) => proved.push(a),
     onTopic: (t: string, h: (p: Buffer, t?: string, retained?: boolean) => void) => (handlers.set(t, h), () => {}),
     topicStore: () => ({get: () => heard, start: () => {}}),
   }));
@@ -94,6 +97,7 @@ beforeEach(() => {
   listeners.clear();
   stored = new Map();
   reconnects = 0;
+  proved = [];
   heard = status;
   handlers.clear();
 });
@@ -652,5 +656,105 @@ describe("the mower's clock", () => {
     expect(secondsLeft(until)).toBe(120);
     handlers.get('mowbite/auth/status')!(Buffer.from(JSON.stringify({t: mowerNow + 60})), 'mowbite/auth/status', false);
     expect(secondsLeft(until)).toBe(60);
+  });
+});
+
+describe('the login over the second address', () => {
+  const mine = {mower_id: 'm1', user: 'd-abcde12345', key: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8', device_id: 'abcde12345'};
+  const address = {host: '100.101.102.103', wsPort: 9002, mowerId: 'm1'};
+  const salt = new Uint8Array(12).fill(7);
+  const says = (state: string, mower_id = 'm1') => Buffer.from(JSON.stringify({schema: 1, mower_id, state}));
+  // the mower's answer to auth.mower_proof, made with this key
+  const proves = (key: string, over: object = {}) => (c: Call) => (c.method === 'auth.mower_proof' ? {result: {salt: toB64url(salt), rounds: 1, proof: mowerMac(key, salt, 'm1', String(c.params.user), String(c.params.nonce)), ...over}} : null);
+  const from = async (access: object | null = mine, where: object = address) => {
+    if (access) stored.set(KEPT, {last: 'm1', list: [access]});
+    const l = await load();
+    const [{awayStore, setAway}, {accessConnected}] = [await import('../away'), await import('./access')];
+    setAway({address: where as typeof address, who: 'known'});
+    accessConnected(null);
+    return {l, setAway, accessConnected, login: () => awayStore.get()?.login};
+  };
+  const methods = () => calls.map((c) => c.method);
+  const settled = () => vi.waitFor(() => expect(calls.length).toBeGreaterThan(0)).then(() => new Promise((d) => setTimeout(d, 0)));
+
+  it("this device's key goes there only after the mower showed that it knows it", async () => {
+    answer = proves(mine.key);
+    const {l, login} = await from();
+    l.parseStatus(says('set'));
+    expect([login(), proved]).toEqual(['asking', []]);
+    await settled();
+    expect(proved).toEqual([mine]);
+    expect(calls[0]).toMatchObject({topic: 'mowbite/auth/request', method: 'auth.mower_proof', params: {user: mine.user}});
+    expect(String(calls[0].params.nonce)).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(calls)).not.toContain(mine.key);
+  });
+  it('one that does not know it is refused, and asked once on a connection', async () => {
+    for (const answers of [proves('another key'), proves(mine.key, {rounds: 2}), proves(mine.key, {proof: 'AAAA'}), () => ({result: null})]) {
+      calls = [];
+      answer = answers;
+      const {l, login} = await from();
+      l.parseStatus(says('set'));
+      await settled();
+      l.parseStatus(says('set'));
+      expect([login(), proved, methods()]).toEqual(['refused', [], ['auth.mower_proof']]);
+    }
+  });
+  it('an older MowBite OS without the call is not asked again, one that did not answer is', async () => {
+    answer = () => ({error: {code: -32601, message: 'not found', data: {reason: 'INVALID'}}});
+    const old = await from();
+    old.l.parseStatus(says('set'));
+    await settled();
+    expect([old.login(), proved, calls.length]).toEqual([undefined, [], 1]);
+    vi.useFakeTimers();
+    answer = () => null;
+    calls = [];
+    const {l, login} = await from();
+    l.parseStatus(says('set'));
+    await vi.advanceTimersByTimeAsync(10000);
+    expect([login(), calls.length]).toEqual([undefined, 1]);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect([login(), calls.length]).toEqual(['asking', 2]);
+  });
+  it('asks nothing with the login off, without an access, on OpenMower or of another mower', async () => {
+    answer = proves(mine.key);
+    for (const [access, state, where] of [
+      [mine, 'open', address],
+      [mine, 'unset', address],
+      [null, 'set', address],
+      [{...mine, mower_id: 'm2'}, 'set', address],
+      [mine, 'set', {...address, wsPort: 9001}],
+    ] as const) {
+      stored.clear();
+      const {l, login} = await from(access, where);
+      l.parseStatus(says(state));
+      expect([login(), calls]).toEqual([undefined, []]);
+    }
+  });
+  it('a status from there never takes the access away', async () => {
+    const {l} = await from();
+    for (const [state, id] of [['open', 'm1'], ['unset', 'm1'], ['set', 'm2'], ['open', 'm2']]) l.parseStatus(says(state, id));
+    expect(stored.get(KEPT)).toEqual({last: 'm1', list: [mine]});
+    expect(reconnects).toBe(0);
+  });
+  it('an answer that comes after the connection changed counts for nothing', async () => {
+    answer = proves(mine.key);
+    const {l, accessConnected} = await from();
+    l.parseStatus(says('set'));
+    accessConnected(null);
+    await settled();
+    expect(proved).toEqual([]);
+  });
+  it('connected with its key the device shows up on the mower, and what goes only at home stays out of the box', async () => {
+    answer = mower({'auth.devices': () => ({result: {devices: []}})});
+    const {l, setAway, accessConnected} = await from();
+    accessConnected(mine.key);
+    setAway({address, who: 'known', login: 'in'});
+    l.parseStatus(says('set'));
+    await settled();
+    expect(calls.map((c) => [c.topic, c.method])).toEqual([[`mowbite/auth/session/${mine.user}`, 'auth.devices']]);
+    await l.confirm(v.password);
+    calls = [];
+    await expect(l.confirmed('host.ssh', {})).rejects.toMatchObject({code: -32600, data: {reason: 'HOME_ONLY'}});
+    expect(calls).toEqual([]);
   });
 });

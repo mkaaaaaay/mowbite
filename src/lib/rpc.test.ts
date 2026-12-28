@@ -399,17 +399,17 @@ describe('calls while offline', () => {
     client.online();
     const answer = (n: number, a: object) => client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[n].id, ...a})));
     const saved = callRpc('map.replace', [{}], 60000);
-    answer(0, {result: ['map.replace', 'planner.plan']});
+    answer(0, {result: ['map.replace', 'mowing.plan']});
     await vi.advanceTimersByTimeAsync(0);
-    const plan = callRpc('planner.plan', [{}], 60000);
+    const plan = callRpc('mowing.plan', [{}], 60000);
     await vi.advanceTimersByTimeAsync(0);
-    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'planner.plan']);
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'mowing.plan']);
     // gone the same second, two tries to connect fail before one gets through
     client.offline();
     client.emit('close');
     client.emit('close');
     client.online();
-    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'planner.plan', 'map.replace']);
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'mowing.plan', 'map.replace']);
     expect(client.published[3].id).toBe(client.published[1].id);
     answer(3, {result: 'saved'});
     expect(await saved).toBe('saved');
@@ -419,6 +419,34 @@ describe('calls while offline', () => {
     expect(client.published).toHaveLength(4);
     answer(2, {result: 'plan'});
     expect(await plan).toBe('plan');
+  });
+
+  it("asks the planner again for its settings and a plan when the connection dropped before the answer", async () => {
+    const {callRpc} = await load();
+    const {callLog} = await import('./callLog');
+    client.online();
+    const answer = (n: number, a: object) => client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[n].id, ...a})));
+    const settings = callRpc('planner.settings', {}, 60000);
+    answer(0, {result: ['planner.settings', 'planner.plan']});
+    await vi.advanceTimersByTimeAsync(0);
+    const plan = callRpc('planner.plan', {area_id: 'a'}, 90000);
+    await vi.advanceTimersByTimeAsync(2000);
+    client.offline();
+    await vi.advanceTimersByTimeAsync(1000);
+    client.online();
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'planner.settings', 'planner.plan', 'planner.settings', 'planner.plan']);
+    await vi.advanceTimersByTimeAsync(500);
+    answer(3, {result: 'settings'});
+    answer(4, {error: {code: -32602, message: 'nothing to mow'}});
+    expect(await settings).toBe('settings');
+    await expect(plan).rejects.toMatchObject({code: -32602});
+    // what a support package says about them: how long and how often, not what was asked
+    expect(callLog()).toMatchObject([
+      {method: 'rpc.methods', sent: 1, took: 0, end: 'ok'},
+      {method: 'planner.settings', sent: 2, took: 3500, end: 'ok'},
+      {method: 'planner.plan', sent: 2, took: 3500, end: '-32602'},
+    ]);
+    expect(JSON.stringify(callLog())).not.toContain('area_id');
   });
 
   it("doesn't send the planner's settings again after a drop, another phone may have changed them meanwhile", async () => {
@@ -487,6 +515,19 @@ describe('calls while offline', () => {
     await failed;
     client.online();
     expect(client.published).toHaveLength(1);
+  });
+
+  it("doesn't send a param set as a command again after a drop, the mower may do something else by then", async () => {
+    const {callCommand} = await load();
+    client.online();
+    const pause = callCommand('params.set', {params: {'/mower_logic/manual_pause_mowing': true}}, 5000);
+    const failed = expect(pause).rejects.toMatchObject({code: 'timeout'});
+    client.offline();
+    client.emit('close');
+    client.online();
+    await vi.advanceTimersByTimeAsync(5000);
+    await failed;
+    expect(client.published.map((m) => m.method)).toEqual(['params.set']);
   });
 
   it('sends a command only while connected, never again by itself, and still takes an answer that came late', async () => {

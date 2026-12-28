@@ -90,73 +90,94 @@ describe("the demo's host", () => {
     });
   });
 
-  describe('the hotspot', () => {
+  describe('the extender', () => {
     const hotspot = (flag?: string) => {
       if (flag) vi.stubGlobal('window', {mowbiteDemoHotspot: flag});
       const made = host();
       vi.unstubAllGlobals();
-      return {...made, get: () => made.h.boxMethods[RPC.hostHotspotGet]({}) as {password: string | null; limits: object}, set: (p: object) => made.h.boxMethods[RPC.hostHotspotSet](p)};
+      return {...made, get: () => made.h.boxMethods[RPC.hostHotspotGet]({}), set: (p: object) => made.h.boxMethods[RPC.hostHotspotSet](p)};
     };
-    const status = (h: ReturnType<typeof host>) => JSON.parse(h.h.retained(TOPIC.hostStatus)![0][1]).hotspot;
+    const status = (h: ReturnType<typeof host>) => JSON.parse(h.h.retained(TOPIC.hostStatus)![0][1]).repeater;
 
-    it('starts off without a name and a password, its status without the password and the limits', () => {
+    it('starts off, under repeater in the status, its methods only in the box', () => {
       const m = hotspot();
-      expect(status(m)).toMatchObject({state: 'off', mode: 'off', ssid: null, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 8});
-      expect(status(m)).not.toHaveProperty('supported');
-      expect(status(m)).not.toHaveProperty('password');
-      expect(status(m)).not.toHaveProperty('limits');
-      expect(m.get()).toMatchObject({password: null, limits: expect.objectContaining({ssid_max: 32, max_devices: [8, 8], modes: ['off', 'extender']})});
+      expect(status(m)).toEqual({mode: 'off', state: 'off', reason: null, devices: 0});
+      expect(m.get()).toEqual(status(m));
       const listed = JSON.parse(m.h.retained(TOPIC.hostStatus)![0][1]).methods;
       expect(listed).not.toContain(RPC.hostHotspotGet);
       expect(listed).not.toContain(RPC.hostHotspotSet);
       expect(m.h.methods).not.toHaveProperty(RPC.hostHotspotSet);
     });
 
-    it('makes up a name and a password when it is first turned on', () => {
+    it('is switched, tells it in its status and answers like the get', () => {
       const m = hotspot();
-      expect(m.set({mode: 'extender'})).toMatchObject({ssid: 'MowBite-DEMO', password: expect.stringMatching(/^.{16}$/)});
-      expect(m.set({ssid: 'Shed'})).toMatchObject({ssid: 'Shed'});
+      expect(m.set({mode: 'repeater'})).toEqual({mode: 'repeater', state: 'on', reason: null, devices: 2});
+      expect(m.said.at(-1)).toMatchObject({repeater: {state: 'on', devices: 2}});
+      expect(m.set({mode: 'off'})).toMatchObject({state: 'off', devices: 0});
     });
 
-    it('has the mobile mode where there is a modem', () => {
-      vi.stubGlobal('window', {mowbiteDemoCellular: true});
-      const m = hotspot();
-      vi.unstubAllGlobals();
-      expect(m.get().limits).toMatchObject({modes: ['off', 'extender', 'extender_cellular']});
-      expect(m.set({mode: 'extender_cellular'})).toMatchObject({state: 'on'});
-    });
-
-    it('takes a part of the settings, tells it in its status and answers like the get', () => {
-      const m = hotspot();
-      const answer = m.set({mode: 'extender', ssid: 'Shed', max_devices: 8}) as {mode: string; ssid: string; password: string};
-      expect(answer).toMatchObject({mode: 'extender', ssid: 'Shed', password: m.get().password});
-      expect(m.said.at(-1)).toMatchObject({hotspot: {state: 'on', ssid: 'Shed', max_devices: 8}});
-      expect(m.set({mode: 'off'})).toMatchObject({state: 'off'});
-    });
-
-    it('turns a bad field down as INVALID with its name', () => {
+    it('takes nothing but the mode, as INVALID with the field', () => {
       const m = hotspot();
       const invalid = (field: string) => expect.objectContaining({code: -32602, data: {field, reason: 'INVALID'}});
-      expect(() => m.set({ssid: ' x'})).toThrow(invalid('ssid'));
-      expect(() => m.set({password: 'short'})).toThrow(invalid('password'));
-      expect(() => m.set({max_devices: 4})).toThrow(invalid('max_devices'));
-      expect(() => m.set({limit_day_mb: 5})).toThrow(invalid('limit_day_mb'));
-      expect(() => m.set({mode: 'extender_cellular'})).toThrow(invalid('mode'));
-      expect(() => m.set({while_mowing: true})).toThrow(invalid('while_mowing'));
+      expect(() => m.set({mode: 'extender'})).toThrow(invalid('mode'));
+      expect(() => m.set({})).toThrow(invalid('mode'));
+      expect(() => m.set({mode: 'repeater', ssid: 'Shed'})).toThrow(invalid('ssid'));
     });
 
-    it('is not there where the flag says unsupported, and turns the settings down with NOT_YET while mowing', () => {
+    it('is not there where the flag says unsupported', () => {
       const none = hotspot('unsupported');
       expect(status(none)).toBeNull();
       expect(() => none.get()).toThrow(expect.objectContaining({data: expect.objectContaining({reason: 'UNSUPPORTED'})}));
-      const mowing = hotspot('mowing');
-      expect(() => mowing.set({mode: 'extender'})).toThrow(expect.objectContaining({data: expect.objectContaining({reason: 'NOT_YET'})}));
     });
 
-    it('holds it for a reason once it is on, where the flag says held', () => {
-      const m = hotspot('held');
-      m.set({mode: 'extender'});
-      expect(status(m)).toMatchObject({state: 'held', reason: 'HOT'});
+    it('holds it for a reason once it is on, where the flag says so', () => {
+      const hot = hotspot('held');
+      hot.set({mode: 'repeater'});
+      expect(status(hot)).toMatchObject({state: 'held', reason: 'HOT', devices: 0});
+      const mowing = hotspot('mowing');
+      mowing.set({mode: 'repeater'});
+      expect(status(mowing)).toMatchObject({state: 'held', reason: 'MOWING'});
     });
+  });
+});
+
+describe("the demo's way from away", () => {
+  const remote = (flags: object) => {
+    vi.stubGlobal('window', {mowbiteDemoRemote: true, ...flags});
+    const said: Record<string, unknown>[] = [];
+    const notes: string[] = [];
+    const h = demoHost((topic, text) => topic === TOPIC.hostRemote && said.push(JSON.parse(text)), () => ({idle: true, emergency: false}), [], (e) => notes.push(e.type));
+    return {h, said, notes, kept: () => JSON.parse(h.retained(TOPIC.hostRemote)![0][1])};
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is off until the owner signs it in, the sign-in stays while it is off', () => {
+    const {h, said, notes, kept} = remote({});
+    expect(kept()).toEqual({available: true, enabled: false, state: 'off', reason: null, name: null, address: null, expires: null, port: 9002});
+    expect(h.methods[RPC.hostRemoteLogin]({})).toMatchObject({enabled: true, state: 'needs_login', url: expect.stringMatching(/^https:\/\/login\.tailscale\.com\//)});
+    expect(said.at(-1)).not.toHaveProperty('url');
+    h.remote!({state: 'on'});
+    h.remote!({state: 'on'});
+    expect([kept().state, kept().name, notes]).toEqual(['on', 'mowbite.tail1234.ts.net', ['REMOTE_ACCESS_ON']]);
+    expect(h.methods[RPC.hostRemoteLogin]({})).toMatchObject({state: 'on', url: null});
+    expect(h.methods[RPC.hostRemoteSet]({enabled: false})).toMatchObject({enabled: false, state: 'off', address: null});
+    expect(h.methods[RPC.hostRemoteLogin]({})).toMatchObject({enabled: true, state: 'on', address: '100.101.102.103', url: null});
+    expect(h.methods[RPC.hostRemoteForget]({})).toMatchObject({enabled: false, state: 'off'});
+    expect(h.methods[RPC.hostRemoteSet]({enabled: true})).toMatchObject({state: 'needs_login', address: null});
+  });
+  it('gives a page again shortly before the end, none without the internet or where the mower can not do it', () => {
+    const soon = remote({mowbiteDemoRemote: {state: 'on', expires: Math.floor(Date.now() / 1000) + 9 * 86400}});
+    // (asked again it is the same, the sign-in from before is there until the owner is through)
+    for (let i = 0; i < 2; i++) expect(soon.h.methods[RPC.hostRemoteLogin]({})).toMatchObject({state: 'needs_login', address: '100.101.102.103', url: expect.any(String)});
+    const reason = (flags: object) => {
+      const {h} = remote(flags);
+      try {
+        return h.methods[RPC.hostRemoteLogin]({});
+      } catch (e) {
+        return (e as {data: {reason: string}}).data.reason;
+      }
+    };
+    expect(reason({mowbiteDemoRemoteFails: true})).toBe('NO_INTERNET');
+    expect(reason({mowbiteDemoRemote: {available: false, state: 'off', reason: 'NO_TUN'}})).toBe('NO_TUN');
   });
 });
