@@ -105,7 +105,7 @@ export default function TrackPicker({
       )}
 
       {selected === null && trips.older > 0 && (
-        <button className={styles.clear} aria-pressed={trips.whole} onClick={() => setWholeJob(!trips.whole)}>
+        <button className={styles.clear} data-flat aria-pressed={trips.whole} onClick={() => setWholeJob(!trips.whole)}>
           {trips.whole
             ? tr('Only the trips of the last {days} days', {days: RECENT_TRIPS / 86400})
             : tr('Whole mow ({n} older trips)', {n: trips.older})}
@@ -113,7 +113,7 @@ export default function TrackPicker({
       )}
 
       {selected === null && onClearLive && (
-        <button className={styles.clear} onClick={onClearLive} title={tr('Only hides the track here, the mower keeps the recording.')}>
+        <button className={styles.clear} data-flat onClick={onClearLive} title={tr('Only hides the track here, the mower keeps the recording.')}>
           {tr('Clear live track')}
         </button>
       )}

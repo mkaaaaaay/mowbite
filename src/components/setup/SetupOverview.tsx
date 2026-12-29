@@ -3,6 +3,8 @@
 import {ChevronIcon, LockIcon} from '@/components/icons';
 import {dayText} from '@/lib/dates';
 import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {loginSkipped, skipLogin} from '@/lib/auth/login';
+import {useAuth} from '@/lib/auth/ui';
 import {calibrationWay} from '@/lib/calibration';
 import {skipSsh, sshSkipped, useHostSsh} from '@/lib/hostOs';
 import {tr} from '@/lib/i18n';
@@ -42,6 +44,34 @@ function stageLine(state: StepState, steps: SetupStep[], all: SetupStep[], lang:
   return stateWord(state);
 }
 
+// a group of the settings (id) offered beside the steps, until skipped for this mower
+function Offer({id, title, text, skipped, skip}: {id: string; title: string; text: string; skipped: () => boolean; skip: () => void}) {
+  const [asked, setAsked] = useState(() => !skipped());
+  if (!asked) return null;
+  return (
+    <div className={styles.own} data-own={id}>
+      <Link href={`/settings#${id}`} className={styles.stage}>
+        <span className={styles.text}>
+          <b>{title}</b>
+          <span>{text}</span>
+        </span>
+        <ChevronIcon size={16} />
+      </Link>
+      <button
+        type="button"
+        className={styles.reset}
+        data-flat="tall"
+        onClick={() => {
+          skip();
+          setAsked(false);
+        }}
+      >
+        {tr('Skip')}
+      </button>
+    </div>
+  );
+}
+
 // The program as a whole: whether the lock of driving alone is open, how far it got, the stages, and the steps of the
 // one open (the stage of the chosen step, else the first with something to do)
 export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; lang: string; selected: string | null; onSelect: (step: string) => void}) {
@@ -59,9 +89,9 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
   const calibration = calibrationWay(methods, true) === 'os' && !setup.steps.some((s) => s.id === 'calibration');
   // the whole setup as a file to share (api 91)
   const [reporting, setReporting] = useState(false);
-  // SSH for root offered while it's off, until skipped for this mower
+  // the login and SSH for root offered while they're off
+  const login = useAuth().view === 'open';
   const ssh = useHostSsh();
-  const [sshAsked, setSshAsked] = useState(() => !sshSkipped());
   // the firmware measured and released: its stage is gone then, the result stays to share
   const [sharing, setSharing] = useState(false);
   return (
@@ -123,7 +153,7 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
             const isShown = shown === st.id;
             return (
               <li key={st.id} data-state={st.state}>
-                <button type="button" className={styles.stage} aria-expanded={isShown} onClick={() => setOpen(isShown ? '' : st.id)}>
+                <button type="button" className={styles.stage} data-flat="row" aria-expanded={isShown} onClick={() => setOpen(isShown ? '' : st.id)}>
                   <StateMark state={st.state} />
                   <span className={styles.text}>
                     <b>{nameOf(st, lang)}</b>
@@ -135,7 +165,7 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
                   <ol className={styles.steps}>
                     {steps.map((s) => (
                       <li key={s.id} data-state={s.state}>
-                        <button type="button" className={styles.step} aria-current={s.id === selected || undefined} onClick={() => onSelect(s.id)}>
+                        <button type="button" className={styles.step} data-flat="row" aria-current={s.id === selected || undefined} onClick={() => onSelect(s.id)}>
                           <StateMark state={s.state} size="small" />
                           <span className={styles.name}>{nameOf(s, lang)}</span>
                           <span className={styles.note}>
@@ -164,7 +194,7 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
               </span>
             </div>
             {!!setup.firmware?.runs && (
-              <button type="button" className={styles.reset} onClick={() => setSharing(true)} data-share-result>
+              <button type="button" className={styles.reset} data-flat="tall" onClick={() => setSharing(true)} data-share-result>
                 {tr('Share the result')}
               </button>
             )}
@@ -179,30 +209,27 @@ export function SetupOverview({setup, lang, selected, onSelect}: {setup: Setup; 
             <ChevronIcon size={16} />
           </Link>
         )}
-        {ssh && !ssh.enabled && sshAsked && (
-          <div className={styles.own} data-own="ssh">
-            <Link href="/settings#ssh" className={styles.stage}>
-              <span className={styles.text}>
-                <b>{tr('Turn on SSH access?')}</b>
-                <span>{tr('Optional: sign in to the mower from a computer as root.')}</span>
-              </span>
-              <ChevronIcon size={16} />
-            </Link>
-            <button
-              type="button"
-              className={styles.reset}
-              onClick={() => {
-                skipSsh();
-                setSshAsked(false);
-              }}
-            >
-              {tr('Skip')}
-            </button>
-          </div>
+        {login && (
+          <Offer
+            id="login"
+            title={tr('Turn on login?')}
+            text={tr('Recommended: without a login, any device on your Wi-Fi can control the mower.')}
+            skipped={loginSkipped}
+            skip={skipLogin}
+          />
+        )}
+        {ssh && !ssh.enabled && (
+          <Offer
+            id="ssh"
+            title={tr('Turn on SSH access?')}
+            text={tr('Optional: sign in to the mower from a computer as root.')}
+            skipped={sshSkipped}
+            skip={skipSsh}
+          />
         )}
       </div>
       {methods?.has(RPC.setupExport) && (
-        <button type="button" className={styles.reset} onClick={() => setReporting(true)} data-setup-report-open>
+        <button type="button" className={styles.reset} data-flat="tall" onClick={() => setReporting(true)} data-setup-report-open>
           {tr('Setup report')}
         </button>
       )}

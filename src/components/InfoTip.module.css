@@ -22,6 +22,19 @@
   inset: -5px -6px;
 }
 
+/* a bigger one with more room for a finger, where a gap keeps it apart */
+.big {
+  width: 20px;
+  height: 20px;
+  margin-left: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.big::after {
+  inset: -9px -12px;
+}
+
 .bubble {
   position: fixed;
   z-index: 50;
@@ -38,4 +51,17 @@
   white-space: normal;
   text-align: left;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* one of a tip's texts (Tip) */
+.tipText {
+  display: block;
+}
+
+.tipText + .tipText {
+  margin-top: 6px;
+}
+
+.tipText::first-letter {
+  text-transform: uppercase;
 }

@@ -1,10 +1,4 @@
 .shell {
-  /* the tab bar at the bottom of a phone and the sidebar of a wide screen, for what is placed clear of them */
-  --tab-bar: calc(64px + env(safe-area-inset-bottom));
-  --nav-side: 0px;
-  /* the bar while the mower mows by hand (ManualMowingBar): its height and how far it stays off the tab bar */
-  --manual-bar: 58px;
-  --manual-bar-gap: 8px;
   display: flex;
   flex-direction: column;
   min-height: 100%;
@@ -37,10 +31,13 @@
   padding-bottom: calc(var(--tab-bar) + var(--manual-bar) + 2 * var(--manual-bar-gap));
 }
 
+/* the map can go to the top of the page while its layers are open under it (MapLayers) */
+:root:has([data-map-layers='sheet']:not([hidden])) .content {
+  padding-bottom: 70vh;
+}
+
 @media (min-width: 900px) {
   .shell {
-    --tab-bar: 0px;
-    --nav-side: 220px;
     flex-direction: row;
   }
 

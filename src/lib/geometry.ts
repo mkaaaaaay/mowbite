@@ -1,5 +1,35 @@
 import type {Point} from '@/hooks/useMowerMap';
 
+export const isPoint = (p?: Point | null): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+
+// points around something that faces a way, each m ahead and m left of its middle
+export type Outline = [number, number][];
+
+// a contour around the mower as points of the map, for the mower at x, y facing heading (rad, ccw)
+export function outlineAt(o: Outline, x: number, y: number, heading: number): Point[] {
+  const at = placedAt(x, y, heading);
+  return o.map(([ahead, left]) => at(ahead, left));
+}
+
+// a point ahead and left of the mower at x, y facing heading (rad, ccw) as a point of the map
+export const placedAt = (x: number, y: number, heading: number) => {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  return (ahead: number, left: number) => ({x: x + c * ahead - s * left, y: y + s * ahead + c * left});
+};
+
+// the middle of its points
+export const middleOf = (o: readonly Point[]): Point => ({x: o.reduce((s, p) => s + p.x, 0) / o.length, y: o.reduce((s, p) => s + p.y, 0) / o.length});
+
+export function distToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 export function polygonArea(o: Point[]): number {
   let sum = 0;
   for (let i = 0; i < o.length; i++) {

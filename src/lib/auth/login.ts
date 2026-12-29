@@ -1,9 +1,12 @@
-import {brokerKey, connectAgain, getMqttClient, onTopic, topicStore, withPrefix} from '../mqttClient';
+import {AWAY_PORT, awayStore, MOWER_PROOF, noteLogin} from '../away';
+import {brokerKey, connectAgain, connectProved, getMqttClient, onTopic, topicStore, withPrefix} from '../mqttClient';
 import {tr} from '../i18n';
+import {readMower, writeMower} from '../mowers';
 import {TOPIC} from '../openmower';
-import {RpcError} from '../rpc';
-import {anyAccess, connectAccess, connectedKey, connectionNo, dropAccess, lastMower, noteStatus, usableAccess, writeAccess, type Access} from './access';
-import {boxKeys, deviceName, grant, keyHash, newDeviceKey, open, seal} from './box';
+import {stopAnswered} from '../remoteStop';
+import {heldError, RpcError} from '../rpc';
+import {accessOf, anyAccess, connectAccess, connectedKey, connectionNo, dropAccess, lastMower, noteProof, noteStatus, settleKey, usableAccess, writeAccess, type Access} from './access';
+import {boxKeys, deviceName, grant, keyHash, mowerKnowsKey, newDeviceKey, open, seal} from './box';
 import {kdfOk, newClient, newVerifier, passwordX, prove, type Kdf} from './srp';
 import {fromB64url, toB64url} from '../base64';
 import {sha256} from '@noble/hashes/sha2.js';
@@ -60,6 +63,8 @@ export function parseStatus(payload: Buffer): AuthStatus | null {
   const s = json(payload);
   if (s?.schema !== 1 || typeof s.mower_id !== 'string' || !['open', 'unset', 'set'].includes(s.state)) {
     unclear = true;
+    // (what the login needs there this app can't tell, but whose it is: its key goes as ever)
+    if (typeof s?.mower_id === 'string') settle(s.mower_id, 'set');
     return null;
   }
   settle(s.mower_id, s.state);
@@ -83,11 +88,13 @@ export const authStatus = topicStore<AuthStatus | null>(TOPIC.authStatus, null, 
 // what the status tells about the access kept for this mower (lib/auth/access), then the connection takes the access it
 // should have: another mower on the address that this device has one for, or a key's one more try once due
 function settle(mowerId: string, state: AuthState) {
+  if (awayStore.get()) return void askMower(mowerId, state);
   const due = noteStatus(brokerKey(), mowerId, state === 'open');
   if (state === 'set') showUp(mowerId);
   clearTimeout(check);
   if (due !== null && due > Date.now()) check = setTimeout(takeNow, due - Date.now());
   else takeNow();
+  if (!connectAccess(brokerKey())?.proves) settleKey();
 }
 // once on each connection taken with this device's access: one call on its session topic. the mower counts a device as
 // seen by its calls there (last_seen in auth.devices), a connection alone doesn't tell it
@@ -100,13 +107,73 @@ function showUp(mowerId: string) {
     .then(() => authCall(`${TOPIC.authSession}/${a.user}`, 'auth.devices', {}))
     .catch(() => undefined);
 }
+// Over the second address the status changes nothing about the access kept, anything could answer there. With the login on this
+// device's key goes there only once the mower showed that it knows it (auth.mower_proof, api 127): asked once on each
+// connection, again a while later when no answer came
+const ASK_AGAIN_MS = 15000;
+let askedOn = -1;
+// still the connection it was asked on, over the second address or at home
+const stillOn = (on: number, away: boolean) => connectionNo() === on && getMqttClient().connected && !!awayStore.get() === away;
+const askLater = (on: number, away: boolean, ask: () => void) =>
+  setTimeout(() => {
+    if (!stillOn(on, away)) return;
+    askedOn = -1;
+    ask();
+  }, ASK_AGAIN_MS);
+async function askMower(mowerId: string, state: AuthState) {
+  const now = awayStore.get();
+  if (state !== 'set' || now?.who !== 'known' || now.address.wsPort !== AWAY_PORT) return;
+  const a = accessOf(brokerKey(), mowerId);
+  if (!a) return;
+  if (a.key === connectedKey()) return showUp(mowerId);
+  const on = connectionNo();
+  if (askedOn === on) return;
+  askedOn = on;
+  if (!usableAccess(brokerKey(), mowerId)) return noteLogin('refused');
+  noteLogin('asking');
+  try {
+    const knows = await knowsKey(a);
+    if (!stillOn(on, true)) return;
+    if (knows) connectProved(a);
+    else noteLogin('refused');
+  } catch (e) {
+    if (!stillOn(on, true)) return;
+    noteLogin(undefined);
+    // (one that doesn't know the call says so and isn't asked again)
+    if (e instanceof RpcError && e.code === 'timeout') askLater(on, true, () => void askMower(mowerId, authStatus.get()?.state ?? state));
+  }
+}
+// (what comes of it can end the connection: a stop on it gets its answer first)
+async function knowsKey(a: Access) {
+  const nonce = toB64url(randomBytes(32));
+  const knows = mowerKnowsKey(a, nonce, await anteroom(MOWER_PROOF, {user: a.user, nonce}));
+  await stopAnswered();
+  return knows;
+}
+// The same at home, for a mower that showed once that it can (proves). in with the key already it's asked whether it can,
+// an older MowBite OS says it has no such call and keeps getting the key as ever
+async function askHome(a: Access) {
+  const inNow = a.key === connectedKey();
+  const on = connectionNo();
+  if (askedOn === on || (inNow && a.proves)) return;
+  askedOn = on;
+  const knows = await knowsKey(a).catch((e) => (e instanceof RpcError && e.code === 'timeout' ? null : false));
+  if (!stillOn(on, false)) return;
+  if (inNow) return void (knows && noteProof(brokerKey(), a, true));
+  if (knows === null) return void askLater(on, false, takeNow);
+  noteProof(brokerKey(), a, knows);
+  if (knows) connectProved(a);
+  else settleKey();
+}
 // at most once a minute: two mowers answering on one address never throw the connection back and forth
 const TAKE_MS = 60000;
 let took = -Infinity;
 let check: ReturnType<typeof setTimeout> | undefined;
 function takeNow() {
+  if (awayStore.get()) return;
   const a = connectAccess(brokerKey());
-  if (!a || a.key === connectedKey()) return;
+  if (!a) return;
+  if (a.proves || a.key === connectedKey()) return void askHome(a);
   const wait = took + TAKE_MS - Date.now();
   if (wait > 0) {
     check = setTimeout(takeNow, wait);
@@ -140,6 +207,11 @@ export function startAuthStatus() {
 export function accessHere(status: AuthStatus | null): Access | null {
   return status ? usableAccess(brokerKey(), status.mower_id) : null;
 }
+
+// the setup's offer of the login, skipped for this mower
+const LOGIN_SKIPPED_KEY = 'loginSkipped';
+export const loginSkipped = () => readMower<boolean>(LOGIN_SKIPPED_KEY) === true;
+export const skipLogin = () => writeMower(LOGIN_SKIPPED_KEY, true);
 
 // where the app is with the login: none (no login on this mower), open (not switched on, the app reminds), unset
 // (on, no password yet), login (this device has to log in), in (logged in), newer (a login this app can't read)
@@ -424,6 +496,9 @@ export function confirmed<T>(method: string, params: object, timeoutMs?: number)
   return run;
 }
 async function boxCall<T>(method: string, params: object, timeoutMs?: number): Promise<T> {
+  // (inside the box the connection can't tell what goes only at home)
+  const no = heldError(method, JSON.stringify({method}));
+  if (no) throw no;
   const c = confirmedUntil() ? confirmation! : null;
   if (!c) throw confirmNeeded(method);
   const n = ++c.n;
@@ -445,7 +520,7 @@ async function boxCall<T>(method: string, params: object, timeoutMs?: number): P
 
 // the methods MowBite OS takes only in the box once the login is set. the status names its own (confirm): one in either
 // goes in the box, a newer mower's list never makes it less
-export const IN_BOX = new Set(['auth.disarm', 'auth.revoke', 'auth.grant_ha', 'auth.change_password', 'host.ssh', 'host.hotspot_get', 'host.hotspot_set', 'host.usb_mode', 'host.wifi_set', 'host.esim_add', 'ntrip.set', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove', 'notify.test']);
+export const IN_BOX = new Set(['auth.disarm', 'auth.revoke', 'auth.grant_ha', 'auth.change_password', 'host.ssh', 'host.hotspot_get', 'host.hotspot_set', 'host.usb_mode', 'host.wifi_set', 'host.remote_set', 'host.remote_login', 'host.remote_forget', 'host.esim_add', 'ntrip.set', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove', 'notify.test']);
 // the login on as far as this device can tell: set, or unset where none can open a box, a status it doesn't understand,
 // and while the state isn't known yet but this device keeps an access for a mower on the address. a secret never goes
 // out in the clear then

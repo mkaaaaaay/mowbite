@@ -24,6 +24,23 @@ test.describe('mobile data', () => {
     await expect(card.locator('[data-cell-restart-fault]')).toBeVisible();
   });
 
+  test('says why when the mower can not read the modem, instead of an empty group', async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'unread');
+    await page.goto('/settings/#cellular');
+    await expect(page.locator('#cellular').getByRole('alert')).toHaveText("the modem's state can't be read");
+    await expect(page.locator('[data-cellular]')).toHaveCount(0);
+  });
+
+  test('its link to the notifications opens them', async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', true);
+    await page.goto('/settings/#cellular');
+    await page.getByRole('link', {name: 'Who gets an SMS is set under Notifications.'}).click();
+    await expect(page.locator('details#notify')).toHaveAttribute('open', '');
+    await expect(page.locator('details#notify')).toBeVisible();
+  });
+
   test('numbers for SMS, one added and removed with a second tap', async ({page}) => {
     await demoWith(page, 'Os', 'Login', 'Host');
     await demoFlag(page, 'mowbiteDemoCellular', true);
@@ -84,6 +101,8 @@ test.describe('mobile data', () => {
   });
 
   test('what may go over mobile data is switched on one by one, the limit of the month is told at 80 and 100 %', async ({page}) => {
+    // a run from before midnight has no course today
+    await page.clock.install({time: new Date().setHours(12, 0, 0, 0)});
     await demoWith(page, 'Host');
     await demoFlag(page, 'mowbiteDemoCellular', true);
     await page.goto('/settings/#cellular');

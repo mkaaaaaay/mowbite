@@ -28,6 +28,17 @@ function angleDiff(a: number, b: number) {
   return Math.abs(((((a - b) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
 }
 
+// the whole turn, 0 to 359: 90° and 270° give the same lanes, but the mower starts them on the other side
+export const fullTurn = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
+
+// where the lanes go (deg, 0 to 359) next to the angle set (deg), undefined where that's less than 1° away. A plan
+// doesn't say which end they start from: the nearer one, at 90° away the bigger number. from: it does say it
+export function lanesBeside(set: number, lanes: number, from = false): number | undefined {
+  const away = (deg: number) => Math.round(Math.abs(((((deg - set) % 360) + 540) % 360) - 180) * 10) / 10;
+  const best = [lanes, ...(from ? [] : [lanes + 180])].sort((a, b) => away(a) - away(b) || fullTurn(b) - fullTurn(a))[0];
+  return away(best) < 1 ? undefined : fullTurn(best);
+}
+
 // Direction the stripes were actually mowed in (deg, 0..180) from a recorded track. Only straight runs
 // with the blade on, inside the area and away from its edge (the outline passes run along the edge).
 export function measuredStripeAngle(

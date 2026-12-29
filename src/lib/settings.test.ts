@@ -58,5 +58,7 @@ describe("an app's settings put together with a mower's", () => {
     expect(join(app, {dashboard: {hidden: ['rain']}}).dashboard).toEqual({map: 'always', hidden: ['rain']});
     expect(join(app, {dashboard: {camera: true}}).dashboard).toEqual({map: 'always', camera: true});
     expect(join({dashboard: {hidden: ['gps'], camera: true}}, {}).dashboard).toBeUndefined();
+    const model = {model: true, hidden3d: ['wifi'], sun3d: false, weather3d: false, logo3d: false};
+    expect(join({dashboard: {map: 'always', model: false, hidden3d: []}}, {dashboard: model}).dashboard).toEqual({map: 'always', ...model});
   });
 });

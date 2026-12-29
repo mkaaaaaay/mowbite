@@ -36,9 +36,33 @@
   gap: 8px;
 }
 
+/* where it gets narrow the weather's line about rain breaks first, the name is cut short last */
 .top .brand {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+.top .word {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.top .weather {
+  flex-shrink: 100000;
+  min-width: min-content;
+}
+
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.side:empty {
+  display: none;
 }
 
 @media (min-width: 900px) {
@@ -52,13 +76,14 @@
   }
 
   /* with the map: status and today on the left, map on the right */
-  .withMap .status,
+  .withMap .side,
   .withMap .cameraCard,
   .withMap .today {
     grid-column: 1;
   }
 
   .withMap .map {
+    --map-most: none;
     grid-column: 2;
     grid-row: 2 / span 3;
     position: sticky;
@@ -111,14 +136,54 @@
 
 /* offline or no fresh state: everything in the card is old, the line under the headline says since when */
 .stale .statusTop > :first-child,
-.stale .headline h2,
-.stale .facts {
-  opacity: 0.45;
+.stale .headline h2 {
+  opacity: var(--stale-opacity);
 }
 
 .offline {
   color: var(--warning);
   font-weight: 600;
+}
+
+/* over the 3D model: what else has a row of its own stands in the head, the map fits on a phone's screen under it */
+.compactMain {
+  gap: 12px;
+}
+
+.compact {
+  --model-height: 182px;
+  --model-top: 0;
+  gap: 10px;
+  padding: 12px 14px 14px;
+}
+
+@media (max-width: 399px) {
+  .compact {
+    --model-height: 170px;
+  }
+}
+
+.compact .statusTop {
+  gap: 14px;
+}
+
+.compact .headline {
+  gap: 2px;
+}
+
+.compact .headline h2 {
+  font-size: 20px;
+}
+
+/* how far it got, the time left and since when */
+.headline .run {
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.run strong {
+  color: var(--foreground);
+  font-size: 14.5px;
 }
 
 .statusTop {
@@ -151,9 +216,25 @@
   color: var(--tone);
 }
 
+/* what to do in an emergency stop, over the whole width of the card */
+.guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.careful {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
 /* a reset MowBite OS didn't let go for */
 .refused {
-  font-size: 14px;
   color: var(--warning);
 }
 
@@ -164,7 +245,7 @@
   height: 84px;
 }
 
-.ring svg {
+.ring .ringArc {
   width: 100%;
   height: 100%;
   transform: rotate(-90deg);
@@ -197,6 +278,10 @@
   --ring: var(--error);
 }
 
+.ring-quiet {
+  --ring: var(--text-secondary);
+}
+
 .ring > div {
   position: absolute;
   inset: 0;
@@ -206,103 +291,37 @@
   justify-content: center;
 }
 
+.ring > div svg {
+  color: var(--ring);
+}
+
 .ring strong {
   font-size: 19px;
+  line-height: 1.15;
 }
 
-.ring span {
-  font-size: 10px;
-  color: var(--text-secondary);
+.smallRing {
+  width: 62px;
+  height: 62px;
 }
 
-.factBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.smallRing strong {
+  font-size: 16px;
+  line-height: 1.1;
 }
 
-/* two to a row and both as wide, one alone gets the whole row */
-.facts {
-  container: facts / inline-size;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+/* (100 % has a digit more) */
+.smallRing[data-full] strong {
+  font-size: 14px;
 }
 
-.facts > div {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.1);
-  font-size: 13px;
-  /* the same line for label and value, so both sit at one height */
-  line-height: 17px;
-  white-space: nowrap;
-}
-
-/* every one on a single line: on a screen too small a label is cut short rather than the value wrapping */
-.facts span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-/* the value at the right end */
-.facts strong {
-  flex-shrink: 0;
-  max-width: 100%;
-  margin-left: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.facts strong small {
-  font-size: inherit;
-  font-weight: 500;
-  opacity: 0.75;
-}
-
-/* over the whole row the value is in the middle */
-.facts > .whole {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-}
-
-.facts > .whole strong {
-  grid-column: 2;
-  margin-left: 0;
-}
-
-.facts > .whole > button {
-  justify-self: start;
-}
-
-/* a note goes under the value */
-.facts > div > span ~ span {
-  grid-column: 1 / -1;
-  white-space: normal;
-  text-align: center;
-}
-
-/* small phones and a narrow column on a computer: one to a row, so label and value fit on one line */
-@container facts (max-width: 339px) {
-  .facts > div {
-    grid-column: 1 / -1;
-  }
-}
-
-.facts .warn {
-  background: color-mix(in srgb, var(--warning) 16%, transparent);
-  color: var(--warning);
+.smallRing small {
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
 }
 
 .controls {
-  container: controls / inline-size;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
@@ -337,65 +356,27 @@
   cursor: default;
 }
 
-/* only what the mower offers now, together as wide as the card */
+/* the values under the emergency stop's reset */
+.factsUnder {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+}
+
 .controls .actions {
   grid-column: 1 / -1;
-  display: flex;
-  gap: 8px;
-}
-
-.controls .actions button {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 52px;
-}
-
-/* one alone: a wide button with the word next to its icon */
-.controls .actions[data-count='1'] button {
-  min-height: 56px;
-  font-size: 16px;
-}
-
-/* each action tinted in the color of the state it leads to */
-.act-go {
-  --act: var(--success);
-}
-
-.act-pause {
-  --act: var(--warning);
-}
-
-.act-home {
-  --act: var(--accent);
-}
-
-.act-skip {
-  --act: var(--violet);
-}
-
-.act-stop {
-  --act: var(--error);
-}
-
-.controls .actions button:not(:disabled) {
-  border-color: transparent;
-  background: linear-gradient(
-    color-mix(in srgb, var(--act) 40%, transparent),
-    color-mix(in srgb, var(--act) 28%, transparent)
-  );
-  backdrop-filter: var(--card-blur, none);
-  box-shadow: var(--btn-glass);
-}
-
-.controls .actions button:not(:disabled) svg {
-  color: var(--act);
 }
 
 .controls .reset {
   grid-column: 1 / -1;
   border-color: var(--error);
-  background: color-mix(in srgb, var(--error) 18%, transparent);
-  color: var(--error);
+  background: color-mix(in srgb, var(--error) 26%, transparent);
+  color: var(--foreground);
+}
+
+/* the emergency stop's, not the ones in a question */
+.controls > .reset {
+  min-height: 52px;
+  font-size: 16px;
 }
 
 /* the reset of a stop that came with the blade, for after switching off only: plain */
@@ -404,7 +385,6 @@
 }
 
 .controls .resetJobButton,
-.controls .skipPathButton,
 .controls .handEntry {
   grid-column: 1 / -1;
 }
@@ -443,7 +423,6 @@
 
 /* the smaller ones under them: lower and plainer, the same family */
 .controls .resetJobButton,
-.controls .skipPathButton,
 .controls .handEntry,
 .controls .leftoversButton {
   min-height: var(--tap);
@@ -454,6 +433,16 @@
   font-size: var(--text-s);
   font-weight: 500;
   color: var(--foreground);
+}
+
+/* small at the end of the buttons' row */
+.controls .actions .handEntry {
+  flex: 0 0 84px;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 52px;
+  padding: 8px 4px;
+  font-size: 12px;
 }
 
 /* what MowBite OS answered to the last command: why not, or no answer */
@@ -541,23 +530,6 @@
   flex: 1;
 }
 
-/* by the width of the card, not the screen: three or four buttons side by side need about 600px for a label next to its
-   icon. one or two keep it next to it */
-@container controls (max-width: 640px) {
-  /* the icons in one line, also when a label takes two */
-  .controls .actions:not([data-count='1']):not([data-count='2']) button {
-    flex-direction: column;
-    justify-content: flex-start;
-    gap: 4px;
-    padding: 10px 2px;
-    font-size: 12px;
-    letter-spacing: -0.2px;
-    /* a long word is split rather than sticking out */
-    hyphens: auto;
-    overflow-wrap: break-word;
-  }
-}
-
 .cameraCard {
   overflow: hidden;
   border-radius: var(--radius-l);
@@ -569,6 +541,11 @@
   border-radius: 18px;
   overflow: hidden;
   border: 1px solid var(--card-border);
+}
+
+/* 10px over the bar at the bottom: off for them, its own frame and the bar's, 2px each */
+.mapFits {
+  --map-most: max(240px, calc(100dvh - var(--map-top, 0px) - var(--tab-bar) - 14px));
 }
 
 .todayHead {
@@ -784,6 +761,58 @@ button.cameraSwitch {
   padding-right: 38px;
 }
 
+/* a second one stands to the left of the first */
+.cameraSwitch + .cameraSwitch {
+  right: 38px;
+  padding: 0;
+}
+
+.cameraSwitch + .cameraSwitch + * {
+  padding-right: 76px;
+}
+
+/* only the headline's first line makes room for both, a word too long for it goes below them */
+.cameraSwitch + .cameraSwitch + h2 {
+  padding-right: 0;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  hyphenate-limit-chars: 13;
+}
+
+.cameraSwitch + .cameraSwitch + h2::before {
+  content: '';
+  float: right;
+  width: 76px;
+  height: 23px;
+}
+
+/* how strong the Wi-Fi is, where the first button would be or to the left of it */
+.wifi {
+  position: absolute;
+  top: 0;
+  right: 0;
+  line-height: 0;
+}
+
+.wifi[data-wifi='bad'] {
+  color: var(--warning);
+}
+
+.wifi ~ .mowerName,
+.wifi ~ h2 {
+  padding-right: 34px;
+}
+
+.cameraSwitch + .wifi {
+  right: 38px;
+  padding: 0;
+}
+
+.cameraSwitch + .wifi ~ .mowerName,
+.cameraSwitch + .wifi ~ h2 {
+  padding-right: 72px;
+}
+
 /* (it doesn't stay pressed in after a tap) */
 .cameraSwitch:focus-within:not(:active, :focus-visible) {
   transform: none;
@@ -797,7 +826,7 @@ button.cameraSwitch {
 }
 
 @media (min-width: 900px) {
-  .mowerSwitch {
+  span.mowerSwitch {
     display: none;
   }
 }

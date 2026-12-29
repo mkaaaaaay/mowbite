@@ -1,0 +1,14 @@
+.sample {
+  flex: none;
+  border-radius: 5px;
+  background: var(--map-ground);
+}
+
+.sample path {
+  fill: none;
+}
+
+.sample circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}

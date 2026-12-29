@@ -1,8 +1,22 @@
 import {describe, expect, it} from 'vitest';
-import {addOsHistory} from './useSensorHistory';
+import {addLive, addOsHistory, type Sample} from './useSensorHistory';
 
 const H = 3600;
 const answer = (from: number, points: unknown[], step = 300) => ({step, from, to: from + H, truncated: false, sensors: [{sensor_id: 'v', points}]});
+
+describe('the live samples', () => {
+  const add = (values: [number, number][], highest: boolean) => values.reduce((list, [t, v]) => addLive(list, v, t, highest), [] as Sample[]);
+
+  it('one every 5 s, a jolt between two of them only kept where the highest counts', () => {
+    const values: [number, number][] = [[0, 1], [1000, 2.4], [2000, 1.1], [5000, 1]];
+    expect(add(values, false)).toEqual([{t: 0, v: 1}, {t: 5000, v: 1}]);
+    expect(add(values, true)).toEqual([{t: 0, v: 1, hi: 2.4}, {t: 5000, v: 1}]);
+  });
+
+  it('for an hour', () => {
+    expect(add([[0, 1], [5000, 2], [H * 1000 + 5000, 3]], false).map((s) => s.v)).toEqual([2, 3]);
+  });
+});
 
 describe("MowBite OS's sensor history", () => {
   it('takes [t, min, avg, max] per step and leaves out what is no point', () => {

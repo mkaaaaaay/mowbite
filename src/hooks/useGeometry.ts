@@ -1,8 +1,8 @@
 'use client';
 
-import {dockFootprint, loadGeometry, type Geometry, type Outline} from '@/lib/mowerBody';
+import type {Outline} from '@/lib/geometry';
+import {dockFootprint, loadGeometry, type Geometry} from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';
-import {robotShape, type ShapePart} from '@/lib/robotShape';
 import {useEffect, useState} from 'react';
 import {useRpcMethods} from './useRpcMethods';
 
@@ -31,6 +31,3 @@ function useGeometryValue<T>(pick: (g: Geometry) => T | null): T | null {
 
 // the docking station's footprint for the map
 export const useDockFootprint = (): Outline | null => useGeometryValue(dockFootprint);
-
-// how the mower looks from above, where it gives that
-export const useRobotShape = (): ShapePart[] | null => useGeometryValue((g) => robotShape(g.settings.robot_shape?.value));

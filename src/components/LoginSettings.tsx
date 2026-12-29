@@ -103,7 +103,7 @@ export function LoginSettings({styles: page}: {styles: Record<string, string>}) 
       <div key={d.id} className={`${styles.item} ${styles.sure}`}>
         <span>
           <b>{tr('Sign out “{name}”?', {name: d.name})}</b>
-          {d.kind === 'ha' ? tr('Home Assistant can then only reach the mower with a new access.') : tr('The device has to sign in again afterwards.')}
+          {d.kind === 'ha' ? tr('Home Assistant can then only reach the mower with a new access.') : tr('The device has to sign in again afterward.')}
         </span>
         <span className={styles.row}>
           <button type="button" className={`${styles.btn} ${styles.small} ${styles.dangerFill}`} onClick={() => signOut(d)}>
@@ -250,7 +250,7 @@ export function HaSheet({onClose}: {onClose: () => void}) {
           <CopyButton text={made.password} className={`${styles.btn} ${styles.small}`} />
         </div>
         <p className={styles.small}>{tr('The spaces are only for reading, copying leaves them out.')}</p>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} onClick={onClose}>
+        <button type="button" className={styles.btn} data-primary onClick={onClose}>
           {tr('Done')}
         </button>
       </Sheet>
@@ -276,7 +276,7 @@ export function HaSheet({onClose}: {onClose: () => void}) {
         </p>
       )}
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !deviceName(name)} onClick={create}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !deviceName(name)} onClick={create}>
           {tr('Create')}
         </button>
         <button type="button" className={styles.btn} disabled={busy} onClick={onClose}>
@@ -326,7 +326,7 @@ function PasswordSheet({onClose}: {onClose: () => void}) {
         </p>
       )}
       <div className={styles.buttons}>
-        <button type="button" className={`${styles.btn} ${styles.primary}`} disabled={busy || !newPasswordOk(pw, again)} onClick={save}>
+        <button type="button" className={styles.btn} data-primary disabled={busy || !newPasswordOk(pw, again)} onClick={save}>
           {tr('Change password')}
         </button>
         <button type="button" className={styles.btn} disabled={busy} onClick={onClose}>

@@ -412,6 +412,7 @@ const NO_TRIPS: Trip[] = [];
 // earlier trips are shown when they're younger than this (s), all of them with the whole job switched on (this page
 // visit only)
 export const RECENT_TRIPS = 2 * 86400;
+export const recentTrip = (at: number, now = Date.now() / 1000) => now - at < RECENT_TRIPS;
 let wholeJob = false;
 export function setWholeJob(on: boolean) {
   wholeJob = on;
@@ -425,7 +426,7 @@ export function useWholeJob(): boolean {
   );
 }
 export const shownTrips = (trips: readonly Trip[], whole: boolean, now = Date.now() / 1000): Trip[] =>
-  whole ? [...trips] : trips.filter((t) => now - t.at < RECENT_TRIPS);
+  whole ? [...trips] : trips.filter((t) => recentTrip(t.at, now));
 // the earlier trips shown faded, how many are older than the recent ones and whether the whole job is shown
 export function useShownTrips(): {shown: Trip[]; older: number; whole: boolean} {
   const trips = useEarlierTrips();

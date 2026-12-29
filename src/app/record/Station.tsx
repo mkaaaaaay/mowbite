@@ -362,16 +362,16 @@ export default function StationGuide({
   };
 
   const change = saved?.before ? stationChange(saved.before, saved.station) : null;
-  const buttons = (main: string, warn: string, danger: string) => (
+  const buttons = (
     <>
       {step === 'in' && seen.still && seen.stood >= 3 && (
         // its power may be off: the user says it's on the contacts
-        <button className={warn} disabled={!live} onClick={() => setContacts(true)}>
+        <button className={ds.warnButton} disabled={!live} onClick={() => setContacts(true)}>
           {tr('It stands on the contacts')}
         </button>
       )}
       {(step === 'ready' || saving) && (
-        <button className={main} disabled={!live || (saving && !slow)} onClick={() => void save()}>
+        <button data-primary disabled={!live || (saving && !slow)} onClick={() => void save()}>
           <HomeIcon size={18} />
           {tr('Save dock')}
         </button>
@@ -379,12 +379,12 @@ export default function StationGuide({
       {step === 'home' && (
         <>
           {charging || !sure ? (
-            <button className={charging ? main : undefined} disabled={!live} onClick={end}>
+            <button data-primary={charging || undefined} disabled={!live} onClick={end}>
               {charging && <CheckIcon size={18} />}
               {tr('End recording mode')}
             </button>
           ) : (
-            <button className={warn} disabled={!live} onClick={end}>
+            <button className={ds.warnButton} disabled={!live} onClick={end}>
               {tr('End it anyway')}
             </button>
           )}
@@ -392,7 +392,7 @@ export default function StationGuide({
         </>
       )}
       {step !== 'home' && (
-        <button className={danger} onClick={onClose}>
+        <button className={ds.danger} onClick={onClose}>
           {tr('Cancel')}
         </button>
       )}
@@ -417,7 +417,7 @@ export default function StationGuide({
       note={step === 'home' && sure && !charging ? tr("The mower isn't in the dock yet. After this, you can't drive it with the joystick any more.") : undefined}
       close={{label: step === 'home' ? tr('Close') : tr('Cancel'), onClick: onClose}}
       remoteRef={remoteRef}
-      bottom={<div className={ds.remoteButtons}>{buttons(ds.primary, ds.warnButton, ds.danger)}</div>}
+      bottom={<div className={ds.remoteButtons}>{buttons}</div>}
     >
       {saved && (
         <div className={styles.saved}>
@@ -450,7 +450,7 @@ export default function StationGuide({
               : tr('Saved in the map. Drive it back into the dock and end recording mode, or record areas first.')
             : tr('Back it straight out, and steer a little against it where the ground pushes it aside. Further out makes the direction more accurate.')}
       </p>
-      <div className={styles.buttons}>{buttons(ds.primary, ds.warnButton, ds.danger)}</div>
+      <div className={styles.buttons}>{buttons}</div>
     </DriveView>
   );
 }

@@ -4,7 +4,7 @@ import {useGroupOpen} from '@/hooks/useGroupOpen';
 import {useDocked} from '@/hooks/useMowerState';
 import {useSure} from '@/hooks/useSure';
 import {useUpdaterStatus} from '@/hooks/useUpdaterStatus';
-import {requestSound, stateLine} from '@/lib/autoUpdate';
+import {notTaken, requestSound, stateLine} from '@/lib/autoUpdate';
 import {tr, useLang} from '@/lib/i18n';
 import {
   OWN_FILE,
@@ -29,6 +29,7 @@ import {
 } from '@/lib/openMowerSounds';
 import {rosLogHas} from '@/lib/roslog';
 import {useEffect, useState} from 'react';
+import SelectField from './SelectField';
 import {HandLines} from './HandLines';
 import update from './AutoUpdate.module.css';
 import local from './LightSettings.module.css';
@@ -91,7 +92,7 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
       setSent({before, lines});
       again();
     } catch {
-      setError(tr("Not saved: the updater didn't accept the change. If MowBite or the updater on the mower is older than this app, update it first."));
+      setError(notTaken());
     } finally {
       setBusy(false);
     }
@@ -130,14 +131,14 @@ export function OpenMowerSounds({styles, running}: {styles: Record<string, strin
           )}
           <label className={styles.field}>
             {tr('Language')}
-            <select value={form.language ?? ''} onChange={(e) => change({language: e.target.value || null})}>
+            <SelectField title={tr('Language')} value={form.language ?? ''} onChange={(e) => change({language: e.target.value || null})}>
               {!languages.includes(base.language ?? '') && <option value={base.language ?? ''}>{soundLanguageText(base.language)}</option>}
               {names.map(({code, name}) => (
                 <option key={code} value={code}>
                   {name}
                 </option>
               ))}
-            </select>
+            </SelectField>
           </label>
           {!line && waits.length > 0 && (
             <p className={styles.dim} data-om-sounds-waits="">

@@ -6,7 +6,7 @@ import type {MowerMap} from '@/hooks/useMowerMap';
 import {angleOffsetOf, useMowerParams} from '@/hooks/useMowerParams';
 import {realEdges, realInsides, useMowerBody} from '@/lib/mowerBody';
 import {settingsStore} from '@/lib/settings';
-import {layerOn} from './MapControls';
+import {layerOn} from '@/lib/mapThings';
 import {mapPrefs} from './useMapPrefs';
 import {boundsOf, fitIn} from './mapFrame';
 import {gardenThings} from './gardenLook';

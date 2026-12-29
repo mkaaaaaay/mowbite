@@ -96,11 +96,21 @@ describe('the setup program', () => {
     const demo = demoSetup(() => {}, () => false, () => {});
     const get = () => demo.methods[RPC.setupGet]({}) as Setup;
     const summary = () => get().steps.find((s) => s.id === 'summary')!;
-    const all = ['stop', 'lift', 'wheels', 'ground', 'blade'];
+    const all = ['stop', 'lift', 'wheels', 'blade', 'ground'];
     expect(summary().blocked).toEqual([{reason: 'SAFETY_STEPS', message: expect.any(String), steps: all, skipped: []}]);
     demo.methods[RPC.setupSkip]({step: 'wheels', version: get().version, reason: 'later'});
     expect(summary().blocked[0]).toMatchObject({steps: all, skipped: ['wheels']});
     expect(() => demo.methods[RPC.setupStart]({step: 'summary', version: get().version, confirm: ['seen_myself']})).toThrow('Safety steps are not ok');
+  });
+
+  it('drives on the ground only after every other safety check, the blade included', () => {
+    const demo = demoSetup(() => {}, () => false, () => {});
+    const setup = demo.methods[RPC.setupGet]({}) as Setup;
+    const ids = setup.steps.map((x) => x.id);
+    expect(ids.indexOf('blade')).toBeLessThan(ids.indexOf('ground'));
+    expect(setup.stages.map((x) => x.id).indexOf('blade')).toBeLessThan(setup.stages.map((x) => x.id).indexOf('ground'));
+    const air = setup.steps.find((x) => x.id === 'ground')!.blocked.find((b) => b.reason === 'SAFETY_AIR');
+    expect(air).toMatchObject({steps: ['wheels', 'blade']});
   });
 
   it('offers a question only while the running step asks it, and a value only at a step without a start', () => {

@@ -13,6 +13,8 @@ export const DASH_FACTS = [
   ['wifi', 'Wi-Fi'],
 ] as const;
 export type DashKey = (typeof DASH_FACTS)[number][0];
+// only at the 3D model, switched off in the same list
+export const DASH_RPM = 'rpm';
 
 // the temperatures first in this order (the blade side, then the wheels), the others by name after them
 const TEMP_ORDER: [string, string][] = [

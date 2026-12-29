@@ -13,6 +13,7 @@ import {DOCK_TEST_REACH, DOCK_TEST_RUNS, RPC, TOPIC} from '@/lib/openmower';
 import {onCharger, plainIdle} from '@/lib/status';
 import {useRouter} from 'next/navigation';
 import {useEffect, useState} from 'react';
+import SelectField from './SelectField';
 
 // how the last run of a docking test ended, on the dashboard until the mower does something else
 export function DockingTestRun({styles, state}: {styles: Record<string, string>; state: string}) {
@@ -71,13 +72,13 @@ export function DockingTestStart({styles}: {styles: Record<string, string>}) {
       {series && (
         <label className={styles.field}>
           {tr('Dockings in a row')}
-          <select value={runs} onChange={(e) => setRuns(Number(e.target.value))}>
+          <SelectField title={tr('Dockings in a row')} value={runs} onChange={(e) => setRuns(Number(e.target.value))}>
             {Array.from({length: DOCK_TEST_RUNS}, (_, i) => (
               <option key={i + 1} value={i + 1}>
                 {i + 1}
               </option>
             ))}
-          </select>
+          </SelectField>
         </label>
       )}
       <button

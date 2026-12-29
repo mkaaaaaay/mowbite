@@ -98,6 +98,14 @@ const jsonLines = (list: unknown[]) => (list.length ? `[\n${list.map((x) => JSON
 // "key value ..." lines as an object
 const keyed = (lines: string[] | null) => lines && Object.fromEntries(lines.map((l) => [l.split(' ')[0], l.slice(l.indexOf(' ') + 1)]));
 
+// the app's calls and its connection, a line each: only what they were called, when and how they ended
+const callLine = (x: Collected['calls'][number]) => {
+  const at = `${stamp(x.at / 1000, true)}${x.away ? ' away' : ''}`;
+  if ('up' in x) return `${at} connection ${x.up ? 'there' : 'lost'}`;
+  const end = x.took === null ? 'no answer yet' : `${x.end} after ${(x.took / 1000).toFixed(1)} s`;
+  return `${at} ${x.method}: ${end}${x.sent === 1 ? '' : `, sent ${x.sent} times`}`;
+};
+
 // the newest lines of a list up to about limit characters, the rest left out before it goes through the filters
 function newest<T>(list: readonly T[], line: (x: T) => string, limit: number): {lines: string[]; cut: boolean} {
   const lines: string[] = [];
@@ -290,6 +298,7 @@ export function buildParts(p: PackInput): Built {
       methods: c.methods && pick(c.methods, [true], r, picked),
       system: keyed(lines(c.system, LINES.system)) ?? os('system.stats'),
       cameras: os('camera.list'),
+      calls: c.calls.map(callLine),
     }),
   );
   add(
@@ -401,7 +410,9 @@ function bytesOf(x: Part): Uint8Array {
 // parts read back are the same and need no new look
 const checked = new WeakMap<Part, {text: string; hits: Hit[]}>();
 
-export type Packed = {ok: true; zip: Uint8Array; files: {name: string; text: string; size: number}[]; left: Manifest['left_out']} | {ok: false; hits: Hit[]} | {ok: false; size: number};
+// with hits the zip is there too: the owner looks at the parts and may save it anyway
+type Zipped = {zip: Uint8Array; files: {name: string; text: string; size: number}[]; left: Manifest['left_out']};
+export type Packed = ({ok: true} & Zipped) | ({ok: false; hits: Hit[]} & Zipped) | {ok: false; size: number};
 
 // fflate packs and reads back in workers of its own, the page doesn't freeze meanwhile
 const zipped = (files: AsyncZippable, o: AsyncZipOptions) => new Promise<Uint8Array>((ok, fail) => zip(files, o, (e, d) => (e ? fail(e) : ok(d))));
@@ -457,5 +468,5 @@ export async function pack(b: Built, chosen: (name: string) => boolean = () => t
     }
     hits.push(...c.hits);
   }
-  return hits.length ? {ok: false, hits} : {ok: true, zip: out, files: back, left};
+  return hits.length ? {ok: false, hits, zip: out, files: back, left} : {ok: true, zip: out, files: back, left};
 }

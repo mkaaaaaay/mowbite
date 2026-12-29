@@ -34,6 +34,12 @@ export function paramsFrom(text: string, before: MowerParams): MowerParams {
   return Object.fromEntries(Object.entries(p).map(([k, v]) => [k.startsWith(OWN_LOGIC) ? PARAM.mowerLogic(k.slice(OWN_LOGIC.length)) : k, v]));
 }
 
+// the mower's params as they are now, outside react
+export function knownParams(): MowerParams {
+  start();
+  return params;
+}
+
 function subscribe(listener: () => void) {
   start();
   listeners.add(listener);
@@ -62,6 +68,9 @@ export function numParam(params: MowerParams, key: string, os = false): number |
   if (params === EMPTY) return undefined;
   return (os ? PARAM_FIELDS.find((f) => paramName(f.key) === key)?.osDef : undefined) ?? PARAM_DEFAULTS[key];
 }
+
+// how high the mower cuts (mm): the one set, else its blade's own
+export const cutHeight = (params: MowerParams, blade: {default_mm: number} | null | undefined) => numParam(params, paramName('mow_height_mm'), true) || blade?.default_mm;
 
 // where the antenna sits from the middle between the wheels, nothing until the list has both values
 export function antennaOffset(params: MowerParams): {x: number; y: number} | undefined {

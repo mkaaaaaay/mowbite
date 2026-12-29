@@ -1,0 +1,193 @@
+/* the small model in the status card, its values over it in the corners */
+.model {
+  --warn: #f0b429;
+  position: relative;
+  height: var(--model-height, 190px);
+  margin-top: var(--model-top, 12px);
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(75% 90% at 50% 60%, rgb(120 160 215 / 24%), transparent 75%);
+}
+
+/* up and down scrolls the page, everything else turns or zooms */
+button.open {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button.open:active {
+  transform: none;
+  filter: none;
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.open canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mask: linear-gradient(#000 80%, transparent);
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+
+.lines path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--foreground) 60%, transparent);
+}
+
+.lines circle {
+  fill: var(--foreground);
+  stroke: var(--background);
+  stroke-width: 1;
+}
+
+.lines .warnLine path {
+  stroke: var(--warn);
+}
+
+.lines .warnLine circle {
+  fill: var(--warn);
+}
+
+.value {
+  position: absolute;
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
+  font-size: 11.5px;
+  line-height: 1.25;
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--background),
+    0 0 3px var(--background),
+    0 0 5px var(--background),
+    0 0 9px var(--background);
+  transition: opacity 0.25s;
+}
+
+.value strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the satellite beside its value, in the middle of the two lines the others have */
+.value.gps {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 33px;
+  color: var(--foreground);
+}
+
+.gps svg {
+  flex: none;
+  filter: drop-shadow(0 0 3px var(--background)) drop-shadow(0 0 5px var(--background));
+}
+
+.gps[data-gps='float'] svg {
+  color: var(--warning);
+}
+
+.gps[data-gps='poor'] svg,
+.gps[data-gps='none'] svg {
+  color: var(--error);
+}
+
+.gps strong {
+  font-size: 15.5px;
+  font-weight: 650;
+}
+
+.gps[data-gps='float'][data-warn] strong {
+  color: var(--warning);
+}
+
+.gps:is([data-gps='poor'], [data-gps='none'])[data-warn] strong {
+  color: var(--error);
+}
+
+.left {
+  left: 10px;
+}
+
+.right {
+  right: 10px;
+  text-align: right;
+}
+
+.middle {
+  left: 50%;
+  text-align: center;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.high {
+  top: 6px;
+}
+
+.low {
+  bottom: 8px;
+}
+
+/* small and over the mower itself */
+.value .rpm {
+  color: var(--foreground);
+  font-weight: 600;
+  text-shadow:
+    0 0 1px var(--background),
+    0 0 2px var(--background),
+    0 0 2px var(--background),
+    0 0 3px var(--background),
+    0 0 4px var(--background),
+    0 0 6px var(--background),
+    0 0 9px var(--background);
+}
+
+.value .speed {
+  font-size: 21px;
+  line-height: 1.05;
+}
+
+.value.warn strong,
+span.warn {
+  width: fit-content;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--warn);
+  color: #1b1503;
+  text-shadow: none;
+}
+
+.right.warn strong {
+  margin-left: auto;
+}
+
+/* turned far the lines would cross the picture, close up the values cover it. a warning stays */
+.open[data-turned] ~ .lines,
+.open[data-close] ~ .value:not(.warn, [data-warn]) {
+  opacity: 0;
+}

@@ -20,7 +20,6 @@ import {
   wifiText,
   type HostOs,
   type HostStatus,
-  overHotspot,
 } from './hostOs';
 import {RPC} from './openmower';
 import type {Last} from './osUpdate';
@@ -40,23 +39,14 @@ describe('the host status', () => {
     expect(parseHost('{"schema":1,"online":true}')).toEqual(EMPTY);
   });
 
-  it('has the hotspot only when it is there and the host is online', () => {
-    const hotspot = {state: 'off', reason: null, devices: 0, used_day_mb: 0, used_month_mb: 0, mode: 'off', ssid: 'M', access: 'app', while_mowing: false, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 4, address: '10.88.7.1'};
-    const read = (online: boolean, h: object | null) => parseHost(JSON.stringify({schema: 1, online, hotspot: h}));
-    expect(read(true, hotspot).hotspot).toEqual(hotspot);
+  it('has the extender only under repeater, when it is there and the host is online', () => {
+    const repeater = {mode: 'repeater', state: 'on', reason: null, devices: 1};
+    const read = (online: boolean, h: object | null, key = 'repeater') => parseHost(JSON.stringify({schema: 1, online, [key]: h}));
+    expect(read(true, repeater).hotspot).toEqual(repeater);
     expect(read(true, null)).toEqual(EMPTY);
-    expect(read(true, {...hotspot, ssid: null}).hotspot?.ssid).toBeNull();
-    expect(read(true, {...hotspot, mode: 'wide'})).toEqual(EMPTY);
-    expect(read(false, hotspot).hotspot).toBeUndefined();
-  });
-
-  it("knows the mower's own Wi-Fi by the address the app reaches it at", () => {
-    const at = (address: unknown) => parseHost(JSON.stringify({schema: 1, online: true, hotspot: {state: 'on', reason: null, devices: 1, used_day_mb: 0, used_month_mb: 0, mode: 'extender', ssid: 'M', access: 'app', while_mowing: false, limit_day_mb: 200, limit_month_mb: 1000, max_devices: 4, address}})).hotspot;
-    expect(overHotspot(at('10.88.7.1'), '10.88.7.1')).toBe(true);
-    expect(overHotspot(at('10.88.7.1'), '192.168.2.40')).toBe(false);
-    expect(at(undefined)?.address).toBeNull();
-    expect(overHotspot(at(undefined), '')).toBe(false);
-    expect(overHotspot(null, '10.88.7.1')).toBe(false);
+    expect(read(true, repeater, 'hotspot')).toEqual(EMPTY);
+    expect(read(true, {...repeater, mode: 'extender'})).toEqual(EMPTY);
+    expect(read(false, repeater).hotspot).toBeUndefined();
   });
 
   it('is read with whether the drivers run, only as a boolean and only online', () => {
@@ -94,6 +84,13 @@ describe('the host status', () => {
     expect(setupWifiText(1793700000)).toMatch(/^The mower's setup Wi-Fi is open until \d\d:\d\d\.$/);
   });
 
+  it('is read with the start of the mower, how long a restart takes and the last that failed (api 144)', () => {
+    const more = {boot_id: 'a1', reboot_times: {expected_s: 60, guide_after_s: 180, battery_after_s: 1080}, reboot_failed: {t: 9, error: 'exit code 1'}};
+    expect(parseHost(JSON.stringify({schema: 1, online: true, ...more}))).toEqual({...EMPTY, ...more});
+    expect(parseHost(JSON.stringify({schema: 1, online: true, boot_id: 'a1', reboot_times: {expected_s: 60}, reboot_failed: null}))).toEqual({...EMPTY, boot_id: 'a1'});
+    expect(parseHost(JSON.stringify({schema: 1, online: false, ...more}))).toEqual({...EMPTY, online: false});
+  });
+
   it('says nothing about MowBite OS once the host is gone', () => {
     const h = parseHost(JSON.stringify({schema: 1, online: false, os: os({state: 'down'})}));
     expect(h).toEqual({...EMPTY, online: false});
@@ -113,6 +110,8 @@ describe('MowBite OS off', () => {
     expect(offText(os({state: 'down', reason: 'CRASH_LOOP', restarts: 5}))).toBe("MowBite OS isn't running: it crashed 5 times and stays off.");
     expect(offText(os({state: 'down', reason: 'CRASH_LOOP'}))).toBe("MowBite OS isn't running: it crashed several times and stays off.");
     expect(offText(os({state: 'halted', reason: 'DATA_DIR_LOCKED'}))).toBe("MowBite OS isn't running: another MowBite OS is using the mower's data right now.");
+    // (a reason of two sentences brings its own full stop)
+    expect(offText(os({state: 'halted', reason: 'HOST_TOO_OLD'}))).toBe("MowBite OS isn't running: this update needs a newer version of MowBite Host. Update MowBite Host first.");
     expect(offText(os({state: 'halted'}))).toBe("MowBite OS isn't running.");
   });
 

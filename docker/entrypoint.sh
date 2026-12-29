@@ -24,11 +24,14 @@ service /battery.sh
 service /stats.sh
 # push messages, only once a topic is set on the settings page
 service /notify.sh
+# the blade of mowing by hand off once the app isn't heard any more. in a second copy too, it only ever says off
+service /bladewatch.sh
 # a second copy (e.g. a dev container next to the one on the mower) shouldn't start the mower too, nor set its
-# settings again after the mower restarts (two copies would take turns setting theirs)
+# settings again after the mower restarts (two copies would take turns setting theirs), nor count the mower again
 if [ "$MOWBITE_SCHEDULER" != off ]; then
   service /params.sh
   service /scheduler.sh
+  service /count.sh
 fi
 
 # httpd as pid 1 would ignore docker's stop: 10 s and then killed. the shell passes it on to all of them instead.

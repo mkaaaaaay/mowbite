@@ -1,7 +1,9 @@
 import {describe, expect, it} from 'vitest';
-import type {PlannerSetting} from './mowerBody';
+import type {PlannerSetting, PlannerSettings} from './mowerBody';
 import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
-import {areasWith, areasWithDirection, osOwn, osSet, osTidy, ownMargins, ownSettings, plannerAngle} from './plannerOwn';
+import {autoMowAngle} from './mowStripes';
+import {splitByPath} from './splitPolygon';
+import {areasWith, areasWithDirection, osOwn, osSet, osTidy, ownMargins, ownSettings, plannerAngle, withDirection} from './plannerOwn';
 
 const setting = (value: unknown, more: Partial<PlannerSetting> = {}): PlannerSetting => ({
   value,
@@ -49,6 +51,12 @@ describe('ownSettings', () => {
     };
     const own = ownSettings({drive: 'slope', bend_max_gap: 1, obstacle_margin: 0.03}, {}, planner2, false);
     expect(own.map((o) => o.key)).toEqual(['obstacle_margin']);
+  });
+
+  it('lists a narrow strip like a switch that is on', () => {
+    const planner7 = {...all, drive: setting('forward', {choices: ['forward', 'slope', 'reverse', 'strip'], ignored: 'MowBite OS: drives forwards only'})};
+    expect(ownSettings({drive: 'strip'}, {}, planner7, false)).toEqual([{key: 'drive', label: 'Narrow strip', value: 'on', idle: null}]);
+    expect(ownSettings({drive: 'reverse'}, {}, planner7, false)).toEqual([]);
   });
 
   it("counts OpenMower's own values while the area has no planner setting for them", () => {
@@ -196,5 +204,30 @@ describe('the angle the planner plans with', () => {
     expect(plannerAngle({}, undefined, 3, false, true)).toBe(3);
     expect(plannerAngle({}, NaN, null, false, true)).toBeNull();
     expect(plannerAngle({angle_strategy: 'optimal'}, 2, 3, false, true)).toBeNull();
+  });
+});
+
+describe('the direction of an area cut or merged', () => {
+  const lawn = area('a', {type: 'mow', name: 'Front'}, [{x: 0, y: 0}, {x: 10, y: 0}, {x: 10, y: 10}, {x: 0, y: 10}]);
+  const planner = (more: Partial<PlannerSettings> = {}): PlannerSettings => ({settings: {}, ...more});
+  const mower = {om: true, offsetIsAbsolute: false, planner: null};
+  const angle = (a: MapArea, more: Partial<Parameters<typeof withDirection>[1]> = {}) => withDirection(a, {...mower, ...more}).properties.angle;
+
+  it("stays where mower_logic takes it from the outline's first point, whatever the new rings start with", () => {
+    const pieces = splitByPath(lawn.outline, [{x: 5, y: -1}, {x: 5, y: 11}])!;
+    expect(pieces.map(autoMowAngle)).not.toEqual([0, 0]);
+    expect(withDirection(lawn, mower)).toEqual({...lawn, properties: {type: 'mow', name: 'Front', angle: 0}});
+    // a planner that takes mower_logic's
+    expect(angle(lawn, {planner: planner()})).toBe(0);
+    // what's left of a planner that's gone doesn't count
+    const left = area('a', {type: 'mow', planner: {angle_strategy: 'optimal'}}, lawn.outline);
+    expect([angle(left), angle(left, {planner: planner()})]).toEqual([0, undefined]);
+  });
+
+  it('is left alone where it comes from elsewhere', () => {
+    expect(withDirection(area('a', {type: 'mow', angle: 1}), mower).properties.angle).toBe(1);
+    expect(angle(area('a', {type: 'nav'}))).toBeUndefined();
+    expect(angle(area('a', {type: 'mow', planner: {angle: 1}}), {planner: planner()})).toBeUndefined();
+    for (const other of [{om: false}, {offsetIsAbsolute: true}, {planner: undefined}, {planner: planner({own_angle: true})}]) expect(withDirection(lawn, {...mower, ...other})).toBe(lawn);
   });
 });

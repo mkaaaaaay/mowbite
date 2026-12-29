@@ -1,0 +1,136 @@
+{
+ "large": {
+  "materials": ["black", "gold", "stop", "white", "dark", "hood", "plate", "shell", "red", "pan", "rubber", "rim", "caster", "steel", "bracket", "disc", "pale", "blade", "contact", "trim", "logo"],
+  "parts": {
+   "body": {
+    "points": 47883,
+    "corners": 219705,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "stop": {
+    "points": 2218,
+    "corners": 8700,
+    "from": 966132,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "left": {
+    "points": 6302,
+    "corners": 20112,
+    "from": 1007936,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.1569, 0.0975, 1]
+   },
+   "right": {
+    "points": 6313,
+    "corners": 20106,
+    "from": 1117488,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1569, 0.0975, 1]
+   },
+   "frontLeft": {
+    "points": 1157,
+    "corners": 4920,
+    "from": 1227152,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.326, 0.109, 0.042, 1]
+   },
+   "frontRight": {
+    "points": 1157,
+    "corners": 4920,
+    "from": 1249728,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.326, -0.109, 0.042, 1]
+   },
+   "blade": {
+    "points": 1377,
+    "corners": 5640,
+    "from": 1272304,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.18, 0, 0.04, 1]
+   },
+   "logo": {
+    "points": 143,
+    "corners": 390,
+    "from": 1298740,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   }
+  }
+ },
+ "small": {
+  "materials": ["black", "key", "gold", "stop", "white", "dark", "hood", "plate", "shell", "red", "pan", "rubber", "rim", "caster", "steel", "bracket", "disc", "pale", "blade", "contact", "logo"],
+  "parts": {
+   "body": {
+    "points": 14022,
+    "corners": 59544,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "stop": {
+    "points": 856,
+    "corners": 3054,
+    "from": 273336,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "left": {
+    "points": 2299,
+    "corners": 5577,
+    "from": 288860,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.1569, 0.0975, 1]
+   },
+   "right": {
+    "points": 2299,
+    "corners": 5577,
+    "from": 325312,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1569, 0.0975, 1]
+   },
+   "frontLeft": {
+    "points": 416,
+    "corners": 1506,
+    "from": 361764,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.326, 0.109, 0.042, 1]
+   },
+   "frontRight": {
+    "points": 416,
+    "corners": 1506,
+    "from": 369352,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.326, -0.109, 0.042, 1]
+   },
+   "blade": {
+    "points": 372,
+    "corners": 1146,
+    "from": 376940,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.18, 0, 0.04, 1]
+   },
+   "logo": {
+    "points": 151,
+    "corners": 420,
+    "from": 383324,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   }
+  }
+ },
+ "trail": 0.031,
+ "only": {},
+ "looks": {
+  "stock": {
+   "black": {"color": [0.01, 0.01, 0.011], "rough": 0.4},
+   "gold": {"color": [0.92, 0.8, 0.54], "rough": 0.42, "kind": "metal"},
+   "stop": {"color": [0.46, 0.012, 0.016], "rough": 0.34},
+   "white": {"color": [0.82, 0.82, 0.82], "rough": 0.5},
+   "dark": {"color": [0.012, 0.012, 0.013], "rough": 0.55},
+   "hood": {"color": [0.82, 0.088, 0.005], "rough": 0.78},
+   "plate": {"color": [0.04, 0.041, 0.042], "rough": 0.42},
+   "shell": {"color": [0.011, 0.0115, 0.0125], "rough": 0.92},
+   "red": {"color": [0.42, 0.01, 0.012], "rough": 0.4},
+   "pan": {"color": [0.012, 0.0125, 0.013], "rough": 0.92},
+   "rubber": {"color": [0.014, 0.014, 0.015], "rough": 0.72},
+   "rim": {"color": [0.26, 0.27, 0.28], "rough": 0.7},
+   "caster": {"color": [0.018, 0.018, 0.019], "rough": 0.6},
+   "steel": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "bracket": {"color": [0.6, 0.6, 0.58], "rough": 0.36, "kind": "metal"},
+   "disc": {"color": [0.022, 0.022, 0.023], "rough": 0.35},
+   "pale": {"color": [0.62, 0.62, 0.6], "rough": 0.5},
+   "blade": {"color": [0.62, 0.62, 0.6], "rough": 0.32, "kind": "metal"},
+   "contact": {"color": [0.62, 0.62, 0.6], "rough": 0.3, "kind": "metal"},
+   "trim": {"color": [0.45, 0.14, 0.045], "rough": 0.45},
+   "logo": {"color": [0.6, 0.6, 0.59], "rough": 0.42},
+   "key": {"color": [0.055, 0.056, 0.058], "rough": 0.42}
+  }
+ }
+}

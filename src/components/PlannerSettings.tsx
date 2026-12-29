@@ -2,7 +2,7 @@
 
 import {tr} from '@/lib/i18n';
 import {loadPlannerSettings, savePlannerSettings, usePlannerSettings, type PlannerSetting} from '@/lib/mowerBody';
-import {DROPPED_CHOICES, expertKeys, FIELDS, fromInput, GROUPS, helpOf, toInput, type Field, type Group} from '@/lib/plannerFields';
+import {DROPPED_CHOICES, expertKeys, fieldOf, FIELDS, fromInput, GROUPS, helpOf, toInput, type Field, type Group} from '@/lib/plannerFields';
 import {useOpenMower} from '@/lib/mowerOs';
 import {answerError} from '@/lib/rpcText';
 import {useEffect, useState} from 'react';
@@ -49,6 +49,7 @@ function change(key: string, s: PlannerSetting, value: Value): {value?: unknown;
 
 function PlannerField({
   name,
+  field,
   setting,
   value,
   onChange,
@@ -57,6 +58,7 @@ function PlannerField({
   warning,
 }: {
   name: string;
+  field: Field | undefined;
   setting: PlannerSetting;
   value: Value;
   onChange: (v: Value) => void;
@@ -66,7 +68,6 @@ function PlannerField({
   // what's off about the value set, shown under it
   warning?: string | null;
 }) {
-  const field: Field | undefined = FIELDS[name];
   const om = useOpenMower();
   const help = helpOf(field, om);
   const label = (
@@ -239,6 +240,7 @@ export function PlannerSettings({styles}: {styles: Styles}) {
     >
       <PlannerField
         name={k}
+        field={fieldOf(k, all)}
         setting={all[k]}
         value={shown[k] ?? ''}
         styles={styles}

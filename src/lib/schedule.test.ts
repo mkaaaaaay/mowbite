@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {
   adoptSchedule,
+  askSchedule,
   cachedSchedule,
   changedElsewhere,
   daySun,
@@ -24,6 +25,8 @@ import {
   readyText,
   runStopText,
   reachesDark,
+  removePlan,
+  restorePlan,
   withTimes,
   sameSchedule,
   scheduleSaver,
@@ -405,7 +408,7 @@ describe('missedStart', () => {
 
 describe('scheduleLogLine', () => {
   it('puts the detail in, a number with its decimals the way the language writes it', () => {
-    expect(scheduleLogLine({t: 0, what: 'skip_cold', detail: '4.2'})).toBe('Not started, too cold (4.2 °C)');
+    expect(scheduleLogLine({t: 0, what: 'skip_cold', detail: '4.2'})).toBe('Not started: too cold (4.2 °C)');
     expect(scheduleLogLine({t: 0, what: 'waiting_battery', detail: '45'})).toBe('Waiting for the battery (45 %)');
     // MowBite OS: why it turned the start down, with the value it's about
     expect(scheduleLogLine({t: 0, what: 'start_refused', detail: 'BATTERY_LOW', more: '22.4'})).toBe(
@@ -424,7 +427,7 @@ describe('scheduleLogLine', () => {
     vi.stubGlobal('document', {documentElement: {lang: 'en'}});
     setLangChoice('de');
     try {
-      expect(scheduleLogLine({t: 0, what: 'skip_cold', detail: '-0.5'})).toBe('Nicht gestartet, zu kalt (-0,5 °C)');
+      expect(scheduleLogLine({t: 0, what: 'skip_cold', detail: '-0.5'})).toBe('Nicht gestartet: zu kalt (-0,5 °C)');
       expect(scheduleLogLine({t: 0, what: 'waiting_battery', detail: '45'})).toBe('Wartet auf den Akku (45 %)');
       expect(scheduleLogLine({t: 0, what: 'start_refused', detail: 'BATTERY_LOW', more: '22.4'})).toBe(
         'Nicht gestartet, der Mäher hat abgelehnt: Akku niedrig (22,4 V)',
@@ -465,14 +468,14 @@ describe('a failed undocking in the log', () => {
     expect(scheduleLogLine({t: 0, what: 'undock_failed', detail: 'unknown', more: '3'})).toBe('Undocking failed, starts again in 3 minutes');
     expect(scheduleLogLine({t: 0, what: 'start_retry', detail: '2', more: '3'})).toBe('Started again (attempt 2 of 3)');
     expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'undock', more: 'no_gps', at: '17:40'})).toBe(
-      'Not started, undocking failed again (no GPS fix)',
+      'Not started: undocking failed again (no GPS fix)',
     );
     // the leftovers' start isn't tried again
     expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'undock', more: 'path_failed'})).toBe(
-      "Not started, undocking failed (couldn't follow the path)",
+      "Not started: undocking failed (couldn't follow the path)",
     );
-    expect(scheduleLogLine({t: 0, what: 'retry_skip', detail: 'emergency'})).toBe('Not started again, emergency stop was active');
-    expect(scheduleLogLine({t: 0, what: 'retry_skip', detail: 'undocked'})).toBe('Not started again, the mower was no longer in the dock');
+    expect(scheduleLogLine({t: 0, what: 'retry_skip', detail: 'emergency'})).toBe('Not started again: emergency stop was active');
+    expect(scheduleLogLine({t: 0, what: 'retry_skip', detail: 'undocked'})).toBe('Not started again: the mower was no longer in the dock');
     expect(scheduleLogLine({t: 0, what: 'start_failed'})).toBe("The mower didn't react to the start, still idle a minute later");
   });
   it('marks it, not when it was started meanwhile, the schedule switched off or the mower busy', () => {
@@ -526,7 +529,7 @@ describe('who started a run', () => {
   ];
   it('the line logged right before it left, or right after for one by hand', () => {
     expect(startedBy(1003, log)).toBe('Started by the schedule');
-    expect(startedBy(1192, log)).toBe('Started again by the schedule, undocking had failed');
+    expect(startedBy(1192, log)).toBe('Started again by the schedule: undocking had failed');
     expect(startedBy(4998, log)).toBe('Started by hand');
     expect(startedBy(9010, log)).toBe('Started by MowBite for the leftovers');
   });
@@ -787,7 +790,7 @@ describe("MowBite OS's own schedule", () => {
       "Not started, the mower turned it down: the mower's clock was never set",
     );
     expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'UNDOCKING_FAILED'})).toBe('Not started: Leaving the dock failed');
-    expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'timeout'})).toBe("Not started, the mower didn't get going");
+    expect(scheduleLogLine({t: 0, what: 'start_failed', detail: 'timeout'})).toBe("Not started: the mower didn't get going");
     expect(scheduleLogLine({t: 0, what: 'start_canceled', detail: 'undocked'})).toBe('Scheduled start canceled, the mower left the dock');
     expect(scheduleLogLine({t: 0, what: 'weather_unknown', detail: 'cold'})).toBe('No temperature came, started without it');
     expect(logTone({what: 'start_canceled', detail: 'rpc'})).toBeNull();
@@ -882,5 +885,43 @@ describe('saving from the schedule page', () => {
     expect(sameSchedule(shown, mower)).toBe(true);
     expect(sameSchedule(shown, {...mower, minBattery: 60})).toBe(false);
     expect(sameSchedule(shown, {...mower, more: ['robot nx60i']})).toBe(false);
+  });
+});
+
+describe('a start time deleted and put back', () => {
+  const [a, b, c] = [plan([1], '09:00'), {...plan([2, 4], '10:00', ['x']), end: '12:00', fresh: true, angle: 45, more: ['speed=2']}, plan([5], '11:00')];
+  const before = schedule([a, b, c]);
+  const {schedule: rest, removed} = removePlan(before, 1);
+
+  it('comes back as it was, where it was', () => {
+    expect(rest.plans).toEqual([a, c]);
+    expect(restorePlan(rest, removed)).toEqual(before);
+  });
+
+  it('leaves what another phone changed meanwhile', () => {
+    const now = {...rest, enabled: false, minBattery: 20, pause: {until: '2026-12-31', areas: 'all' as const}, plans: [{...a, time: '08:00'}]};
+    expect(restorePlan(now, removed)).toEqual({...now, plans: [{...a, time: '08:00'}, b]});
+  });
+
+  it("isn't put in twice, one of two alike comes back all the same", () => {
+    const there = parseSchedule(serializeSchedule(before));
+    expect(restorePlan(there, removed)).toBe(there);
+    const twins = removePlan(schedule([a, {...a}]), 0);
+    expect(restorePlan(twins.schedule, twins.removed).plans).toEqual([a, a]);
+    expect(restorePlan(schedule([a, a]), twins.removed).plans).toHaveLength(2);
+  });
+
+  it('asks the mower, without an answer it fails instead of giving the last one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('enabled 1\n', {headers: {'content-type': 'text/plain'}})));
+    try {
+      expect((await askSchedule())?.enabled).toBe(true);
+      vi.mocked(fetch).mockResolvedValue(new Response('', {status: 502}));
+      await expect(askSchedule()).rejects.toThrow('502');
+      vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(askSchedule()).rejects.toThrow('Failed to fetch');
+      expect((await loadSchedule(true))?.enabled).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

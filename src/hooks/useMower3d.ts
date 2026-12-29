@@ -1,0 +1,18 @@
+import {pickMower, type MowerKey} from '@/lib/mower3d/pick';
+import {modelOf, useMowerBody, usePlannerSettings} from '@/lib/mowerBody';
+import {useOsPlatform, usePlatform} from '@/lib/mowerOs';
+import {TRON_PLATFORM} from '@/lib/openmower';
+import {settingsStore} from '@/lib/settings';
+import {useSyncExternalStore} from 'react';
+
+// the mower the 3D view shows, null for one it doesn't have and until it's known which one it is
+export function useMower3d(): MowerKey | null {
+  const os = usePlatform();
+  const platform = useOsPlatform();
+  const body = useMowerBody();
+  const planner = usePlannerSettings();
+  const {icons} = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
+  // (its platform and the planner's sizes come before the icon, a Tron is told by its platform alone)
+  if (!os || (os === 'os' && !platform) || (platform !== TRON_PLATFORM && !body && planner === undefined)) return null;
+  return pickMower(platform, modelOf(body ?? undefined), icons?.mower);
+}
