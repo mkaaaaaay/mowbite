@@ -1,0 +1,68 @@
+/* the arrow of ours in the text's colour. of more weight than the fields' own rules, they set the whole background */
+.field.field {
+  appearance: none;
+  padding-right: 26px;
+  background-image:
+    linear-gradient(45deg, transparent 40%, var(--text-secondary) 42% 58%, transparent 60%),
+    linear-gradient(-45deg, transparent 40%, var(--text-secondary) 42% 58%, transparent 60%);
+  background-position:
+    right 14px center,
+    right 9px center;
+  background-repeat: no-repeat;
+  background-size: 6px 6px;
+  text-overflow: ellipsis;
+}
+
+.rows {
+  composes: card from './setup/Sheet.module.css';
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rows button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 16px;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  touch-action: manipulation;
+}
+
+.rows button + button {
+  border-top: 1px solid var(--card-border);
+}
+
+.rows button:disabled {
+  color: var(--text-secondary);
+}
+
+.rows button[aria-checked='true'] {
+  background: var(--tint-accent);
+  font-weight: 600;
+}
+
+/* the ring at the end of a row, filled for the one picked */
+.rows span {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--track);
+  border-radius: 50%;
+}
+
+.rows [aria-checked='true'] span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}

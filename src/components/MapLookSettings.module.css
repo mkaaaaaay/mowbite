@@ -12,20 +12,48 @@
 .panel {
   width: min(420px, 100%);
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--card-border);
+  background: var(--window-ground);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans);
+}
+
+/* the part that scrolls, below the title row */
+.panelBody {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 22px;
-  padding: 16px 16px 28px;
-  border-left: 1px solid var(--card-border);
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans);
+  padding: 14px 16px 28px;
+}
+
+/* a low screen: the preview scrolls along, only the title row stays */
+@media (max-height: 480px) {
+  .panel {
+    display: block;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .panelHead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--window-ground);
+  }
+
+  .panelBody {
+    overflow: visible;
+  }
 }
 
 /* from the bottom and from the right the panel reaches under its STOP: its content ends above it */
-.backdrop:has(> [data-remote-stop]) .panel {
+.backdrop:has(> [data-remote-stop]) .panelBody {
   padding-bottom: var(--stop-clear);
 }
 
@@ -41,20 +69,18 @@
     border-left: none;
     border-top: 1px solid var(--card-border);
     border-radius: 16px 16px 0 0;
+  }
+
+  .panelBody {
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
 }
 
 .panelHead {
-  position: sticky;
-  top: -16px;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -16px -16px 0;
   padding: 14px 16px 10px;
-  background: var(--background);
 }
 
 .panelHead h2 {
@@ -94,6 +120,40 @@
   margin: 0;
   color: var(--text-secondary);
   font-size: 13px;
+}
+
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.palettes button {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: center;
+  padding: 6px 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.palettes [aria-checked='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.palettes svg {
+  width: 100%;
+  border-radius: 7px;
+  background: var(--map-ground);
 }
 
 .icons {
@@ -150,23 +210,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* above what scrolls, it shows every change */
 .lawn {
-  width: 100%;
-  max-width: 330px;
+  flex: none;
+  width: calc(100% - 32px);
+  height: auto;
+  max-height: 24vh;
+  margin: 0 16px 4px;
   border-radius: 10px;
   border: 1px solid var(--card-border);
-  background: var(--well);
 }
 
 .lawn * {
   vector-effect: non-scaling-stroke;
-}
-
-.lawnTrack {
-  fill: none;
-  stroke: var(--c-track);
-  stroke-width: 2;
-  opacity: 0.8;
 }
 
 .segment {
@@ -197,43 +253,110 @@
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.colors {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px 16px;
-  margin-top: 4px;
+/* lines that open: an icon or an imagery source, and the groups of the colors */
+.fold,
+.group {
+  border-top: 1px solid var(--card-border);
 }
 
-.colorRow {
+.foldHead,
+.groupHead,
+.thing {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 14px;
-}
-
-.colorRow input[type='color'] {
-  flex: none;
-  width: 34px;
-  height: 34px;
+  width: 100%;
   padding: 0;
-  border: 1px solid var(--field-border);
-  border-radius: 8px;
-  background: transparent;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-m);
+  text-align: left;
   cursor: pointer;
 }
 
-/* the name, and below it the way back to the default, so a long name can't squeeze the field */
-.colorName {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  hyphens: auto;
+.foldHead {
+  gap: 12px;
+  min-height: 52px;
 }
 
-.colorName .linkButton {
-  margin-left: 0;
+.foldHead .preview {
+  flex: none;
+  width: 38px;
+  height: 38px;
+}
+
+.foldHead > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.foldHead small {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foldBody {
+  display: grid;
+  gap: 12px;
+  margin: 2px 0 14px;
+}
+
+.groupHead {
+  gap: 4px;
+  min-height: 46px;
+  font-weight: 600;
+}
+
+.groupHead > span {
+  margin-right: auto;
+}
+
+.foldHead > svg:last-child,
+.groupHead > svg:last-child,
+.thing > svg:last-child {
+  flex: none;
+  margin-left: 4px;
+  color: var(--text-secondary);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.foldHead[aria-expanded='true'] > svg:last-child,
+.groupHead[aria-expanded='true'] > svg:last-child,
+.thing[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+
+.group .dim {
+  margin-bottom: 6px;
+}
+
+.thing {
+  gap: 4px;
+  min-height: 42px;
+}
+
+.thing > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.thingBody {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--well);
+}
+
+.faint {
+  opacity: 0.45;
 }
 
 .pillButton {

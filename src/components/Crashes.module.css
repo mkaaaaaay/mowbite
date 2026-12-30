@@ -1,0 +1,70 @@
+/* the crashes of a part since its update, in the note that counts them (.warn), up to its edge */
+.box {
+  margin: -8px -10px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crash,
+.line {
+  padding: 8px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+}
+
+.crash {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+/* the link at the right, what it opens under the crash */
+.crash > button {
+  margin-left: auto;
+}
+
+.crash > div {
+  order: 1;
+}
+
+.what {
+  flex-basis: 100%;
+}
+
+code.what {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

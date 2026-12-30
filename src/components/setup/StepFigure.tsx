@@ -1,12 +1,22 @@
 'use client';
 
-import {asked, setupImage, type SetupStep, type Sizes} from '@/lib/setup';
+import {asked, setupImage, shapeOf, type SetupStep, type Sizes} from '@/lib/setup';
 import {tr} from '@/lib/i18n';
 import {useRpcImage} from '@/hooks/useRpcImage';
 import {Clock, useLeft} from './Clock';
 import {RobotTop} from './RobotTop';
 import {hasSymbol, StepSymbol} from './StepSymbol';
 import styles from './StepFigure.module.css';
+
+// whether there's more to show than the plain outline from the sizes, which only the dimensions show. a running step keeps
+// its figure for the part and the time left
+export const hasFigure = (step: SetupStep, sizes: Sizes | null) =>
+  !!step.image ||
+  step.mark.length > 0 ||
+  hasSymbol(step.symbol) ||
+  step.state === 'running' ||
+  step.check === 'geometry' ||
+  !!shapeOf(sizes);
 
 // What the step shows: its image as a mask with the spot to press over it, else the mower from above with the parts it
 // names, else its sign; which part of how many in one corner, the time left of a running part in the other

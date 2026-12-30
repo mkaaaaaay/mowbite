@@ -51,20 +51,27 @@ export function readKeptLog(text: string): RosLogLine[] {
   return out;
 }
 
+// a line of logs.recent, the node without its slash
+export interface RpcLogLine extends Omit<RosLogLine, 'text'> {
+  node: string;
+  msg: string;
+}
 // logs.recent answers [{t, level, node, msg}], oldest first
-export function readRpcLog(answer: unknown, from: number, to: number): RosLogLine[] {
+export function rpcLogLines(answer: unknown): RpcLogLine[] {
   if (!Array.isArray(answer)) return [];
-  const out: RosLogLine[] = [];
+  const out: RpcLogLine[] = [];
   for (const e of answer) {
     const level = String(e?.level ?? '').toUpperCase();
-    if (typeof e?.t !== 'number' || e.t < from || e.t > to) continue;
+    if (typeof e?.t !== 'number') continue;
     if (level !== 'WARN' && level !== 'ERROR' && level !== 'FATAL') continue;
-    const node = typeof e.node === 'string' ? e.node.replace(/^\//, '') : '';
-    const msg = typeof e.msg === 'string' ? e.msg : '';
-    out.push({level, t: e.t, text: node ? `${node}: ${msg}` : msg});
+    out.push({level, t: e.t, node: typeof e.node === 'string' ? e.node.replace(/^\//, '') : '', msg: typeof e.msg === 'string' ? e.msg : ''});
   }
   return out;
 }
+export const readRpcLog = (answer: unknown, from: number, to: number): RosLogLine[] =>
+  rpcLogLines(answer)
+    .filter((l) => l.t >= from && l.t <= to)
+    .map(({level, t, node, msg}) => ({level, t, text: node ? `${node}: ${msg}` : msg}));
 
 // whether a warning or error the mower still has in memory says this, false on one without logs.recent
 export async function rosLogHas(text: string): Promise<boolean> {
@@ -135,4 +142,13 @@ export function emergencyReasons(lines: readonly RosLogLine[], since?: number): 
     for (const r of m[2].split(',').map((x) => x.trim())) if (r && r !== 'LATCH') reasons.add(r);
   }
   return reasons?.size ? [...reasons] : null;
+}
+
+// the same, but null unless the lines have it from its beginning on, out of none and with a reason: what came up before the
+// first line, or a reason gone again before it was logged, isn't known otherwise. mower_comms_v2 logs a line where it reports
+// the emergency, so the last one to begin is the one on now
+export function reasonsFromStart(lines: readonly RosLogLine[]): string[] | null {
+  const from = lines.findLastIndex((l) => l.text.match(REASON_CHANGE)?.[1].trim() === '');
+  if (from < 0 || !emergencyReasons(lines.slice(from, from + 1))) return null;
+  return emergencyReasons(lines.slice(from));
 }

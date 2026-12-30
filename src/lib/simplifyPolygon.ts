@@ -1,13 +1,5 @@
 import type {Point} from '@/hooks/useMowerMap';
-
-function distToSegment(p: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy;
-  if (len2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
-}
+import {distToSegment} from './geometry';
 
 // douglas-peucker on an open line, keeps first and last point
 function simplifyLine(points: Point[], tolerance: number): Point[] {

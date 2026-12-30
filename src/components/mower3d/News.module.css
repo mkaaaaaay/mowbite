@@ -1,0 +1,224 @@
+/* the window that offers the dashboard in 3D, dark in every design */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+  background: rgb(4 7 14 / 66%);
+  -webkit-backdrop-filter: blur(9px);
+  backdrop-filter: blur(9px);
+  animation: in 0.25s ease-out;
+}
+
+.sheet {
+  --night: #0f1428;
+  --green: linear-gradient(100deg, #5df0a0, #37c9c0);
+  --on-green: #06251a;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(384px, 100%);
+  max-height: 100%;
+  overflow: hidden auto;
+  border: 1px solid rgb(150 255 205 / 40%);
+  border-radius: 30px;
+  background: var(--night);
+  color: #f5f7fa;
+  box-shadow:
+    0 40px 100px rgb(0 0 0 / 70%),
+    0 0 70px rgb(60 230 150 / 14%);
+  outline: none;
+}
+
+/* smaller where the window is low */
+.picture {
+  position: relative;
+  flex: 0 1 430px;
+  min-height: 150px;
+  background: radial-gradient(64% 40% at 52% 40%, #3fae97 0, #22586f 34%, #18274b 66%, var(--night) 100%);
+}
+
+.picture canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.picture[data-model3d='ready'] canvas {
+  opacity: 1;
+}
+
+.badge {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 13px 0 11px;
+  border-radius: 99px;
+  background: var(--green);
+  color: var(--on-green);
+  font-size: 13px;
+  font-weight: 750;
+  box-shadow:
+    0 0 24px rgb(80 240 170 / 55%),
+    inset 0 1px 0 rgb(255 255 255 / 60%);
+}
+
+.text {
+  position: relative;
+  flex: none;
+  margin-top: -92px;
+  padding: 56px 22px 14px;
+  background: linear-gradient(transparent, var(--night) 62px);
+}
+
+.text h2 {
+  text-wrap: balance;
+  max-width: 8.5em;
+  margin: 0;
+  background: linear-gradient(95deg, #fff 30%, #9ff5cb);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 31px;
+  font-weight: 760;
+  letter-spacing: -0.9px;
+  line-height: 1.06;
+}
+
+.text p {
+  margin: 9px 0 0;
+  color: rgb(245 247 250 / 76%);
+  font-size: 15px;
+  line-height: 1.42;
+}
+
+.text ul {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.text li {
+  padding: 11px 6px 10px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 15px;
+  background: rgb(255 255 255 / 6%);
+  color: rgb(245 247 250 / 88%);
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.text li svg {
+  display: block;
+  margin: 0 auto 6px;
+  color: #6ff0ae;
+}
+
+.text .on,
+.text .later {
+  display: block;
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+}
+
+.text .on {
+  height: 54px;
+  margin-top: 18px;
+  border-radius: 17px;
+  background: var(--green);
+  color: var(--on-green);
+  font-size: 17px;
+  font-weight: 700;
+  box-shadow:
+    0 10px 34px rgb(70 235 165 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 65%);
+}
+
+.text .later {
+  height: 44px;
+  margin-top: 4px;
+  background: none;
+  box-shadow: none;
+  color: rgb(245 247 250 / 66%);
+  font-size: 15px;
+  font-weight: 550;
+}
+
+.text button:focus-visible {
+  outline: 2px solid #f5f7fa;
+  outline-offset: 2px;
+}
+
+/* STOP stands under the window, or beside it where there's room */
+@media (max-width: 559px) {
+  .backdrop:has(> [data-remote-stop]) {
+    padding-bottom: var(--stop-clear);
+  }
+}
+
+/* on a phone on its side the picture beside the words */
+@media (max-height: 559px) and (min-width: 560px) {
+  .sheet {
+    flex-direction: row;
+    width: min(680px, 100% - 2 * (var(--stop-right) + var(--stop-size) - 4px));
+  }
+
+  .picture {
+    position: sticky;
+    top: 0;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .text {
+    flex: 1 1 0;
+    margin: 0;
+    padding: 18px 20px 8px;
+    background: none;
+  }
+
+  .text h2 {
+    font-size: 25px;
+  }
+
+  .text .on {
+    height: 48px;
+    margin-top: 12px;
+  }
+
+  .text ul {
+    margin-top: 12px;
+  }
+}
+
+@keyframes in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop {
+    animation: none;
+  }
+
+  .picture canvas {
+    transition: none;
+  }
+}

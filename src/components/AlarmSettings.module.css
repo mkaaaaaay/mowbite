@@ -1,0 +1,184 @@
+.all {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.all:disabled {
+  opacity: 0.6;
+}
+
+/* how it stands, and its switch */
+.head {
+  --tone: var(--text-secondary);
+  --tint: var(--tile);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--tone);
+}
+
+.head[data-tone='good'] {
+  --tone: var(--success);
+  --tint: var(--tint-good);
+}
+
+.head[data-tone='warn'] {
+  --tone: var(--warning);
+  --tint: var(--tint-warn);
+}
+
+.head[data-tone='bad'] {
+  --tone: var(--error);
+  --tint: var(--tint-bad);
+}
+
+.head b {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+/* the dock and the garden, each a tile to tap */
+.places {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.place {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 12px 11px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place i {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+  opacity: 0.6;
+}
+
+.place[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--tint-accent);
+  color: var(--foreground);
+}
+
+.place[aria-pressed='true'] > svg {
+  color: var(--accent);
+}
+
+.place[aria-pressed='true'] i {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  opacity: 1;
+}
+
+.carry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.carry small {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.more {
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+
+.more h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.more summary {
+  padding: 11px 0;
+}
+
+.more details > div {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 14px;
+}
+
+.part {
+  display: grid;
+  gap: 14px;
+}
+
+.part + .part {
+  padding-top: 14px;
+  border-top: 1px solid var(--card-border);
+}
+
+.part h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.part h4 svg {
+  color: var(--accent);
+}
+
+.part > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}

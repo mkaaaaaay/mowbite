@@ -1,17 +1,38 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterAll, afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {demoNtrip} from './demo/ntrip';
+import {describe as describeEvent, reasonText} from './events';
+import {setLangChoice} from './i18n';
 import {RPC} from './openmower';
+import {NO_MOUNTPOINTS} from './reasonTexts';
+import {RpcError} from './rpc';
+import {refusalEvent} from './rpcText';
 
 const sent: {method: string; params: unknown}[] = [];
 const mower: {methods: Record<string, (params: unknown) => unknown>} = {methods: {}};
-vi.mock('./rpc', () => ({
+vi.mock('./rpc', async (original) => ({
+  ...(await original<typeof import('./rpc')>()),
   callRpc: async (method: string, params: unknown) => {
     sent.push({method, params});
     return mower.methods[method](params);
   },
 }));
 
-import {deleteNtrip, loadNtrip, loginDropped, ntripForm, ntripParams, ntripProblem, saveNtrip, withoutLogin, type NtripForm} from './ntrip';
+import {
+  casterProblem,
+  deleteNtrip,
+  kmText,
+  listError,
+  loadMountpoints,
+  loadNtrip,
+  loginDropped,
+  nothingFits,
+  ntripForm,
+  ntripParams,
+  ntripProblem,
+  saveNtrip,
+  withoutLogin,
+  type NtripForm,
+} from './ntrip';
 
 const PASSWORD = 'geheim-4711';
 const USER = 'gartenfreund';
@@ -108,5 +129,123 @@ describe('ntrip', () => {
     await expect(deleteNtrip()).rejects.toMatchObject({code: -32600});
     state = 'IDLE';
     expect(await deleteNtrip()).toMatchObject({configured: false, has_user: false});
+  });
+});
+
+describe("a caster's list of mountpoints", () => {
+  const flags: Record<string, unknown> = {};
+  beforeEach(() => {
+    sent.length = 0;
+    delete flags.mowbiteDemoNtripList;
+    Object.assign(globalThis, {window: flags});
+    mower.methods = demoNtrip(() => 'MOWING');
+  });
+  afterAll(() => void delete (globalThis as {window?: unknown}).window);
+
+  it('is asked for the host and port of the form alone, at any time, and only once they are fine', async () => {
+    await loadMountpoints(form({host: ' other.example ', port: '2102', user: USER, password: PASSWORD}));
+    expect(sent).toEqual([{method: RPC.ntripMountpoints, params: {host: 'other.example', port: 2102}}]);
+    expect([casterProblem(form({mountpoint: ''})), casterProblem(form({host: ''})), casterProblem(form({port: '0'}))]).toEqual([
+      null,
+      'Enter the host of the caster.',
+      'The port is a number from 1 to 65535.',
+    ]);
+  });
+
+  it("keeps the caster's order, without those the mower can't log in to, and says nothing of the format", async () => {
+    const r = await loadMountpoints(form());
+    expect(r.list.map((m) => m.name)).toEqual(['VRS_3_4G', 'NEAR_3_4G', 'DEMO00', 'DEMO01', 'DEMO02', 'DEMO04', 'DEMO05']);
+    expect(r.list[0]).toEqual({name: 'VRS_3_4G', place: 'Demo state', systems: 'GPS+GLO+GAL+BDS', nearest: true, login: true, fee: true});
+    expect(r.list[2]).toMatchObject({login: false, distance: 4210});
+    expect([r.total, r.cut]).toEqual([11, false]);
+  });
+
+  it('says when there are more than came, and tells an empty list from one with nothing that fits', async () => {
+    flags.mowbiteDemoNtripList = 'many';
+    expect(await loadMountpoints(form())).toMatchObject({total: 871, cut: true});
+    flags.mowbiteDemoNtripList = 'empty';
+    expect(await loadMountpoints(form())).toEqual({list: [], total: 0, cut: false});
+    flags.mowbiteDemoNtripList = 'misfit';
+    expect(await loadMountpoints(form())).toEqual({list: [], total: 14, cut: false});
+    flags.mowbiteDemoNtripList = 'NO_LIST';
+    await expect(loadMountpoints(form())).rejects.toMatchObject({code: -32000, data: {event: 'NTRIP_REFUSED', reason: 'NO_LIST'}});
+  });
+
+  it('is not offered by a mower that does not know it', () => {
+    flags.mowbiteDemoNtripList = 'none';
+    expect(Object.keys(demoNtrip(() => 'IDLE'))).not.toContain(RPC.ntripMountpoints);
+  });
+});
+
+describe('what is said of a list', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', {setItem: () => {}, getItem: () => null, removeItem: () => {}});
+    vi.stubGlobal('document', {documentElement: {lang: 'en'}});
+    setLangChoice('en');
+  });
+  afterEach(() => {
+    setLangChoice('en');
+    vi.unstubAllGlobals();
+  });
+  const refused = (reason: string, message = 'caster.example:2101: no') => new RpcError(RPC.ntripMountpoints, -32000, message, {event: 'NTRIP_REFUSED', reason, message});
+
+  it('has the distance in whole km from 10 on, below with a decimal', () => {
+    expect([0, 4210, 9949, 9960, 23480, 87650].map(kmText)).toEqual(['0.0 km', '4.2 km', '9.9 km', '10 km', '23 km', '88 km']);
+    setLangChoice('de');
+    expect(kmText(4210)).toBe('4,2 km');
+  });
+
+  it('tells an empty list from one with nothing that fits, and one from many', () => {
+    expect([0, 1, 14].map(nothingFits)).toEqual([
+      "This service's list is empty. Enter the mountpoint yourself in the field above.",
+      "This service's only mountpoint doesn't work with the mower.",
+      "None of this service's 14 mountpoints work with the mower.",
+    ]);
+    setLangChoice('de');
+    expect([0, 1, 14].map(nothingFits)).toEqual([
+      'Die Liste dieses Dienstes ist leer. Gib den Mountpoint oben selbst ein.',
+      'Der einzige Mountpoint dieses Dienstes passt nicht zum Mäher.',
+      'Keiner der 14 Mountpoints dieses Dienstes passt zum Mäher.',
+    ]);
+  });
+
+  it("says in the form why there is none and what to do, one it doesn't know with the mower's words", () => {
+    const said = () => Object.keys(NO_MOUNTPOINTS).map((r) => listError(refused(r)));
+    expect(said()).toEqual([
+      "This service doesn't offer a list of its mountpoints. Enter the mountpoint yourself. You'll find it in the login details from your provider.",
+      "This service only shows its list with a login. Enter the mountpoint yourself. You'll find it in the login details from your provider.",
+      "The correction service didn't respond in time. Check the host and port, and whether the mower has internet.",
+      'The mower is already getting a list. Wait a moment, then try again.',
+    ]);
+    setLangChoice('de');
+    expect(said()).toEqual([
+      'Dieser Dienst gibt keine Liste seiner Mountpoints heraus. Gib den Mountpoint selbst ein. Er steht in den Zugangsdaten deines Anbieters.',
+      'Dieser Dienst zeigt seine Liste nur mit Anmeldung. Gib den Mountpoint selbst ein. Er steht in den Zugangsdaten deines Anbieters.',
+      'Der Korrekturdienst hat nicht rechtzeitig geantwortet. Prüfe Host und Port und ob der Mäher Internet hat.',
+      'Der Mäher holt gerade schon eine Liste. Warte einen Moment und versuche es dann noch einmal.',
+    ]);
+    setLangChoice('en');
+    expect(listError(refused('SOMETHING_NEW', 'the list is odd'))).toBe('List not loaded: the list is odd');
+    expect(listError(new RpcError(RPC.ntripMountpoints, 'timeout', 'timed out'))).toBe('The mower did not answer.');
+  });
+
+  it('has the short words of a reason too, LOGIN and BUSY apart from those of other events', () => {
+    const short = () => Object.keys(NO_MOUNTPOINTS).map((r) => describeEvent(refusalEvent(refused(r))!, undefined, true).text);
+    expect(short()).toEqual([
+      "List not loaded: this service doesn't offer a list",
+      'List not loaded: this service only shows its list with a login',
+      "List not loaded: the service didn't respond in time",
+      'List not loaded: the mower is already getting a list',
+    ]);
+    setLangChoice('de');
+    expect(short()).toEqual([
+      'Liste nicht geladen: dieser Dienst gibt keine Liste heraus',
+      'Liste nicht geladen: dieser Dienst zeigt seine Liste nur mit Anmeldung',
+      'Liste nicht geladen: der Dienst hat nicht rechtzeitig geantwortet',
+      'Liste nicht geladen: der Mäher holt gerade schon eine Liste',
+    ]);
+    setLangChoice('en');
+    expect(reasonText({id: '', t: 0, type: 'HOTSPOT', reason: 'LOGIN'})).toContain('the extender is off');
+    expect(reasonText({id: '', t: 0, type: 'MOWING_REFUSED', reason: 'BUSY'})).toBe('busy with something else');
   });
 });

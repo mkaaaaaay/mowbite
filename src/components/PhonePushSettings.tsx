@@ -9,6 +9,7 @@ import {NTFY, pushPlugin, rememberEndpoint, waitForEndpoint, withPush, type Push
 import {containerHas, useUpdates} from '@/lib/updates';
 import {useCallback, useEffect, useState} from 'react';
 import local from './NotifySettings.module.css';
+import {SwitchLine} from './Switch';
 import {UpdateCommand, versionNote} from './Updates';
 
 // In the Android app: this mower's messages on this phone as MowBite's own (lib/push.ts), with its icon, sorted into
@@ -44,7 +45,7 @@ export function PhonePushSettings({
 }: {
   saved: NotifyConfig;
   // the mower's settings asked for again, with the phones signed up
-  reload: () => Promise<unknown>;
+  reload: () => Promise<NotifyConfig | null | undefined>;
   // with the login set: the password, then the phones it held back
   unlock: () => Promise<unknown>;
   styles: Styles;
@@ -111,8 +112,11 @@ export function PhonePushSettings({
       if (!chosen) return setState({error: tr('Pick the app that delivers them.')});
       await p.register({distributor: chosen});
       const endpoint = await waitForEndpoint(p);
-      // never saved on the mower, it would tell about nothing: the settings as they are shown, the problems
-      if (!saved.stored) await saveNotify(saved);
+      // never saved on the mower, it would tell about nothing: the settings as they are shown, the problems. asked again,
+      // another device may have saved some meanwhile
+      const there = await reload();
+      if (!there) throw new Error('no answer');
+      if (!there.stored) await saveNotify(there);
       await addPush(endpoint);
       rememberEndpoint(api, endpoint);
       await reload();
@@ -195,15 +199,9 @@ export function PhonePushSettings({
               ))}
             </div>
           )}
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={on}
-              disabled={state.busy || (!on && !saved.enabled)}
-              onChange={(e) => void (e.target.checked ? enable() : disable())}
-            />
+          <SwitchLine checked={on} disabled={state.busy || (!on && !saved.enabled)} onChange={(next) => void (next ? enable() : disable())}>
             {tr('Messages from this mower on this phone')}
-          </label>
+          </SwitchLine>
           {!saved.enabled && <p className={styles.dim}>{tr('Push messages are turned off above.')}</p>}
           {on && chosenName && <p className={styles.dim}>{tr('Delivered by {app}.', {app: chosenName})}</p>}
           {/* ntfy shows a lasting notification while it waits for messages, android wants one for that */}

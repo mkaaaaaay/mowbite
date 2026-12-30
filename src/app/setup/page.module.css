@@ -59,6 +59,15 @@
   .main[data-view='overview'] .step {
     display: none;
   }
+
+  /* a step fills the screen, its buttons stay at the bottom however little it has to say */
+  .main[data-view='step'],
+  .main[data-view='step'] .split,
+  .main[data-view='step'] .step {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
 }
 
 @media (min-width: 900px) {

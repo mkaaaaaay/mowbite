@@ -3,13 +3,13 @@
 import {TitleMark} from '@/components/Logo';
 import {TitleRow} from '@/components/TopWeather';
 import MapView from '@/components/MapView';
+import NoConnection from '@/components/NoConnection';
 import TrackPicker from '@/components/TrackPicker';
 import {useMowerActions} from '@/hooks/useMowerActions';
 import {saveMap, useMowerMap, whenMowerHas, type MowerMap, type Point} from '@/hooks/useMowerMap';
 import {useMowerPosition} from '@/hooks/useMowerPosition';
 import {isLive, useIdle, useMowerStateValue} from '@/hooks/useMowerState';
-import {useUmbrella} from '@/lib/eggs';
-import {lastRun as newestRun, useRecentRuns} from '@/hooks/useRecentRuns';
+import {useRecentRuns} from '@/hooks/useRecentRuns';
 import {clearTrack, trackPoints, useLastRun, useLastRunJob, useMowerTrack} from '@/hooks/useMowerTrack';
 import {useMarginPlaces} from '@/lib/marginCheck';
 import {useTrackBefore} from '@/hooks/useLeftoversBefore';
@@ -19,22 +19,24 @@ import {loadJobTrack, useJobList, useMowHistory, type TrackSegment} from '@/hook
 import {simplifyPolygon} from '@/lib/simplifyPolygon';
 import {mergeOutlines} from '@/lib/mergeAreas';
 import {cutOut, generateId, splitByPath} from '@/lib/splitPolygon';
+import {convertedOutline, frameOpen, openParts, type FrameAnswer} from '@/lib/frameOpen';
 import {layAgainst, movingOf} from '@/lib/snapAreas';
 import {subtractOutline} from '@/lib/subtractAreas';
 import {useSearchParams} from 'next/navigation';
-import {Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
+import {Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps} from 'react';
 import styles from './page.module.css';
 import {fmt, tr, useLang} from '@/lib/i18n';
 import MapBackups, {backupLabel} from '@/components/MapBackups';
-import {datumWarning, deleteBackup, loadBackup, saveBackup, useBackupFirst} from '@/lib/backups';
+import {deleteBackup, saveBackup, useBackupFirst} from '@/lib/backups';
 import AreaCard, {AreaTools} from './AreaCard';
+import FrameAsk from './FrameAsk';
 import DecorPanel, {showUnderMap} from './DecorPanel';
-import {decorRedo, decorUndo, endsJob, goneLooks, JOB_CHECK_MS, jobLeft, onlyPinsChanged, pinSquare, pinsFrom, saveQuestion, type UpdateArea} from './editing';
+import {decorRedo, decorUndo, endsJob, goneLooks, JOB_CHECK_MS, jobLeft, onlyPinsChanged, piecesOf, pinSquare, pinsFrom, saveQuestion, type UpdateArea} from './editing';
 import EditorToolbar from './EditorToolbar';
-import MowSettings, {AngleOnMap, AreaDirection, AreaPlanInfo, OpenMowerArea} from './MowSettings';
+import MowSettings, {AngleOnMap, AreaDirection, AreaPlanInfo, LiveMow, OpenMowerArea} from './MowSettings';
 import OrderBox, {NewArea} from './OrderBox';
 import {DrawPanel, MergePanel, RestorePanel, SimplifyPanel, SnapPanel, SplitPanel, SubtractPanel} from './Panels';
-import {ACTION, PARAM} from '@/lib/openmower';
+import {ACTION, JOB_KEPT, keepsPausedJob, PARAM} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {rpcErrorText} from '@/lib/rpcText';
 import {DROPPED_WORDS, droppedSettings, NEW_AREA_SETTINGS, sameContent, samePlanning} from '@/lib/sameMap';
@@ -49,11 +51,12 @@ import Problems, {problemText} from './Problems';
 import {BodyCheck, PlanChecks} from './BodyCheck';
 import {PlanSimulation, SimPlayer, type ShownSim} from './PlanSimulation';
 import {createSimClock} from '@/lib/simulate';
-import {Fold} from './Fold';
+import {Fold, Still} from './Fold';
 import {
   bodyFrom,
   isPin,
   loadPlannerSettings,
+  plannerSettings as settingsNow,
   slic3rPlans,
   standing,
   useMowerBody,
@@ -63,10 +66,10 @@ import {
 } from '@/lib/mowerBody';
 import {OpenMowerMowing, useCanSetParams} from '@/components/MowerParamSettings';
 import {usePlatform} from '@/lib/mowerOs';
-import {osOwn, osSet, osTidy} from '@/lib/plannerOwn';
+import {osOwn, osSet, osTidy, withDirection} from '@/lib/plannerOwn';
 import {useJobAsk} from '@/components/AskSheet';
 import {PlannerSettings} from '@/components/PlannerSettings';
-import {PlannerSimple} from '@/components/PlannerSimple';
+import {LAYOUT_ROW, PlannerSimple} from '@/components/PlannerSimple';
 import PlannerWaiting from '@/components/PlannerWaiting';
 import settingsStyles from '../settings/page.module.css';
 import {areaLook, pinSize, type Look} from '@/components/gardenLook';
@@ -118,16 +121,19 @@ function MapEditor() {
   // no job a map change could break off, known only while connected with a current state
   const idle = useIdle();
   const live = useMowerStateValue(isLive);
-  // a finished mow turns the planner's lanes further (angle_steps): its settings asked again once the mower is done
-  const wasIdle = useRef(idle);
-  useEffect(() => {
-    if (idle && !wasIdle.current) void loadPlannerSettings(true).catch(() => {});
-    wasIdle.current = idle;
-  }, [idle]);
   const track = useMowerTrack();
   const lastRun = useLastRun();
   const lastRunJob = useLastRunJob();
   const liveMap = useMowerMap();
+  // which settings the planner goes by depends on the areas: asked again a moment after a new map, the planner gets it too
+  const mapBefore = useRef(liveMap);
+  useEffect(() => {
+    const before = mapBefore.current;
+    mapBefore.current = liveMap;
+    if (!before || !liveMap || before === liveMap || !settingsNow()?.settings.auto_layout || samePlanning(before, liveMap)) return;
+    const t = setTimeout(() => void loadPlannerSettings(true).catch(() => {}), 1000);
+    return () => clearTimeout(t);
+  }, [liveMap]);
   const params = useMowerParams();
   // while it mows: how far it got with the area's plan, like on the overview (the state only then, it changes every
   // second)
@@ -139,11 +145,7 @@ function MapEditor() {
   const progress = planProgress?.leftovers && !planProgress.todoLength && !planProgress.doneLength ? null : planProgress;
   // and that mow's track, faded under the trail
   const before = useTrackBefore(!!planProgress?.leftovers).track;
-  // the mower's icon dressed like the eater on the dashboard
-  const umbrella = useUmbrella(newestRun());
-  // the same object while nothing changes, the map is drawn again only when it does
-  const costume = useMemo(() => ({umbrella}), [umbrella]);
-  const {map, edited, base, setMap, history, undoable, future, remember, undoStep, redoStep, originalOf, keepOriginal, dirty, external, dropEdits, rebase, took, mergeNote, mergeExternal} =
+  const {map, edited, base, setMap, history, undoable, future, remember, undoStep, redoStep, originalOf, keepOriginal, dirty, external, turned, dropEdits, rebase, took, mergeNote, mergeExternal} =
     useMapEdits(liveMap);
   const [showStripes, setShowStripes] = useState(true);
   // on a phone the map stays at the top while the settings under it scroll, unless it was unpinned on this device
@@ -216,7 +218,7 @@ function MapEditor() {
   const [saveWarning, setSaveWarning] = useState(false);
   const {ask: askJob, sheet: jobSheet} = useJobAsk();
   // a job the mower interrupted that a save or restore ends (editing endsJob): asked first, dropped after like on the dashboard
-  const {hasAction, publishAction} = useMowerActions();
+  const {hasAction, knowsAction, publishAction} = useMowerActions();
   const interrupted = hasAction(ACTION.resetJob);
   const saveEnds = !!map && endsJob(interrupted, liveMap, map);
   // looked at again a few seconds after the drop, said while it's still there
@@ -247,6 +249,12 @@ function MapEditor() {
   // the area settings this mower keeps, mow_around changes the plan
   const areaProps = useAreaProperties();
   const selectedArea = map?.areas.find((a) => a.id === selectedAreaId) ?? null;
+  // areas and docks the mower can't tell the frame of (lib/frameOpen), the picked one asked first
+  const unsettled = useMemo(() => openParts(liveMap), [liveMap]);
+  const asking = selectedAreaId ? unsettled.find((p) => p.id === selectedAreaId) : unsettled[0];
+  const [frameChoice, setFrameChoice] = useState<{id: string; as: FrameAnswer} | null>(null);
+  const frameAs = asking && frameChoice?.id === asking.id ? frameChoice.as : null;
+  const moved = asking && frameAs === 'driven' ? convertedOutline(asking.frame) : null;
   // while an area is edited only its plan shows, the last run's track and its cut strip went at the old settings; the
   // area being mowed keeps its live trail
   const trackShown = viewJob || (selectedArea && progress?.areaId !== selectedAreaId) ? undefined : track;
@@ -282,8 +290,7 @@ function MapEditor() {
     setHeldMap(on ? shownMap : null);
   };
 
-  // self crossing outlines, a dock off the drivable areas and the like, also in the preview of reducing points. With a
-  // planner that keeps the mower's body off the edges and obstacles: where it doesn't get through between them
+  // how far before the dock it starts driving in, for the checks
   const approachDistance = numParam(params, PARAM.dockingApproachDistance);
   const plannerSettings = usePlannerSettings();
   // the planner there but busy: its menus wait for it instead of OpenMower's showing
@@ -296,6 +303,11 @@ function MapEditor() {
   const platform = usePlatform();
   const os = platform === 'os';
   const om = platform === 'om';
+  // an OpenMower that can't drop a paused job: what changes the lanes is asked first
+  const oldJobs = !os && keepsPausedJob(knowsAction);
+  const newLanes = useCallback((next: MowerMap) => !(liveMap && samePlanning(liveMap, next)), [liveMap]);
+  const jobKept = (next: MowerMap) => oldJobs && newLanes(next);
+  const saveKeeps = useMemo(() => oldJobs && !!map && newLanes(map), [oldJobs, newLanes, map]);
   const margins = useMemo(() => {
     if (slic3rPlans(plannerSettings)) return null;
     const value = (k: string) => plannerSettings?.settings[k]?.value;
@@ -306,9 +318,24 @@ function MapEditor() {
     const [edge, obstacle, width] = [value('edge_margin'), value('obstacle_margin'), value('robot_width')];
     return sized && typeof edge === 'number' && typeof obstacle === 'number' ? {edge, obstacle, width: width as number} : null;
   }, [plannerSettings]);
+
+  // the mower's body as the planner knows it, and where it would stick out in the selected area's plan
+  const body = useMowerBody();
+  // a planner that checks the mower's body in every plan (it has body_fit): what it found shows with the plan
+  const collisionMode = !!plannerSettings?.settings.body_fit && !slic3r;
+  // a planner that takes the body's sizes and has none: it checks nothing, whatever sizes the app itself draws with
+  const unsized = !!plannerSettings?.settings.robot_front && !bodyFrom(plannerSettings);
+  const [bodySpots, setBodySpots] = useState<BodySpot[] | null>(null);
+  const {toolWidth, angleOffset, offsetIsAbsolute, angleIncrement, shownArea, autoAngle, lanesAt, turnedOn, touchAngle, angleEditing, stillMap, mismatch, realPlan, noEffect, plan, stripes, planLength, planRequest, strip} =
+    useMowPlan({params, liveMap, shownMap: planMap, selectedAreaId, pastJobs, areaProps, showStripes, previewCorrection, draggingPoint});
+  // while the angle is turned nothing of it changes, the checks and the panels wait
+  const turning = !!stillMap;
+  const checkedMap = stillMap ?? planMap;
+  // self crossing outlines, a dock off the drivable areas and the like, also in the preview of reducing points. With a
+  // planner that keeps the mower's body off the edges and obstacles: where it doesn't get through between them
   const problems = useMemo(
-    () => (planMap ? [...checkMap(planMap, approachDistance), ...(margins ? narrowPassages(planMap, margins) : [])] : []),
-    [planMap, approachDistance, margins],
+    () => (checkedMap ? [...checkMap(checkedMap, approachDistance), ...(margins ? narrowPassages(checkedMap, margins) : [])] : []),
+    [checkedMap, approachDistance, margins],
   );
   const warnings = problems.filter((p) => p.level === 'warn').length;
   const spotted = problems.flatMap((p) => ('at' in p ? [p] : []));
@@ -318,15 +345,6 @@ function MapEditor() {
   const pickedIndex = problemPick?.problems === problems ? problemPick.index : null;
   const pickedProblem = pickedIndex !== null && shownMap ? spotted[pickedIndex] : undefined;
 
-  // the mower's body as the planner knows it, and where it would stick out in the selected area's plan
-  const body = useMowerBody();
-  // a planner that checks the mower's body in every plan (it has body_fit): what it found shows with the plan
-  const collisionMode = !!plannerSettings?.settings.body_fit && !slic3r;
-  // a planner that takes the body's sizes and has none: it checks nothing, whatever sizes the app itself draws with
-  const unsized = !!plannerSettings?.settings.robot_front && !bodyFrom(plannerSettings);
-  const [bodySpots, setBodySpots] = useState<BodySpot[] | null>(null);
-  const {toolWidth, angleOffset, offsetIsAbsolute, angleIncrement, shownArea, autoAngle, touchAngle, mismatch, realPlan, plan, stripes, planLength, planRequest} =
-    useMowPlan({params, liveMap, shownMap: planMap, selectedAreaId, pastJobs, areaProps, showStripes, previewCorrection, draggingPoint});
   // a place of the collision check picked on the map: the body where it would have stuck out, for the plan it's from
   const [fitPick, setFitPick] = useState<{plan: unknown; index: number} | null>(null);
   const fitPlace = fitPick && fitPick.plan === realPlan ? realPlan?.checks?.places[fitPick.index] : undefined;
@@ -409,15 +427,13 @@ function MapEditor() {
     if (placing) return setPendingPoints(pendingPoints.slice(0, -1));
     if (!canUndo || !undoStep()) return;
     setSimplifyCm(null);
-    setMode('idle');
-    setPendingPoints([]);
+    cancelPicking();
   };
 
   const redo = () => {
     if (!canRedo || !redoStep()) return;
     setSimplifyCm(null);
-    setMode('idle');
-    setPendingPoints([]);
+    cancelPicking();
   };
 
   useEffect(() => {
@@ -462,7 +478,8 @@ function MapEditor() {
     if (!map || !selectedArea) return;
     // typing on in a field that kept focus through a save: the first change still gets its undo step
     if (undoable || !edited) remember();
-    const change = os ? osTidy(selectedArea.properties, patch) : patch;
+    // (a mow angle set wins on any mower: the planner would take its own first)
+    const change = os || typeof patch.angle === 'number' ? osTidy(selectedArea.properties, patch) : patch;
     setMap({
       ...map,
       areas: map.areas.map((a) => (a.id === selectedArea.id ? {...a, properties: {...a.properties, ...change}} : a)),
@@ -562,14 +579,20 @@ function MapEditor() {
     setPendingPoints([]);
     setOtherId(null);
   }
+  // cutting, merging and aligning end with the picked area gone from the map (taken off it on the mower)
+  if (map && !selectedArea && editMode !== 'idle' && editMode !== 'draw') cancelPicking();
 
-  const other = map?.areas.find((a) => a.id === otherId) ?? null;
+  const clicked = map?.areas.find((a) => a.id === otherId) ?? null;
+  // an unsettled one isn't taken (FrameAsk), it would bring its old place into this one
+  const otherHeld = !!frameOpen(clicked);
+  const other = otherHeld ? null : clicked;
   const merged = mode === 'merge' && selectedArea && other ? mergeOutlines(selectedArea.outline, other.outline) : null;
 
+  const mowsBy = {om, offsetIsAbsolute, planner: slic3r ? null : plannerSettings};
   const applyMerge = () => {
     if (!map || !selectedArea || !other || !merged) return;
     // keeps the id of the selected one like its name and settings, schedules and pauses pick areas by it
-    const area = {...selectedArea, outline: merged.outline};
+    const area = {...withDirection(selectedArea, mowsBy), outline: merged.outline};
     // in the place of the first of the two, the order in map.json is the mowing order
     const first = map.areas.find((a) => a.id === selectedArea.id || a.id === other.id)!;
     remember();
@@ -589,14 +612,8 @@ function MapEditor() {
 
   const applySubtract = () => {
     if (!map || !selectedArea || !subtracted || !subtractable) return;
-    const name = selectedArea.properties.name;
-    // the biggest piece keeps the name and the id (schedules and pauses pick areas by it), the others get a number
-    const pieces = subtracted.pieces.map((outline, i) => ({
-      ...selectedArea,
-      id: i ? generateId() : selectedArea.id,
-      outline,
-      properties: {...selectedArea.properties, name: name && i ? `${name} ${i + 1}` : name},
-    }));
+    // the biggest piece comes first
+    const pieces = piecesOf(withDirection(selectedArea, mowsBy), subtracted.pieces, map.areas);
     remember();
     setMap({...map, areas: map.areas.flatMap((a) => (a.id === selectedArea.id ? pieces : [a]))});
     setSelectedAreaId(pieces[0].id);
@@ -651,14 +668,7 @@ function MapEditor() {
 
   const applySplit = () => {
     if (!map || !selectedArea || !splitPreview) return;
-    const name = selectedArea.properties.name;
-    // the first piece keeps the name and the id (schedules and pauses pick areas by it), the others get a number
-    const pieces = splitPreview.map((outline, i) => ({
-      ...selectedArea,
-      id: i ? generateId() : selectedArea.id,
-      outline,
-      properties: {...selectedArea.properties, name: name && i ? `${name} ${i + 1}` : name},
-    }));
+    const pieces = piecesOf(withDirection(selectedArea, mowsBy), splitPreview, map.areas);
     remember();
     setMap({
       ...map,
@@ -674,6 +684,10 @@ function MapEditor() {
   const datum = datumFromParams(params);
   const {
     backups,
+    mapSha,
+    onMower,
+    blocked,
+    datumNote,
     restoreWithoutBackup,
     preview,
     setPreview,
@@ -682,6 +696,7 @@ function MapEditor() {
     restoring,
     restoreError,
     refreshBackups,
+    loadListed,
     closePreview,
     restore,
     download,
@@ -737,7 +752,7 @@ function MapEditor() {
     if (!next) return false;
     const ends = endsJob(interrupted, liveMap, next);
     // a job under way keeps the lanes of the old map, one interrupted ends with the save: asked first
-    if (saveQuestion(idle, live, ends) && !saveWarning && !anyway) {
+    if (saveQuestion(idle, live, ends, jobKept(next)) && !saveWarning && !anyway) {
       setSaveWarning(true);
       return false;
     }
@@ -755,12 +770,12 @@ function MapEditor() {
     const gone = [...new Set(pins)].filter((id) => !next.areas.some((a) => a.id === id));
     try {
       // a change to what the planner plans from asks first while it holds a mow's plans, unless the save ends that job
-      if (!ends && !(liveMap && samePlanning(liveMap, next)) && !(await askJob())) return false;
+      if (!ends && newLanes(next) && !(await askJob())) return false;
       // the version on the mower goes into the backups first, so every save can be undone. without that only when asked
       if ((await backupFirst.first(liveMap, 'before saving')) === 'failed') return false;
       offLateDrop.current();
       lateSave.current = {map: next, gone, before: liveMap, ends};
-      await saveMap(next);
+      await saveMap(next, {edits: true});
       // the mower's map can come back before its answer, then that took it already (below)
       const taken = lateSave.current === null;
       lateSave.current = null;
@@ -825,6 +840,27 @@ function MapEditor() {
   // decorating: what has to come first, the garden style (pictures are drawn only there) or the changes to areas saved
   // (finish saves pins only). saved from there it starts once the map is the mower's again (next)
   const [decorAsk, setDecorAsk] = useState<'style' | 'save' | null>(null);
+  // ?planner=layout from the overview: nothing picked, and the row for who picks the passes and the lane spacing shown
+  // once the planner's settings are there
+  const urlPlanner = search.get('planner');
+  const [cameFor, setCameFor] = useState<string | null>(null);
+  if (urlPlanner !== cameFor) {
+    setCameFor(urlPlanner);
+    if (urlPlanner) deselect();
+  }
+  const toLayout = useRef(false);
+  useEffect(() => {
+    toLayout.current = urlPlanner === 'layout';
+  }, [urlPlanner]);
+  useEffect(() => {
+    const row = toLayout.current ? document.getElementById(LAYOUT_ROW) : null;
+    const fold = row?.closest<HTMLDetailsElement>('details[id^="fold-"]');
+    if (!fold) return;
+    toLayout.current = false;
+    fold.open = true;
+    showUnderMap(row);
+  });
+
   // another page opened (the page is kept hidden meanwhile, MapKeeper): a delete armed and a question asked here don't
   // wait for it to come back
   useLayoutEffect(
@@ -939,7 +975,7 @@ function MapEditor() {
     }
     if ((!idle || !live) && !anyway) return setDecorBusy(true);
     setDecorBusy(false);
-    if (!(await handleSave(true, external ? mergeExternal() : map))) return;
+    if (!(await handleSave(true, external && !turned ? mergeExternal() : map))) return;
     closeDecor();
     setDecorNote(tr('Decoration saved on the mower'));
   };
@@ -964,7 +1000,7 @@ function MapEditor() {
     if (!decor) return;
     if (map && liveMap && base && !onlyPinsChanged(base, map)) {
       remember();
-      setMap(pinsFrom(map, liveMap));
+      setMap(pinsFrom(map, turned ? base : liveMap));
     } else if (dirty) dropEdits('originals');
     restoreLooks(decor.kept);
     closeDecor();
@@ -978,6 +1014,8 @@ function MapEditor() {
       ? {
           area: selectedArea,
           autoAngle,
+          lanesAt,
+          turnedOn,
           globalValue,
           remember,
           update: updateProperties,
@@ -992,6 +1030,7 @@ function MapEditor() {
           planDuration: realPlan?.duration,
           planZones: realPlan?.zones?.length,
           byPlanner: !!plannerSettings,
+          strip,
           planAngle: realPlan?.angle,
           planLength: shownArea?.properties.mowable === false || shownArea?.properties.active === false ? 0 : planLength,
           onPreviewCorrection: (deg: number) => setCorrection({id: selectedAreaId, deg}),
@@ -1008,18 +1047,8 @@ function MapEditor() {
             : undefined,
         }
       : null;
-  // a mow angle set wins: the area's own way of working the direction out goes, the planner would take that first
-  const updateDirection: UpdateArea = (patch, undoable) => {
-    const own = selectedArea?.properties.planner;
-    if (patch.angle !== undefined && own?.angle_strategy !== undefined) {
-      const rest = {...own};
-      delete rest.angle_strategy;
-      return updateProperties({...patch, planner: Object.keys(rest).length ? rest : undefined}, undoable);
-    }
-    updateProperties(patch, undoable);
-  };
   // what saving now does besides, asked first: the mower out or not known to be in, or a job it interrupted that ends
-  const ask = saveQuestion(idle, live, saveEnds);
+  const ask = saveQuestion(idle, live, saveEnds, saveKeeps);
   const saveAsk =
     ask === 'offline'
       ? tr(
@@ -1029,7 +1058,9 @@ function MapEditor() {
         ? tr('The mower is busy (mowing, docking or recording). A mow in progress keeps the lanes it planned on the old map, even through a new obstacle. Better save once it is done.')
         : ask === 'ends'
           ? tr('The interrupted mow was planned on the old map, saving ends it. The next start plans on the new one.')
-          : null;
+          : ask === 'keeps'
+            ? tr(JOB_KEPT)
+            : null;
   // the same on the bar and on the map
   const saveLabel = saving ? tr('saving…') : (external && dirty) || warnings || (saveWarning && !!saveAsk) ? tr('Save anyway') : tr('Save map');
 
@@ -1118,6 +1149,7 @@ function MapEditor() {
                 pin={mode === 'decor' ? undefined : {on: pinned, onToggle: togglePinned}}
                 snap={mode === 'decor' ? undefined : {on: snapOn, onToggle: toggleSnap}}
                 map={shownMap}
+                stillMap={stillMap ?? undefined}
                 emergency={emergency}
                 track={simShown ? undefined : trackShown}
                 beforeTrack={trackShown && !simShown ? before : undefined}
@@ -1162,9 +1194,10 @@ function MapEditor() {
                 loops={progress && progress.areaId === selectedAreaId ? undefined : plan?.loops}
                 pieces={progress && progress.areaId === selectedAreaId ? undefined : plan?.pieces}
                 openLoops={!!plan?.open}
+                planAnyway={angleEditing}
                 progress={progress ?? undefined}
-                costume={costume}
                 preview={splitPreview ?? (merged ? [merged.outline] : subtractable ? subtracted?.pieces : laid?.valid ? [laid.outline] : undefined)}
+                overlay={moved ? [{points: moved, color: 'blue', closed: true}] : undefined}
                 markers={spot || problemSpots.length ? [...(spot ? [spot] : []), ...problemSpots] : undefined}
                 // (the spot from the activity page has its message above the map already)
                 onMarkerPick={(i) => {
@@ -1191,7 +1224,7 @@ function MapEditor() {
             {!preview && seenCard && <ObstacleCard obstacle={seenCard} onClose={() => setSeenPicked(null)} />}
 
             {!preview && selectedArea && mode === 'idle' && simplifyCm === null && selectedArea.properties.type === 'mow' && !simClock && (
-              <AngleOnMap area={selectedArea} autoAngle={autoAngle} remember={remember} update={updateDirection} onEdit={touchAngle} />
+              <AngleOnMap area={selectedArea} autoAngle={autoAngle} lanesAt={lanesAt} remember={remember} update={updateProperties} onEdit={touchAngle} />
             )}
             {!preview && simClock && <SimPlayer clock={simClock} onClose={() => setSim((s) => (s ? {...s, shown: false} : s))} />}
 
@@ -1200,7 +1233,11 @@ function MapEditor() {
             <div className={styles.underMap}>
               <PlannerWaiting />
             </div>
-            {!map && <p className={styles.dim}>{tr('waiting for map…')}</p>}
+            {!map && (
+              <NoConnection>
+                <p className={styles.dim}>{tr('waiting for map…')}</p>
+              </NoConnection>
+            )}
           </div>
 
           <div className={styles.panel}>
@@ -1216,11 +1253,15 @@ function MapEditor() {
                 idle={idle}
                 live={live}
                 ends={restoreEnds}
+                keeps={jobKept(preview.map)}
                 unsaved={dirty}
                 restoring={restoring}
                 confirm={confirmRestore}
-                error={restoreError}
-                datumNote={datumWarning(preview.datum, datum)}
+                error={restoreError?.text ?? null}
+                errorHelp={restoreError?.help}
+                datumNote={datumNote}
+                onMower={onMower}
+                blocked={blocked}
                 onRestore={() => (confirmRestore ? void restore(restoreEnds) : setConfirmRestore(true))}
                 onDisarm={() => setConfirmRestore(false)}
                 onClose={closePreview}
@@ -1290,23 +1331,40 @@ function MapEditor() {
               )}
 
 
+              {mode === 'idle' && asking && (
+                <FrameAsk
+                  key={asking.id}
+                  part={asking}
+                  choice={frameAs}
+                  idle={idle && live}
+                  unsaved={dirty}
+                  onChoice={(as) => setFrameChoice(as && {id: asking.id, as})}
+                  onSelect={selectArea}
+                />
+              )}
+
               {mode === 'idle' && map && <Problems problems={problems} map={map} onSelect={selectArea} />}
 
               {/* (finishing decorating puts both together by itself) */}
               {external && dirty && mode !== 'decor' && (
                 <div ref={conflictRef} className={[styles.warning, conflictArmed ? styles.warningArmed : ''].join(' ')}>
-                  <p>
-                    {tr(
-                      'The map on the mower was changed since you started editing here (another app or device, or a recording). Saving puts your version in its place.',
-                    )}{' '}
-                    {/* the save backs up the mower's map first when backups work */}
-                    {backups ? tr('That change is then only in the backups.') : tr('That change would be lost.')}
-                  </p>
-                  <a onClick={mergeExternal}>{tr('merge both (what only one side changed is kept)')}</a>
+                  {turned ? (
+                    <p>{tr("An update converted the map on the mower. Your unsaved changes no longer match it and can't be saved.")}</p>
+                  ) : (
+                    <p>
+                      {tr(
+                        'The map on the mower was changed since you started editing here (another app or device, or a recording). Saving puts your version in its place.',
+                      )}{' '}
+                      {/* the save backs up the mower's map first when backups work */}
+                      {backups ? tr('That change is then only in the backups.') : tr('That change would be lost.')}
+                    </p>
+                  )}
+                  {!turned && <a onClick={mergeExternal}>{tr('merge both (what only one side changed is kept)')}</a>}
                   <a
                     onClick={() => {
                       dropEdits();
                       setSelectedAreaId(null);
+                      cancelPicking();
                     }}
                   >
                     {tr('discard my changes and load it')}
@@ -1382,18 +1440,21 @@ function MapEditor() {
 
                   <MapBackups
                     backups={backups}
+                    mapSha={mapSha}
                     onCreate={async (name) => {
                       if (!liveMap) return;
                       await saveBackup(liveMap, name, false);
                       await refreshBackups();
                     }}
-                    onPreview={async (b) => setPreview({...(await loadBackup(b.id)), label: backupLabel(b)})}
+                    onPreview={async (b) => setPreview({...(await loadListed(b)), label: backupLabel(b)})}
                     onDelete={async (b) => {
-                      await deleteBackup(b.id);
+                      await deleteBackup(b);
                       await refreshBackups();
                     }}
                     onDownload={download}
                     onDownloadGeo={downloadGeo}
+                    unsettled={unsettled.length > 0}
+                    hasFrame={!!liveMap?.frame}
                     onFile={(m, name, d) => setPreview({map: m, label: name, datum: d})}
                     // a geojson file goes into the map being edited, checked like any edit, undone or saved from here
                     geo={
@@ -1424,6 +1485,10 @@ function MapEditor() {
                 />
               )}
 
+              {otherHeld && (
+                <p className={styles.warning}>{tr('Answer how this area was created first.')}</p>
+              )}
+
               {mode === 'merge' && selectedArea && (
                 <MergePanel area={selectedArea} other={other} merged={merged} onApply={applyMerge} onCancel={cancelPicking} />
               )}
@@ -1447,7 +1512,9 @@ function MapEditor() {
 
               {/* an area picked: its name and type with the way back to all of them, then its mowing, then its shape */}
               {map && selectedArea && mode === 'idle' && (
-                <AreaCard area={selectedArea} areas={map.areas} remember={remember} update={updateProperties} onBack={deselect} />
+                <Still on={turning}>
+                  <AreaCard area={selectedArea} areas={map.areas} remember={remember} update={updateProperties} onBack={deselect} />
+                </Still>
               )}
 
               {/* without the planner: OpenMower's own settings of the area, its angle and its plan */}
@@ -1457,91 +1524,105 @@ function MapEditor() {
                 </Fold>
               )}
               {mowProps && !plannerSettings && !plannerBusy && (
-                <Fold id="mow" title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
-                  <MowSettings {...mowProps} />
+                <Fold id="mow" still={turning} title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
+                  <LiveMow value={mowProps}>
+                    <Still on={turning}>
+                      <MowSettings {...mowProps} />
+                    </Still>
+                  </LiveMow>
                 </Fold>
               )}
               {/* with the planner everything of the area in one place, in the sections of the planner menu */}
               {mowProps && selectedArea && plannerSettings && (
-                <Fold id="area" title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
-                  <PlannerSimple
-                    toolWidth={toolWidth}
-                    omIncrement={angleIncrement}
-                    map={map}
-                    onSelectArea={selectArea}
-                    plan={<AreaPlanInfo {...mowProps} />}
-                    direction={<AreaDirection {...mowProps} update={updateDirection} />}
-                    openmower={<OpenMowerArea {...mowProps} inMenu />}
-                    area={{
-                      own: os ? osOwn(selectedArea.properties) : (selectedArea.properties.planner ?? {}),
-                      // (on MowBite OS they're the area's own values above)
-                      openmower: os
-                        ? {}
-                        : {
-                            outline_count: selectedArea.properties.outline_count,
-                            outline_overlap_count: selectedArea.properties.outline_overlap_count,
-                            outline_offset: selectedArea.properties.outline_offset,
+                <Fold id="area" still={turning} title={tr('Mowing settings')} hint={tr('Mowing direction, plan and more for this area')}>
+                  <LiveMow value={mowProps}>
+                    <Still on={turning}>
+                      <PlannerSimple
+                        toolWidth={toolWidth}
+                        omIncrement={angleIncrement}
+                        map={map}
+                        onSelectArea={selectArea}
+                        plan={<AreaPlanInfo />}
+                        direction={<AreaDirection />}
+                        openmower={<OpenMowerArea {...mowProps} inMenu />}
+                        area={{
+                          id: selectedArea.id,
+                          own: os ? osOwn(selectedArea.properties) : (selectedArea.properties.planner ?? {}),
+                          // (on MowBite OS they're the area's own values above)
+                          openmower: os
+                            ? {}
+                            : {
+                                outline_count: selectedArea.properties.outline_count,
+                                outline_overlap_count: selectedArea.properties.outline_overlap_count,
+                                outline_offset: selectedArea.properties.outline_offset,
+                              },
+                          dropOpenMower: (key) => updateProperties({[key]: undefined}),
+                          // OpenMower's values go too, they'd count over the ones for all areas
+                          clear: () =>
+                            updateProperties({planner: undefined, outline_count: undefined, outline_overlap_count: undefined, outline_offset: undefined}),
+                          planned: plan?.chosen,
+                          noEffect,
+                          strip,
+                          outline: selectedArea.outline,
+                          set: (key, value) => {
+                            if (os) return updateProperties(osSet(selectedArea.properties, {[key]: value}));
+                            const own = {...(selectedArea.properties.planner ?? {})};
+                            if (value === undefined || value === null) delete own[key];
+                            else own[key] = value;
+                            updateProperties({planner: Object.keys(own).length ? own : undefined});
                           },
-                      dropOpenMower: (key) => updateProperties({[key]: undefined}),
-                      // OpenMower's values go too, they'd count over the ones for all areas
-                      clear: () =>
-                        updateProperties({planner: undefined, outline_count: undefined, outline_overlap_count: undefined, outline_offset: undefined}),
-                      planned: plan?.chosen?.perimeter_passes,
-                      outline: selectedArea.outline,
-                      set: (key, value) => {
-                        if (os) return updateProperties(osSet(selectedArea.properties, {[key]: value}));
-                        const own = {...(selectedArea.properties.planner ?? {})};
-                        if (value === undefined || value === null) delete own[key];
-                        else own[key] = value;
-                        updateProperties({planner: Object.keys(own).length ? own : undefined});
-                      },
-                      setMany: (values) => {
-                        if (os) return updateProperties(osSet(selectedArea.properties, values));
-                        const own = {...(selectedArea.properties.planner ?? {})};
-                        for (const [key, value] of Object.entries(values)) {
-                          if (value === undefined || value === null) delete own[key];
-                          else own[key] = value;
-                        }
-                        updateProperties({planner: Object.keys(own).length ? own : undefined});
-                      },
-                    }}
-                  />
-                  {body &&
-                    realPlan &&
-                    !slic3r &&
-                    !unsized &&
-                    (collisionMode ? (
-                      <PlanChecks checks={realPlan.checks} on={(selectedArea.properties.planner?.body_fit ?? plannerSettings?.settings.body_fit?.value) !== false} />
-                    ) : (
-                      <BodyCheck request={planRequest} onSpots={setBodySpots} />
-                    ))}
-                  {/* (slic3r plans by itself, the simulation would drive a plan of the MowBite Planner) */}
-                  {selectedArea.properties.type === 'mow' && !slic3r && (
-                    <PlanSimulation request={planRequest} sim={simNow} onResult={setSim} onShow={(shown) => setSim((s) => (s ? {...s, shown} : s))} />
-                  )}
+                          setMany: (values) => {
+                            if (os) return updateProperties(osSet(selectedArea.properties, values));
+                            const own = {...(selectedArea.properties.planner ?? {})};
+                            for (const [key, value] of Object.entries(values)) {
+                              if (value === undefined || value === null) delete own[key];
+                              else own[key] = value;
+                            }
+                            updateProperties({planner: Object.keys(own).length ? own : undefined});
+                          },
+                        }}
+                      />
+                      {body &&
+                        realPlan &&
+                        !slic3r &&
+                        !unsized &&
+                        (collisionMode ? (
+                          <PlanChecks checks={realPlan.checks} on={(selectedArea.properties.planner?.body_fit ?? plannerSettings?.settings.body_fit?.value) !== false} />
+                        ) : (
+                          <BodyCheck request={planRequest} onSpots={setBodySpots} />
+                        ))}
+                      {/* (slic3r plans by itself, the simulation would drive a plan of the MowBite Planner) */}
+                      {selectedArea.properties.type === 'mow' && !slic3r && (
+                        <PlanSimulation request={planRequest} sim={simNow} onResult={setSim} onShow={(shown) => setSim((s) => (s ? {...s, shown} : s))} />
+                      )}
+                    </Still>
+                  </LiveMow>
                 </Fold>
               )}
 
               {map && selectedArea && mode === 'idle' && simplifyCm === null && (
-                <AreaTools
-                  confirmDelete={confirmDelete === selectedArea.id}
-                  onSplit={startSplit}
-                  onMerge={() => {
-                    setSimplifyCm(null);
-                    setMode('merge');
-                  }}
-                  onSubtract={() => {
-                    setSimplifyCm(null);
-                    setMode('subtract');
-                  }}
-                  onSnap={() => {
-                    setSimplifyCm(null);
-                    setMode('snap');
-                  }}
-                  onSimplify={() => setSimplifyCm(5)}
-                  onDelete={deleteArea}
-                  onDeleteBlur={() => setConfirmDelete(null)}
-                />
+                <Still on={turning}>
+                  <AreaTools
+                    unsettled={!!frameOpen(selectedArea)}
+                    confirmDelete={confirmDelete === selectedArea.id}
+                    onSplit={startSplit}
+                    onMerge={() => {
+                      setSimplifyCm(null);
+                      setMode('merge');
+                    }}
+                    onSubtract={() => {
+                      setSimplifyCm(null);
+                      setMode('subtract');
+                    }}
+                    onSnap={() => {
+                      setSimplifyCm(null);
+                      setMode('snap');
+                    }}
+                    onSimplify={() => setSimplifyCm(5)}
+                    onDelete={deleteArea}
+                    onDeleteBlur={() => setConfirmDelete(null)}
+                  />
+                </Still>
               )}
 
               {selectedArea && simplified && simplifyCm !== null && (

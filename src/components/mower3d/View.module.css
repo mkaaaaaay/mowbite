@@ -1,0 +1,798 @@
+/* the 3D view over the whole screen, dark in every theme */
+.view {
+  --warn: #f0b429;
+  /* the row of buttons at its foot is as high in every state. STOP stands above it and what it switches, so nothing
+     that sets the mower off is close to it, and the bar of mowing by hand takes the row's place */
+  --row: 62px;
+  --row-gap: 12px;
+  --stop-bottom: calc(76px + var(--row) + var(--row-gap) + env(safe-area-inset-bottom));
+  --stop-clear: calc(var(--stop-bottom) + var(--stop-size) + 8px);
+  --manual-bar: var(--row);
+  --manual-bar-gap: var(--row-gap);
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  color: #f1f3f6;
+  font-family: var(--font-geist-sans);
+  outline: none;
+}
+
+/* all of it but STOP, which is whole and at its place from the first moment on */
+.layer {
+  composes: ground from './Ground.module.css';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(85% 48% at 50% 34%, #465a7d 0, #2a3040 58%, #1c1f26 100%);
+}
+
+.over,
+.foot {
+  transition: opacity 0.2s;
+}
+
+/* on the way from the small model or back */
+.layer[data-growing] .over,
+.layer[data-growing] .foot {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lines path {
+  fill: none;
+  stroke: rgb(210 228 255 / 85%);
+  stroke-width: 1.2;
+}
+
+.lines circle {
+  fill: rgb(210 228 255 / 85%);
+}
+
+.lines .warnLine path {
+  stroke: var(--warn);
+}
+
+.lines .warnLine circle {
+  fill: var(--warn);
+}
+
+.top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+.top h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 19px;
+  white-space: nowrap;
+}
+
+.round {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 13px;
+  background: rgb(28 31 38 / 72%);
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* a part is due for maintenance */
+.round[data-due] {
+  position: relative;
+}
+
+.round[data-due]::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.pills {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 50px);
+  left: max(14px, env(safe-area-inset-left));
+  right: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.pills span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 11px 5px;
+  border: 1px solid rgb(160 200 255 / 22%);
+  border-radius: 13px;
+  background: rgb(16 19 26 / 62%);
+  color: #c2c7d0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pills strong {
+  color: #fff;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pills i {
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #7c8391;
+}
+
+.pills i[data-gps='fix'] {
+  background: #4bbf73;
+}
+
+.pills i[data-gps='float'],
+.pills i[data-gps='poor'] {
+  background: var(--warn);
+}
+
+.pills svg {
+  align-self: center;
+  animation: turn 0.5s linear infinite;
+}
+
+.pills .warn {
+  border-color: var(--warn);
+}
+
+.pills .warn strong {
+  color: var(--warn);
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* a value at its part, put in place with every picture */
+.mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 4px 10px 5px;
+  border: 1px solid rgb(160 200 255 / 40%);
+  border-radius: 10px;
+  background: rgb(16 19 26 / 78%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.mark small,
+.mark i {
+  display: block;
+  font-weight: 500;
+}
+
+.mark small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.mark i {
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.35;
+  opacity: 0.9;
+}
+
+.markWarn {
+  border-color: transparent;
+  background: var(--warn);
+  color: #1b1503;
+}
+
+.speed {
+  position: absolute;
+  isolation: isolate;
+  bottom: 8px;
+  left: 50%;
+  width: 156px;
+  height: 92px;
+  margin-left: -78px;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 5px rgb(0 0 0 / 75%);
+}
+
+/* dark and soft behind it, over a light lawn */
+.speed::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -30px -44px -22px;
+  background: radial-gradient(closest-side, rgb(10 14 20 / 62%), rgb(10 14 20 / 50%) 45%, transparent);
+}
+
+.speed svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 55%));
+}
+
+.speed strong {
+  position: absolute;
+  bottom: 17px;
+  left: 0;
+  right: 0;
+  color: #fff;
+  font-size: 34px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.speed small {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  color: #d5dae4;
+  font-size: 12px;
+}
+
+/* the bubble level */
+.level {
+  position: absolute;
+  bottom: 12px;
+  left: max(14px, env(safe-area-inset-left));
+  color: #d5dae4;
+  font-size: 11px;
+  line-height: 1.45;
+  pointer-events: none;
+  text-shadow: 0 1px 4px rgb(0 0 0 / 80%);
+}
+
+.level[hidden],
+.level [hidden] {
+  display: none;
+}
+
+.level svg {
+  display: block;
+  width: 78px;
+  height: 78px;
+  margin-bottom: 7px;
+  border-radius: 50%;
+  background: rgb(12 17 26 / 20%);
+  box-shadow:
+    0 0 0 1.5px rgb(255 255 255 / 55%),
+    0 0 0 2.5px rgb(0 0 0 / 22%),
+    0 1px 8px rgb(0 0 0 / 28%);
+}
+
+.level span {
+  display: block;
+}
+
+@media (max-width: 375px) {
+  .level svg {
+    width: 62px;
+    height: 62px;
+  }
+}
+
+.level b {
+  color: #fff;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  position: absolute;
+  bottom: 104px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 48px);
+  margin: 0;
+  padding: 10px 16px 11px;
+  border: 1px solid rgb(160 200 255 / 22%);
+  border-radius: 14px;
+  background: rgb(16 19 26 / 82%);
+  font-size: 15px;
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.note span,
+.note strong {
+  display: block;
+}
+
+/* an emergency stop: all it says, however long. it grows upwards, STOP under it stays free */
+.stopped {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  box-sizing: border-box;
+  max-height: calc(100% - 214px);
+  overflow-y: auto;
+  border-color: var(--error);
+  line-height: 1.35;
+  pointer-events: auto;
+}
+
+.stopped .stopTitle {
+  color: #ff8f91;
+  font-size: 16px;
+}
+
+.stopped > div:empty {
+  display: none;
+}
+
+.foot {
+  flex: none;
+  padding-bottom: calc(var(--row-gap) + env(safe-area-inset-bottom));
+  border-top: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(28 31 38 / 60%);
+  color: var(--foreground);
+}
+
+.groups {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 10px max(14px, env(safe-area-inset-right)) 10px max(14px, env(safe-area-inset-left));
+  scrollbar-width: none;
+}
+
+.buttonRow,
+.ask {
+  margin: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+}
+
+.buttonRow {
+  height: var(--row);
+}
+
+.reset,
+.resetLater {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 5%);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reset {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 26%, transparent);
+}
+
+.reset:disabled,
+.resetLater:disabled {
+  border: 1px var(--locked-edge) var(--card-border);
+  background: var(--locked-ground);
+  color: var(--locked-ink);
+  cursor: default;
+}
+
+/* in place of the groups and the row, together as high */
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: space-between;
+  gap: 6px 8px;
+  box-sizing: border-box;
+  height: calc(54px + var(--row));
+  padding-top: 9px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.ask span {
+  flex: 1 1 100%;
+}
+
+.ask button {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 5%);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ask .go {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 26%, transparent);
+}
+
+.ask .go:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.groups button {
+  flex: none;
+  min-height: 34px;
+  padding: 6px 13px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 17px;
+  background: rgb(255 255 255 / 5%);
+  box-shadow: none;
+  color: #a3a8b3;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.groups button[aria-pressed='true'] {
+  border-color: #5b9df0;
+  background: rgb(91 157 240 / 28%);
+  color: #f1f3f6;
+}
+
+.groups button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* what to show: from the bottom on a phone, from the right on a wide screen. its content ends above STOP */
+.choice {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  max-height: 72%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px calc(16px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--card-border);
+  border-radius: 20px 20px 0 0;
+  background: var(--window-ground);
+  box-shadow: 0 -12px 40px rgb(0 0 0 / 45%);
+  color: var(--foreground);
+}
+
+.view:has(> [data-remote-stop]) .choice {
+  padding-bottom: var(--stop-clear);
+}
+
+.choice h3 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.which {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.which > div {
+  flex: 0 1 220px;
+}
+
+.around {
+  margin-bottom: 14px;
+}
+
+.around > label {
+  min-height: 46px;
+  border-top: 1px solid var(--card-border);
+  font-size: 15px;
+}
+
+.around small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 1fr 84px 84px;
+  align-items: center;
+  min-height: 42px;
+  border-top: 1px solid var(--card-border);
+  font-size: 15px;
+}
+
+.row > :not(:first-child) {
+  justify-self: center;
+}
+
+.rowHead {
+  min-height: 34px;
+  border-top: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.rowHead h3 {
+  color: var(--foreground);
+}
+
+.done {
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* a label takes two lines there */
+@media (max-width: 399px) {
+  .view {
+    --row: 78px;
+  }
+}
+
+@media (max-width: 375px) {
+  .top {
+    gap: 6px;
+  }
+
+  .top h2 {
+    font-size: 16px;
+  }
+
+  .pills {
+    gap: 5px;
+  }
+
+  .pills span {
+    gap: 5px;
+    padding: 3px 8px 4px;
+    font-size: 11px;
+  }
+
+  .pills strong {
+    font-size: 13px;
+  }
+
+  .speed {
+    width: 128px;
+    height: 78px;
+    margin-left: -64px;
+  }
+
+  .speed strong {
+    bottom: 15px;
+    font-size: 28px;
+  }
+}
+
+@media (min-width: 900px) {
+  /* the instruments stand on the lawn there */
+  .stage::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 190px;
+    background: linear-gradient(0deg, rgb(14 17 24 / 78%), rgb(14 17 24 / 45%) 55%, transparent);
+    pointer-events: none;
+  }
+
+  .speed,
+  .level,
+  .note {
+    z-index: 1;
+  }
+
+  .view {
+    --stop-bottom: 24px;
+  }
+
+  .groups {
+    justify-content: center;
+  }
+
+  .buttonRow,
+  .ask {
+    width: 445px;
+    margin: 0 auto;
+  }
+
+  .choice {
+    top: 0;
+    left: auto;
+    width: 400px;
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--card-border);
+    border-radius: 0;
+  }
+}
+
+/* a phone on its side: the groups and the buttons in one row, the speed beside the mower */
+@media (max-height: 480px) and (orientation: landscape) {
+  .view {
+    --row: 62px;
+    --beside: 396px;
+    --stop-bottom: calc(33px + var(--row) + env(safe-area-inset-bottom));
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    padding-top: 10px;
+  }
+
+  .groups {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: flex-start;
+    padding: 0 18px 0 max(14px, env(safe-area-inset-left));
+    mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+  }
+
+  .buttonRow {
+    flex: 0 0 var(--beside);
+    width: auto;
+    margin: 0 max(14px, env(safe-area-inset-right)) 0 8px;
+  }
+
+  .view > [data-manual-bar] {
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    width: var(--beside);
+  }
+
+  .ask {
+    flex: 1;
+    flex-wrap: nowrap;
+    align-items: center;
+    width: auto;
+    height: var(--row);
+    margin: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+    padding-top: 0;
+    line-height: 1.2;
+  }
+
+  .ask span {
+    flex: 1;
+  }
+
+  .ask button {
+    flex: none;
+    min-width: 124px;
+    padding: 0 14px;
+  }
+
+  .speed {
+    left: max(22px, env(safe-area-inset-left));
+    margin-left: 0;
+  }
+
+  /* beside the speed, its values beside it */
+  .level {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 10px;
+    left: calc(max(22px, env(safe-area-inset-left)) + 172px);
+  }
+
+  .level svg {
+    grid-row: 1 / span 3;
+    width: 62px;
+    height: 62px;
+    margin: 0;
+  }
+
+  .level span {
+    align-self: center;
+  }
+
+  .top h2 {
+    opacity: 0;
+  }
+
+  .pills {
+    top: calc(max(12px, env(safe-area-inset-top)) + 5px);
+    right: 220px;
+  }
+
+  /* between the speed and STOP */
+  .note {
+    bottom: 10px;
+    left: calc(max(22px, env(safe-area-inset-left)) + 166px);
+    right: calc(var(--stop-right) + var(--stop-size) + 12px);
+    width: fit-content;
+    max-width: none;
+    margin: 0 auto;
+    padding: 8px 14px 9px;
+    font-size: 13px;
+    transform: none;
+  }
+
+  .stopped {
+    max-height: calc(100% - 74px);
+    gap: 3px;
+  }
+
+  .stopped .stopTitle {
+    font-size: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pills svg {
+    animation: none;
+  }
+}

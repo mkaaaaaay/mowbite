@@ -7,7 +7,8 @@
 # it's told to mow, unless $MOWER is "stays" (or "refuses": MOWING_REFUSED as MowBite OS sends it;
 # "undock_fails": it undocks and gives up, back in IDLE; "undock_once": that only the first time). $AREA: the area it
 # says it gets to a few seconds after that, $AREA_SOON: one it gets to a little after the start of the case without
-# being told. from before a restart of the container: $RUN_STATE (a run the scheduler started), $WAITING (a start
+# being told. $INDEXES: the areas its state says one after the other after the start, by number, $VERSION: its version (one with events
+# without it). from before a restart of the container: $RUN_STATE (a run the scheduler started), $WAITING (a start
 # waiting for the battery), $ANGLE_NORMAL (the usual mowing direction before a plan turned it). $HOLD: the MowBite
 # Updater's hold on starts (retained). $ACTIONS: the lists actions/json says one after the other (retained), a line
 # each, a second apart. $LOGS, $PLANNER_LOG: what logs.recent and planner.log answer (@ID@ for the call's id), $OTHER:
@@ -18,9 +19,10 @@
 # that ended last (/tmp/run.last). $CLOCK: what the kernel says of the clock (adjtimex's return value, 0 synced, 5 not).
 # $WGET=fail: no weather comes. $WGET_FAILS: the first calls to the push server that fail, $NOTIFY_RETRY_WAIT: seconds
 # between its tries. $CLOCK_AGO: seconds since the clock was last seen synced. $PUB_SLOW: seconds its start takes to reach the broker. $SLOWLOOP: the scheduler's first wait
-# between two looks takes over three minutes. $LIFT: the mower is taken out of the dock as its mowing direction is set.
+# between two looks takes over three minutes. $LIFT: the mower is taken out of the dock the first time its mowing direction is set,
+# $LIFT_BACK: seconds until it's back in. $HUSH: seconds its state stays away from then on, the first time as well.
 # $BROKEN: files that can't be written (a directory in their place). $LEFT: files left from before a restart. $QUIET: seconds before the mower's first robot
-# state, $SOON: before $AREA_SOON (12). $NOSET: the mowing direction isn't set (params.set unanswered). $AFTER, $AFTER_V:
+# state, $SOON: before $AREA_SOON (12). $NOSET: the mowing direction isn't set (params.set unanswered). $SETFAILS: the first calls of params.set turned down. $AFTER, $AFTER_V:
 # the robot state and the charge contacts' voltage after a failed undocking. $OS_KNOWN: what the container knew of
 # MowBite OS before a restart (/data/os), $UNANSWERED: a method the pretend mower doesn't answer. in $SCHED @D@ and @M@
 # are the day and minute the scheduler starts in (in the schedule's zone), @M+n@ n minutes after that
@@ -66,6 +68,7 @@ for l in $LEFT; do : > "$l"; done
 [ -z "$PARAMS" ] || pub params/json -r -m "$PARAMS"
 [ -z "$MAP" ] || pub map/json -r -m "$MAP"
 [ -z "$HOLD" ] || pub mowbite/hold -r -m "$HOLD"
+[ -n "$RUN" ] || pub version/json -r -m "${VERSION:-{\"version\":1,\"capabilities\":{\"events\":1\}\}}"
 # start_mowing and reset_job in idle, as OpenMower has them
 IDLE_ACTIONS='[{"action_id":"mower_logic:idle/start_mowing","action_name":"Start Mowing","enabled":1},{"action_id":"mower_logic:idle/reset_job","action_name":"Reset Job","enabled":0}]'
 mower_state() { printf '%s' "$1" > /tmp/state; }
@@ -73,7 +76,7 @@ mower_state "$STATE"
 printf %s "${V_CHARGE:-28.0}" > /tmp/vcharge
 quiet=$(($(date +%s) + ${QUIET:-0}))
 while :; do
-  [ "$(date +%s)" -ge "$quiet" ] || { sleep 1; continue; }
+  [ "$(date +%s)" -ge "$quiet" ] && [ ! -f /tmp/hush ] || { sleep 1; continue; }
   s=$(cat /tmp/state)
   pub robot_state/json -m "$s"
   pub sensors/om_v_charge/data -m "$(cat /tmp/vcharge)"
@@ -103,6 +106,10 @@ mosquitto_sub -h "$MOWER_MQTT_HOST" -v -t "${MOWER_MQTT_PREFIX}action" -t "${MOW
         continue
       fi
       mower_state "$(echo "$STATE" | sed 's/"current_state":"[A-Z]*"/"current_state":"MOWING"/')"
+      [ -z "$INDEXES" ] || for n in $INDEXES; do
+        sleep 4
+        mower_state "$(echo "$STATE" | sed "s/\"current_state\":\"[A-Z]*\"/\"current_state\":\"MOWING\",\"current_area\":$n/")"
+      done &
       [ -z "$AREA" ] || { sleep 3 && pub events/json -m "{\"type\":\"AREA\",\"area_id\":\"$AREA\"}"; } &
       ;;
     *"rpc/request "*)
@@ -119,7 +126,11 @@ mosquitto_sub -h "$MOWER_MQTT_HOST" -v -t "${MOWER_MQTT_PREFIX}action" -t "${MOW
       [ -z "$OTHER" ] || pub rpc/response -m "$OTHER"
       case "$msg" in *manual_pause_mowing*) [ -z "$SLOW" ] || sleep "$SLOW" ;; esac
       case "$msg" in *mow_angle_offset*) [ -z "$NOSET" ] || continue ;; esac
-      case "$msg" in *mow_angle_offset*) [ -z "$LIFT" ] || echo 0 > /tmp/vcharge ;; esac
+      case "$msg" in *params.set*)
+        [ "$(grep -c params.set /tmp/sent)" -gt "${SETFAILS:-0}" ] || a='{"jsonrpc":"2.0","error":{"code":-32602,"message":"No dynamic_reconfigure server found"},"id":"@ID@"}' ;;
+      esac
+      case "$msg" in *mow_angle_offset*) [ -z "$LIFT" ] || [ -f /tmp/lifted ] || { : > /tmp/lifted; echo 0 > /tmp/vcharge; [ -z "$LIFT_BACK" ] || { sleep "$LIFT_BACK"; echo 28.0 > /tmp/vcharge; } & } ;; esac
+      case "$msg" in *mow_angle_offset*) [ -z "$HUSH" ] || [ -f /tmp/hushed ] || { : > /tmp/hushed; : > /tmp/hush; { sleep "$HUSH"; rm /tmp/hush; } & } ;; esac
       pub rpc/response -m "$(printf '%s' "$a" | sed "s/@ID@/$id/")"
       ;;
   esac

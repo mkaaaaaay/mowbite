@@ -22,7 +22,8 @@
   opacity: 0.45;
 }
 
-.locked .check {
+.locked input:disabled {
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -80,13 +81,6 @@
   background: var(--card);
   color: var(--foreground);
   font-size: 14px;
-}
-
-.check {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  accent-color: var(--accent);
 }
 
 .kept {

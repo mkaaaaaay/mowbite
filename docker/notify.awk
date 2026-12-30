@@ -232,7 +232,7 @@ function tell(phase, why,   m) {
       if (still_home) send(problem, phase, tx("Charging again", "Lädt wieder"), tx(who() " is charging again.", who() " lädt wieder."), 2, "white_check_mark")
       else send(problem, phase, tx("On its way again", "Wieder unterwegs"), tx(who() " is moving again.", who() " bewegt sich wieder."), 2, "white_check_mark")
     } else if (still_why == "OBSTACLE") {
-      send(problem, phase, tx("Paused: obstacle in the way", "Pausiert: Hindernis im Weg"), tx(who() " has been waiting for " minutes(t - since) " min because the camera sees " kind_text(still_kind) " in the way. It goes on by itself once the place is free.", who() " wartet seit " minutes(t - since) " min, weil die Kamera " kind_text(still_kind) " im Weg sieht. Es geht von selbst weiter, sobald der Platz frei ist."), 4, "warning")
+      send(problem, phase, tx("Stopped at an obstacle", "Hält vor Hindernis"), tx(who() " has been waiting for " minutes(t - since) " min because the camera sees " kind_text(still_kind) " in the way. It will resume mowing with the blade running once the path clears or it finds a way around.", who() " wartet seit " minutes(t - since) " min, weil die Kamera " kind_text(still_kind) " im Weg sieht. Mäht mit laufendem Messer weiter, sobald der Weg frei ist oder er am Hindernis vorbeikommt."), 4, "warning")
     } else {
       m = tx(who() " has been standing still for " minutes(t - since) " min and isn't charging.", who() " steht seit " minutes(t - since) " min still und lädt nicht.")
       if (still_why == "PAUSED") m = m " " tx("Paused, waiting for GPS.", "Pausiert, weil GPS fehlt.")
@@ -417,7 +417,14 @@ BEGIN {
       spinup_t = t
       # with the emergency stop it's in that message
       if (!on("emergency")) info("spinup", tx("Mow motor didn't start", "Mähmotor lief nicht an"), tx(who() " couldn't start the blade and stopped.", who() " konnte das Messer nicht starten und hat angehalten."), "warning")
-    } else if (type == "JOB_COMPLETE") info("done", tx("Done mowing", "Fertig gemäht"), tx(who() " has finished the job.", who() " hat den Mähvorgang abgeschlossen.") left_out(json), "seedling")
+    } else if (type == "BLADES") {
+      if (field(json, "enabled") == "true") mowed_job = field(json, "job_id")
+    } else if (type == "AREA_SKIPPED") {
+      if (field(json, "reason") == "PLAN_TIMEOUT") late_job = field(json, "job_id")
+    }
+    # no plan came in time and the blade never ran in the whole job, also before a break for charging
+    else if (type == "JOB_COMPLETE" && began && late_job != "" && late_job == field(json, "job_id") && mowed_job != late_job) info("done", tx("Nothing mowed", "Nichts gemäht"), tx(who() " didn't mow: the planner took too long.", who() " hat nicht gemäht: Der Planer hat zu lange gebraucht."), "warning")
+    else if (type == "JOB_COMPLETE") info("done", tx("Done mowing", "Fertig gemäht"), tx(who() " has finished the job.", who() " hat den Mähvorgang abgeschlossen.") left_out(json), "seedling")
     else if (type == "DOCKING") {
       why = field(json, "reason")
       if (why == "RAIN" || why ~ /^Rain/) info("rain", tx("Rain", "Regen"), tx(who() " is going home, it's raining.", who() " fährt wegen Regen nach Hause."), "cloud_with_rain")
@@ -432,6 +439,8 @@ BEGIN {
     else if (type == "BATTERY_LOW") info("battery", tx("Battery low", "Akku niedrig"), tx(who() " is low on battery", who() " hat wenig Akku") (field(json, "battery_voltage") == "" ? "" : " (" num(field(json, "battery_voltage"), 1) " V)") tx(" and can't go home, it stays where it is.", " und kann nicht heim, er bleibt stehen."), "battery")
     else if (type == "STATE") {
       st = field(json, "state")
+      # after a restart of the container in the middle of a run it may have mowed before
+      if (st == "UNDOCKING" || st == "IDLE") began = 1
       # MowBite OS paused and waits for someone (one waiting for the position goes on by itself). the blade not reaching
       # its speed comes as MOW_MOTOR_SPINUP_FAILED too
       why = field(json, "reason")

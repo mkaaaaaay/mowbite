@@ -5,6 +5,9 @@
 export const TOPIC = {
   robotState: 'robot_state/json',
   position: 'position/json',
+  // how the mower stands and moves, at home and from away, while it's asked for (lib/mower3d/liveChannel)
+  live: 'live/json',
+  liveRemote: 'live/remote/json',
   map: 'map/json',
   mapOverlay: 'map_overlay/json',
   // each event as it happens, the same as in the event history
@@ -24,8 +27,16 @@ export const TOPIC = {
   // MowBite OS's updater (its host): what it does and has, and whether it and MowBite OS are there (both retained, see lib/osUpdate, lib/hostOs)
   updateStatus: 'mowbite/update/status',
   hostStatus: 'mowbite/host/status',
+  // the mower from away as host.remote_get answers it (retained, lib/remoteAccess)
+  hostRemote: 'mowbite/host/remote',
+  // the firmware of the boards of a Tron (retained, lib/firmware)
+  hostFirmware: 'mowbite/host/firmware',
   // whether the next start of the schedule would go as things are now (retained, empty without one to come)
   scheduleReady: 'mowbite/schedule/ready',
+  // mowing by hand on OpenMower: this app switched the blade on and is still there (every second, never retained), and
+  // whose blade the container switched off without that (retained), see docker/bladewatch.awk
+  bladeKeep: 'mowbite/blade/keep',
+  bladeOff: 'mowbite/blade/off',
   // MowBite OS's setup program (retained where the platform has a step list, see lib/setup)
   setup: 'setup/json',
   // MowBite OS's stop without a login and its answer under /<client id> (lib/remoteStop)
@@ -52,10 +63,14 @@ export const RPC = {
   systemInfo: 'system.info',
   // the map checked after MowBite OS went back to an older backup of its data, mowing by itself is free again (api 58)
   dataRollbackConfirm: 'data.rollback.confirm',
+  // the user knows of a setting an update of MowBite OS changed (lib/settingNotices, api 118)
+  settingsNoticeConfirm: 'settings.notice.confirm',
   // docks by the dock camera alone from in front of the station, without map or position (MowBite OS, where it lists it)
   dockingTest: 'docking.test',
   // home from idle away from the station, MowBite OS where it docks by itself
   dockingStart: 'docking.start',
+  // a short way out of the dock before the mower goes off, only its host calls it (lib/powerOff)
+  undockingStart: 'undocking.start',
   // MowBite OS's calibration drive: what stands in its way here, its start and its stop (listed while its program
   // runs), and the last result (lib/osCalibration)
   calibrationCheck: 'calibration.check',
@@ -64,10 +79,13 @@ export const RPC = {
   calibrationResult: 'calibration.result',
   // takes values of the last drive into robot.geometry (api 67)
   calibrationApply: 'calibration.apply',
-  // memory, storage, load and network of the mower itself, MowBite OS only (lib/system)
+  // memory, storage, cpu and network of the mower itself, MowBite OS only (lib/system)
   systemStats: 'system.stats',
   // min, mean and max of the number sensors per step over 48 h, MowBite OS where it lists it (hooks/useSensorHistory)
   sensorsHistory: 'sensors.history',
+  sensorsList: 'sensors.list',
+  // the live channel for the 3D view, MowBite OS only (lib/mower3d/liveChannel)
+  liveSubscribe: 'live.subscribe',
   // the lights on the mower by state, MowBite OS only (lib/light)
   lightGet: 'light.get_profile',
   lightSet: 'light.set_profile',
@@ -88,6 +106,8 @@ export const RPC = {
   ntripGet: 'ntrip.get',
   ntripSet: 'ntrip.set',
   ntripDelete: 'ntrip.delete',
+  // what a caster offers (api 129)
+  ntripMountpoints: 'ntrip.mountpoints',
   // the mower's cameras and a stream of one for a single viewer, MowBite OS with cameras only (lib/camera)
   cameraList: 'camera.list',
   cameraStream: 'camera.stream',
@@ -129,8 +149,15 @@ export const RPC = {
   updateStart: 'update.start',
   updateAbort: 'update.abort',
   updateRollback: 'update.rollback',
+  // the firmware of a Tron's boards: one written, and its test once more (lib/firmware)
+  firmwareUpdate: 'firmware.update',
+  firmwareStopTest: 'firmware.stop_test',
   // starts MowBite OS again, answered by its host too (lib/hostOs)
   hostRestartOs: 'host.restart_os',
+  // the whole mower restarted (lib/mowerRestart)
+  hostReboot: 'host.reboot',
+  // the whole mower switched off (lib/powerOff)
+  hostPowerOff: 'host.power_off',
   hostConfirmStart: 'host.confirm_start',
   // a Tron restarted into the USB mode of its loader, for the installer on a PC (lib/hostOs)
   hostUsbMode: 'host.usb_mode',
@@ -138,9 +165,13 @@ export const RPC = {
   hostWifiSet: 'host.wifi_set',
   // root's login over ssh, on a mower whose host manages it (lib/hostOs)
   hostSsh: 'host.ssh',
-  // the mower as a Wi-Fi extender for devices near it, the password in the box (lib/hotspot)
+  // the mower as a Wi-Fi extender for devices near it, in the box (lib/hotspot)
   hostHotspotGet: 'host.hotspot_get',
   hostHotspotSet: 'host.hotspot_set',
+  // the mower from away over a tunnel into the owner's network (lib/remoteAccess)
+  hostRemoteSet: 'host.remote_set',
+  hostRemoteLogin: 'host.remote_login',
+  hostRemoteForget: 'host.remote_forget',
   // the modem and its eSIM profiles, on a mower that has one (lib/cellular)
   hostCellularGet: 'host.cellular_get',
   hostCellularSet: 'host.cellular_set',
@@ -171,6 +202,9 @@ export const RPC = {
   // the theft alarm of MowBite OS (lib/alarm)
   alarmGet: 'alarm.get',
   alarmClear: 'alarm.clear',
+  alarmPause: 'alarm.pause',
+  alarmSettingsGet: 'alarm.settings.get',
+  alarmSettingsSet: 'alarm.settings.set',
   // what docking by the position learned at the station and its last tries (lib/dockLearn, api 96)
   dockingHistory: 'docking.history',
   dockingLearned: 'docking.learned',
@@ -182,10 +216,19 @@ export const RPC = {
   statsPartDone: 'stats.part_done',
   statsPartDue: 'stats.part_due',
   statsStops: 'stats.stops',
+  statsStopsDelete: 'stats.stops.delete',
   updateCheck: 'update.check',
   updateSetAuto: 'update.set_auto',
   updateSetChannel: 'update.set_channel',
+  updateNews: 'update.news',
   replaceMap: 'map.replace',
+  mapFrameConfirm: 'map.frame.confirm',
+  // the map backups MowBite OS keeps itself (lib/osBackups)
+  mapBackupList: 'map.backup.list',
+  mapBackupCreate: 'map.backup.create',
+  mapBackupGet: 'map.backup.get',
+  mapBackupRestore: 'map.backup.restore',
+  mapBackupDelete: 'map.backup.delete',
   eventDays: 'events.history.list',
   events: 'events.history',
   jobs: 'position.history.list',
@@ -257,7 +300,7 @@ export const ACTION = {
 
 // MowBite OS's parts whose update waits for the mower idle in the dock and restarts MowBite OS (masterplan 3.5), the
 // others switch at any time
-export const UPDATE_GATED = ['os', 'planner'];
+export const UPDATE_GATED = ['os', 'planner', 'base', 'kernel'];
 
 // how far off the line straight out of the station the docking test may start (MowBite OS's dock camera)
 export const DOCK_TEST_REACH = {cm: 5, deg: 20};
@@ -292,10 +335,20 @@ export const SSH_PASSWORD = {min: 8, max: 128};
 export const PORT_LISTEN_S = 10;
 export const PORT_LISTEN_MARGIN_S = 5;
 
+// how long a Tron gives STOP and the positions after a board's firmware was written (s). it only tells when that's over
+export const STOP_S = 180;
+export const POSITIONS_S = 600;
+
 // a Tron as system.info names its platform (its driver's name): the one whose loader has a USB mode and whose buttons
-// open its setup WLAN. how long the host may take to answer the restart into the USB mode
+// open its setup WLAN. how long the host may take to answer a restart of the mower
 export const TRON_PLATFORM = 'airseekers_tron';
-export const USB_MODE_MS = 30000;
+export const REBOOT_MS = 30000;
+
+// an OpenMower from before 1.5.0 (its actions, no reset_job among them): a paused job keeps its lanes whatever map is saved,
+// and it doesn't tell of one
+export const keepsPausedJob = (knows: (id: string) => boolean) => knows(ACTION.startMowing) && !knows(ACTION.resetJob);
+export const JOB_KEPT =
+  'A paused mow keeps following the old lanes, even through new obstacles. Restart OpenMower after saving so the lanes are planned again.';
 
 // MowBite OS calibrates as IDLE with this sub state, the phases its CALIBRATION events name in their order
 export const CALIBRATING = 'CALIBRATING';
@@ -317,6 +370,8 @@ export const CALIBRATED_KEYS = CALIBRATED.map(([key]) => key);
 export const CALIBRATION_FIXED_API = 75;
 // from this api on (its planner) a drawn obstacle's line can be the mower's middle as well (drawn_edge), as one recorded
 export const OBSTACLE_EDGE_API = 75;
+// from this api on MowBite OS goes on with an open job by itself (auto_continue) and its rain settings act as they say
+export const AUTO_CONTINUE_API = 119;
 // from this api on notify.set takes the events the app offers, the others keep their choice on the mower
 export const NOTIFY_OFFERED_API = 95;
 // the theft alarm's limits for taken as the OS has them, said by alarm.get from api 95 on
@@ -369,6 +424,9 @@ export const OWN_NAMES_API = 70;
 export const LEFT_OUT_API = 105;
 // the Wi-Fi extender's settings from this api on, where MowBite OS has it as a repeater in the home network
 export const HOTSPOT_API = 113;
+// from this api on the mower shows over its second address that it knows this device's key (auth.mower_proof), before it only the
+// stop goes there with the login on
+export const MOWER_PROOF_API = 127;
 export const OWN_LOGIC = '/logic/';
 const ownIds = Object.entries(COMMAND).map(([id, c]): [string, string] => [id, c.variant ? `${c.method}:${c.variant}` : c.method]);
 const OWN_ID = new Map(ownIds);
@@ -381,6 +439,10 @@ export const omActionId = (id: string) => OM_ID.get(id) ?? id;
 // ros parameters, as they come in params/json
 export const PARAM = {
   mowerLogic: (key: string) => `/mower_logic/${key}`,
+  // 0: starts by hand only, 1: goes on with a mow started by hand, 2: mows whenever it can
+  automaticMode: '/mower_logic/automatic_mode',
+  // OpenMower's own pause of the two that start by themselves, the next start ends it
+  manualPause: '/mower_logic/manual_pause_mowing',
   toolWidth: '/mower_logic/tool_width',
   mowAngleOffset: '/mower_logic/mow_angle_offset',
   mowAngleOffsetIsAbsolute: '/mower_logic/mow_angle_offset_is_absolute',

@@ -1,0 +1,5 @@
+#!/bin/sh
+# a counter of the test's own: what it got in /tmp/got, a line each
+head -c "$CONTENT_LENGTH" >> /tmp/got
+echo >> /tmp/got
+printf 'Status: 204 No Content\r\n\r\n'

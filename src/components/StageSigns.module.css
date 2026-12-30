@@ -1,0 +1,83 @@
+/* the title runs round it, a long one goes on under it */
+.signs {
+  float: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  margin-left: 12px;
+  color: var(--foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.signs > div {
+  display: flex;
+  align-items: center;
+  height: 24px;
+}
+
+.wifi {
+  margin-right: 14px;
+  line-height: 0;
+}
+
+.wifi[data-wifi='bad'] {
+  color: var(--warning);
+}
+
+.signs .battery {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.signs .old {
+  opacity: var(--stale-opacity);
+}
+
+.battery strong,
+.gps strong {
+  font-weight: 650;
+}
+
+.charge {
+  fill: var(--text-secondary);
+}
+
+.battery[data-level='success'] .charge {
+  fill: var(--success);
+}
+
+.battery[data-level='warning'] .charge {
+  fill: var(--warning);
+}
+
+.battery[data-level='error'] .charge {
+  fill: var(--error);
+}
+
+/* a button at the end, higher than the line */
+.signs button {
+  margin: -3px 0 -3px 10px;
+}
+
+.signs .gps {
+  height: 19px;
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.gps strong {
+  font-size: 15px;
+}
+
+.gps[data-gps='fix'] strong {
+  color: var(--stage-good);
+}
+
+.gps[data-gps='warn'] {
+  color: var(--stage-warn);
+}

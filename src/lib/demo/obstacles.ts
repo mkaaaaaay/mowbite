@@ -60,6 +60,8 @@ export function demoObstacles(
   const cleared = (obstacle_id: number | null) =>
     deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: now(), type: 'OBSTACLES_CLEARED', obstacle_id, severity: 'info', resume: 'auto'}));
   return {
+    // what the sensor os_obstacle_sight says
+    sight: () => (param('obstacle_mode') ? (sightNow().reason ?? 'ok') : 'off'),
     // the photo of an EMERGENCY (its event id), the event to log
     emergencyPhoto(emergency_id: string) {
       if (!param('emergency_photos')) return null;

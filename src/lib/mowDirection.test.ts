@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {TrackSegment} from '@/hooks/useMowHistory';
-import {measuredStripeAngle, stripeAngleDiff} from './mowDirection';
+import {lanesBeside, measuredStripeAngle, stripeAngleDiff} from './mowDirection';
 
 const rect = [
   {x: 1, y: -3},
@@ -48,5 +48,32 @@ describe('measuredStripeAngle', () => {
     const r = measuredStripeAngle([seg(lap(0.3)), seg(stripes())], rect, 0.2);
     expect(r).not.toBeNull();
     expect(Math.abs(stripeAngleDiff(r!.angleDeg, 0))).toBeLessThan(2);
+  });
+});
+
+describe('lanesBeside', () => {
+  it('is where the lanes are, on the side of the angle set', () => {
+    expect(lanesBeside(20, 28)).toBe(28);
+    expect(lanesBeside(242, 70)).toBe(250);
+    expect(lanesBeside(359, 7)).toBe(7);
+    expect(lanesBeside(-10, 178)).toBe(358);
+    expect(lanesBeside(2, 174)).toBe(354);
+  });
+
+  it('takes the bigger number at 90° from it', () => {
+    expect(lanesBeside(20, 110)).toBe(290);
+    expect(lanesBeside(242, 152)).toBe(332);
+  });
+
+  it('is nothing under 1° from it', () => {
+    expect(lanesBeside(20, 20)).toBeUndefined();
+    expect(lanesBeside(200, 20.9)).toBeUndefined();
+    expect(lanesBeside(0, 179.5)).toBeUndefined();
+    expect(lanesBeside(20, 20.9999)).toBe(21);
+  });
+
+  it('stays the end the lanes start from where the plan says it', () => {
+    expect(lanesBeside(242, 70, true)).toBe(70);
+    expect(lanesBeside(20, 200, true)).toBe(200);
   });
 });
