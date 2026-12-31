@@ -8,10 +8,12 @@ import {
   demoDrop,
   demoEmergency,
   demoFlag,
+  demoFlagNow,
   demoHas,
   demoState,
   demoWith,
   expect,
+  openLayers,
   openMap,
   SIM,
   tab,
@@ -59,6 +61,19 @@ test.describe('the STOP button', () => {
     await expect(stop(page)).toHaveCount(0);
     await demoEmergency(page);
     await expect(stop(page)).toBeVisible();
+  });
+
+  test('is there while a drive is announced, though the mower still stands idle', async ({page}) => {
+    await demoWith(page, 'Os');
+    await page.goto('/');
+    await demoDocked(page);
+    await expect(stop(page)).toHaveCount(0);
+    await demoFlagNow(page, 'mowbiteDemoAnnounced', {by: 'schedule', command: 'mowing.start', seconds_left: 10});
+    await expect(stop(page)).toBeVisible();
+    expect(await demoState(page)).toBe('IDLE');
+    await stop(page).click();
+    await expect(page.getByText('Mower stopped, the emergency stop is on.')).toBeVisible();
+    expect(await emergency(page)).toBe(1);
   });
 
   test('stays when the connection to a resting mower is lost', async ({page}) => {
@@ -191,9 +206,9 @@ test.describe('the STOP over a layer', () => {
   test('over the map panel', async ({page}) => {
     await demoWith(page, 'Os');
     await openMap(page);
-    await page.getByRole('button', {name: 'Layers'}).first().click();
+    await openLayers(page);
     await page.getByRole('button', {name: 'map settings'}).click();
-    await stopOver(page, around(page.getByRole('dialog', {name: 'Map'})), 'map');
+    await stopOver(page, around(page.getByRole('dialog', {name: 'Map settings'})), 'map');
   });
 
   test('over a question before saving', async ({page}) => {
@@ -201,7 +216,7 @@ test.describe('the STOP over a layer', () => {
     await openMap(page);
     await expect(page.locator('#fold-plannerAll')).toBeAttached();
     await unfoldAll(page);
-    await page.getByRole('checkbox', {name: 'Collision check'}).click();
+    await page.getByRole('switch', {name: 'Collision check'}).click();
     const fit = page.getByRole('alertdialog', {name: 'Turn the collision check off?'});
     await stopOver(page, around(fit), 'ask');
     await fit.getByRole('button', {name: 'Turn off'}).click();
@@ -224,7 +239,7 @@ test.describe('the STOP over a layer', () => {
     await demoFlag(page, 'mowbiteDemoPlatform', 'airseekers_tron');
     await page.goto('/');
     await demoDocked(page);
-    await demoFlag(page, 'mowbiteDemoHandLease', 3600);
+    await demoFlagNow(page, 'mowbiteDemoHandLease', 3600);
     await demoCall(page, 'manual_mowing.start', {});
     await expect.poll(() => demoState(page)).toBe('MANUAL_MOWING');
     await demoDrive(page, [[-0.5, 0, 2]]);
@@ -269,6 +284,8 @@ test.describe('the STOP over a layer', () => {
     const sheet = page.getByRole('dialog', {name: 'The mower moves in a moment'});
     await expect(sheet).toBeVisible();
     await expect(around(sheet).getByRole('button', {name: 'STOP', exact: true})).toHaveCount(0);
+    // the next check of a page that's seen closes the sheet, up to two seconds after the emergency stop
+    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', {get: () => 'hidden'}));
     await demoEmergency(page);
     await stopOver(page, around(sheet), 'calibration');
   });

@@ -15,7 +15,7 @@ export default function PageError({error, retry}: {error: Error & {digest?: stri
         <p>{tr('The other tabs still work. If it happens again, the line below helps with a bug report.')}</p>
         <code>{error.message || String(error)}</code>
         <div className={styles.actions}>
-          <button onClick={() => retry()}>{tr('Try again')}</button>
+          <button data-primary onClick={() => retry()}>{tr('Try again')}</button>
           <button onClick={() => window.location.reload()}>{tr('Reload the app')}</button>
         </div>
       </section>

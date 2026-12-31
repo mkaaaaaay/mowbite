@@ -26,7 +26,7 @@
   padding: 16px;
   border-radius: 16px;
   border: 1px solid var(--card-border);
-  background: var(--background);
+  background: var(--window-ground);
   font-size: 14px;
 }
 

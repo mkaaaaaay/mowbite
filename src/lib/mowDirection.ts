@@ -3,7 +3,7 @@ import type {TrackSegment} from '@/hooks/useMowHistory';
 import {containsPoint} from './geometry';
 
 // distance to the nearest outline edge and that edge's direction
-function nearestEdge(p: Point, o: Point[]): {dist: number; dir: number} {
+export function nearestEdge(p: Point, o: readonly Point[]): {dist: number; dir: number} {
   let best = {dist: Infinity, dir: 0};
   for (let i = 0; i < o.length; i++) {
     const a = o[i];
@@ -26,6 +26,17 @@ const angleOf = (a: [number, number], b: [number, number]) => Math.atan2(b[1] - 
 
 function angleDiff(a: number, b: number) {
   return Math.abs(((((a - b) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+}
+
+// the whole turn, 0 to 359: 90° and 270° give the same lanes, but the mower starts them on the other side
+export const fullTurn = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
+
+// where the lanes go (deg, 0 to 359) next to the angle set (deg), undefined where that's less than 1° away. A plan
+// doesn't say which end they start from: the nearer one, at 90° away the bigger number. from: it does say it
+export function lanesBeside(set: number, lanes: number, from = false): number | undefined {
+  const away = (deg: number) => Math.round(Math.abs(((((deg - set) % 360) + 540) % 360) - 180) * 10) / 10;
+  const best = [lanes, ...(from ? [] : [lanes + 180])].sort((a, b) => away(a) - away(b) || fullTurn(b) - fullTurn(a))[0];
+  return away(best) < 1 ? undefined : fullTurn(best);
 }
 
 // Direction the stripes were actually mowed in (deg, 0..180) from a recorded track. Only straight runs

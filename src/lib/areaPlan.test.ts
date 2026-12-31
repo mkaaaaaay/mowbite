@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import type {MapArea} from '@/hooks/useMowerMap';
-import {areaPlanRequest, planAsker, readChecks, readPlan} from './areaPlan';
+import {areaPlanRequest, planAsker, planRefusal, readChecks, readPlan} from './areaPlan';
 import type {MowPlan} from './mowPlan';
+import {RpcError} from './rpc';
 
 describe('readPlan', () => {
   it('reads the planner answer as ROS gives it', () => {
@@ -110,6 +111,30 @@ describe('the MowBite Planner answer', () => {
     expect(plan.pieces?.[1].points[0]).toEqual({x: 1, y: 0});
     expect(plan.duration).toEqual({min: 41.5, modelMin: 40, factor: 1.04, runs: 3});
     expect(plan.zones).toEqual([{angle: 0.5, lanes: 7, outlines: [[{x: 0, y: 0}, {x: 1, y: 0}, {x: 1, y: 1}]]}]);
+  });
+
+  it('keeps the moves over what the plan leaves unmowed apart, its drives and lanes too', () => {
+    const plan = readPlan({
+      paths: [
+        {
+          is_outline: false,
+          points: [[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]],
+          pose_index: [0, 10, 20, 30, 40],
+          segments: [
+            {type: 'lane', start: 0, end: 10, maneuver: ''},
+            {type: 'transit', start: 10, end: 20, maneuver: 'straight'},
+            {type: 'transit', start: 20, end: 30, maneuver: 'mop_up'},
+            {type: 'lane', start: 30, end: 40, maneuver: 'mop_up'},
+          ],
+        },
+      ],
+    });
+    expect(plan.pieces?.map((p) => [p.type, !!p.mopUp, p.points[0].x])).toEqual([
+      ['lane', false, 0],
+      ['transit', false, 1],
+      ['transit', true, 2],
+      ['lane', true, 3],
+    ]);
   });
 
   it('has no pieces, duration or zones from a planner that does not tell', () => {
@@ -277,5 +302,22 @@ describe('the plans the map asks for, one at a time', () => {
     m.asked[1].answer(plan);
     await settle();
     expect(m.keys()).toEqual(['a', 'b']);
+  });
+});
+
+describe("the planner's no", () => {
+  const error = (code: RpcError['code'], data?: Record<string, unknown>) => new RpcError('planner.plan', code, 'area 3: no plan', data);
+
+  it('is what it turns down, with its word for why', () => {
+    expect(planRefusal(error(-32602, {code: 'NO_PLAN', why: 'STRIP_TOO_LONG'}))).toEqual({why: 'STRIP_TOO_LONG'});
+    expect(planRefusal(error(-32602))).toEqual({why: undefined});
+  });
+
+  it('is none while it is not ready, does not answer or fails itself', () => {
+    expect(planRefusal(error(-32602, {code: 'NOT_READY'}))).toBeNull();
+    expect(planRefusal(error('timeout'))).toBeNull();
+    expect(planRefusal(error('lost'))).toBeNull();
+    expect(planRefusal(error(-32603))).toBeNull();
+    expect(planRefusal(new Error('broken'))).toBeNull();
   });
 });

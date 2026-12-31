@@ -18,10 +18,11 @@ import {
   moved,
   recordStation,
   SIM,
+  STILL_TILTED,
   tab,
   test,
 } from './app';
-import type {Page} from '@playwright/test';
+import type {Locator, Page} from '@playwright/test';
 import de from '@/lib/i18n/de';
 import {length} from '@/lib/planProgress';
 
@@ -235,6 +236,76 @@ for (const [width, height] of [
     });
   });
 
+// the connection lost while the blade turns: only the wheels stop by themselves then. without the blade it says so as ever
+for (const [width, height] of [
+  [412, 839],
+  [740, 360],
+])
+  test.describe(() => {
+    test.use({viewport: {width, height}});
+    test(`without the connection it says that the blade may keep turning, ${width}×${height}`, async ({page, isMobile}) => {
+      test.skip(SIM, 'the demo mower only');
+      test.skip(height < 500 && !isMobile, 'sideways on a phone');
+      const wheels = page.getByText('No connection to the mower, it stops by itself.');
+      const blade = page.getByText('No connection! The wheels stop, but the blade may keep turning. Press STOP on the mower now.');
+      for (const on of [false, true]) {
+        await page.goto('/record/');
+        await demoDocked(page);
+        await expect(page.getByText('Keep the mower in sight. The wheels stop when you let go, switch apps or lose the connection, but the blade may keep turning. In an emergency, always press STOP on the mower.')).toBeVisible();
+        await page.getByRole('button', {name: 'Start recording mode'}).click();
+        if (on) await bladeOn(page);
+        await demoDrop(page);
+        await expect(on ? blade : wheels).toBeInViewport();
+        await expect(on ? wheels : blade).toHaveCount(0);
+      }
+    });
+  });
+
+// the container switches the blade off once it doesn't hear the app that switched it on: said here until the next start
+for (const [width, height] of [
+  [412, 839],
+  [740, 360],
+])
+  test.describe(() => {
+    test.use({viewport: {width, height}});
+    test(`the blade stays on while the app is heard and goes off without it, ${width}×${height}`, async ({page, isMobile}) => {
+      test.skip(SIM, 'the demo mower only');
+      test.skip(height < 500 && !isMobile, 'sideways on a phone');
+      const said = page.getByText('Blade turned off for safety: the connection to the app was gone for more than 6 seconds. Turn it on again to go on mowing.');
+      await page.goto('/record/');
+      await demoDocked(page);
+      await page.getByRole('button', {name: 'Start recording mode'}).click();
+      await bladeOn(page);
+      await page.waitForTimeout(8000);
+      expect(await bladeFlag(page)).toBe(true);
+      await demoFlagNow(page, 'mowbiteDemoKeepLost', true);
+      await expect.poll(() => bladeFlag(page)).toBe(false);
+      await expect(said).toBeInViewport();
+      const now = await layoutNow(page);
+      expect.soft(now.covered, 'buttons not on top').toEqual([]);
+      expect.soft(now.cut, 'buttons not whole on the screen').toEqual([]);
+      await page.screenshot({path: test.info().outputPath('taken.png')});
+      await demoFlagNow(page, 'mowbiteDemoKeepLost', false);
+      await bladeOn(page);
+      await expect(said).toHaveCount(0);
+      // switched off from here: nothing to say
+      await page.locator('button:visible', {hasText: 'Blade off'}).first().click();
+      await expect.poll(() => bladeFlag(page)).toBe(false);
+      await page.waitForTimeout(1000);
+      await expect(said).toHaveCount(0);
+    });
+  });
+
+// MowBite OS has no blade while recording: the mower as a whole stops
+test('the recording page of MowBite OS says that it stops, nothing of a blade', async ({page}) => {
+  test.skip(SIM, 'the demo mower only');
+  await demoFlag(page, 'mowbiteDemoOs', true);
+  await page.goto('/record/');
+  await demoDocked(page);
+  await expect(page.getByText('Keep the mower in sight. It stops as soon as you let go of the joystick, switch apps or lose the connection.')).toBeVisible();
+  await expect(page.getByText(/the blade may keep turning/)).toHaveCount(0);
+});
+
 // the stick takes the reset button's place once the emergency stop is let go: a second tap meant for the reset mustn't
 // drive, also not when it's held on
 test('after an emergency reset on the record page the stick waits a moment', async ({page}) => {
@@ -336,12 +407,23 @@ test('after an emergency reset start waits a moment', async ({page}) => {
   await demoEmergency(page);
   const start = page.getByRole('button', {name: 'Start', exact: true});
   await expect(start).toBeHidden();
+  // seen in the page itself: on a busy computer the lock can be over before it's looked at from here
+  await page.evaluate(() => {
+    const seen: [number, boolean][] = [];
+    Object.assign(window, {startSeen: seen});
+    new MutationObserver(() => {
+      const b = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Start' && b.offsetParent);
+      if (b && seen.at(-1)?.[1] !== b.disabled) seen.push([performance.now(), b.disabled]);
+    }).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['disabled']});
+  });
   await page.getByRole('button', {name: 'Reset emergency stop'}).click();
   await expect(start).toBeVisible();
-  await expect(start).toBeDisabled();
   expect(await state(page)).toBe('IDLE');
   // a moment later it takes taps again
   await expect(start).toBeEnabled();
+  const seen = await page.evaluate(() => (window as unknown as {startSeen: [number, boolean][]}).startSeen);
+  expect(seen.map(([, locked]) => locked)).toEqual([true, false]);
+  expect(seen[1][0] - seen[0][0]).toBeGreaterThan(900);
 });
 
 // the overview says why the emergency stop came (the ros log), and why MowBite OS didn't let go of it when it was reset:
@@ -349,7 +431,7 @@ test('after an emergency reset start waits a moment', async ({page}) => {
 test('an emergency stop says why, a reset turned down says why not', async ({page}) => {
   await page.goto('/');
   await demoDocked(page);
-  await demoRefuseReset(page, {reason: 'STILL_TILTED', angle: 34.4, limit: 26, severity: 'warning', resume: 'user', message: 'still tilted by 34 deg'});
+  await demoRefuseReset(page, STILL_TILTED);
   await demoEmergency(page, ['TILT']);
   await expect(page.getByText('Tilted too far', {exact: true})).toBeVisible();
   const reset = page.getByRole('button', {name: 'Reset emergency stop'});
@@ -360,6 +442,21 @@ test('an emergency stop says why, a reset turned down says why not', async ({pag
   await reset.click();
   await expect(reset).toBeHidden();
   await expect(page.getByText(/^Not reset/)).toBeHidden();
+});
+
+// going home is held back for a moment after it too: the row comes up where the reset was
+test('after the reset of an emergency stop neither continue nor going home is under the finger at once', async ({page}) => {
+  await page.goto('/');
+  const main = page.locator('main:visible');
+  await expect(main.getByRole('button', {name: 'Pause', exact: true})).toBeEnabled();
+  // (not by a tap, that would lock them too)
+  await demoAction(page, 'mower_logic:mowing/pause');
+  const row = ['Continue', 'Go home'].map((name) => main.getByRole('button', {name, exact: true}));
+  await expect(row[1]).toBeEnabled();
+  await demoEmergency(page, ['TILT']);
+  await main.getByRole('button', {name: 'Reset emergency stop'}).click();
+  for (const b of row) await expect(b).toBeDisabled();
+  for (const b of row) await expect(b).toBeEnabled();
 });
 
 // a line without its second point drops the whole area on OpenMower: stop right after Record obstacle asks first
@@ -702,13 +799,13 @@ for (const where of ['/record/', '/'])
     const reset = resetButton(page);
     await expect(reset).toHaveText(RESET.later);
     await expect(reset).toBeEnabled();
-    // not the red of the reset of any other stop
+    // not the red edge of the reset of any other stop
     const red = (b: HTMLElement) => {
       const probe = b.parentElement!.appendChild(document.createElement('span'));
       probe.style.color = 'var(--error)';
       const error = getComputedStyle(probe).color;
       probe.remove();
-      return getComputedStyle(b).color === error;
+      return getComputedStyle(b).borderTopColor === error;
     };
     expect(await reset.evaluate(red), 'plain, not red').toBe(false);
     await reset.click();
@@ -766,19 +863,27 @@ test('blade on is locked in an emergency stop, blade off is not', async ({page})
   await expect(on).toBeEnabled({timeout: 5000});
 });
 
-// the same on the overview, on its way there from the recording page, and kept on this device for a page loaded again
-test('an emergency stop while mowing says the mower mows on once reset, only then', async ({page}) => {
-  const mowsOn = page.getByText('Careful: once reset, it mows on by itself straight away, with the blade running.');
+// the reset comes first and the values under it, also once the connection is gone: only locked then
+test('the overview in an emergency stop has its reset over the values', async ({page}) => {
   await page.goto('/');
   await expect.poll(() => state(page)).toBe('MOWING');
-  await demoEmergency(page);
-  await expect(mowsOn).toBeVisible();
-  await demoAction(page, 'mower_logic/reset_emergency');
-  await expect(mowsOn).toHaveCount(0);
+  const top = async (l: Locator) => (await l.boundingBox())?.y ?? NaN;
+  const speed = page.getByText('Speed', {exact: true});
+  const ring = page.getByRole('img', {name: /^Battery level \d+/});
+  await expect(ring).toBeVisible();
+  await demoEmergency(page, ['LIFT']);
+  const reset = page.getByRole('button', {name: 'Reset emergency stop'});
+  await expect(reset).toBeEnabled();
+  const order = [await top(ring), await top(reset), await top(speed)];
+  for (const gone of [/^Free the mower/, /^Careful:/]) await expect(page.getByText(gone)).toHaveCount(0);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  await demoDrop(page);
+  await expect(reset).toBeDisabled({timeout: 30_000});
+  expect(await top(reset)).toBeLessThan(await top(speed));
 });
 
+// the same on the overview, on its way there from the recording page, and kept on this device for a page loaded again
 test('the overview in an emergency stop that came with the blade never says how to reset', async ({page}) => {
-  const goOn = page.getByText('Free the mower, then reset the emergency stop so it can drive again.');
   const keptHere = () => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('bladeStop') && localStorage.getItem(k) === '"recording"'));
   await page.goto('/record/');
   await demoDocked(page);
@@ -791,12 +896,11 @@ test('the overview in an emergency stop that came with the blade never says how 
   await page.getByRole('button', {name: /^(End recording mode|Leave anyway)$/}).click();
   await expect(page).not.toHaveURL(/record/);
   await expect(page.getByText(AFTER_STOP)).toBeVisible();
-  await expect(goOn).toHaveCount(0);
   expect(await keptHere()).toBe(true);
   await demoAction(page, 'mower_logic/reset_emergency');
   await expect.poll(keptHere).toBe(false);
   await demoEmergency(page);
-  await expect(goOn).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Reset emergency stop'})).toBeEnabled();
   await expect(page.getByText(AFTER_STOP)).toHaveCount(0);
 });
 
@@ -1106,6 +1210,13 @@ test('the dashboard switches the blade off after an emergency stop too, and befo
   expect(await bladeFlag(page)).toBe(false);
 });
 
+// the one button for both skips, and out of its choice the whole area
+const skipButton = (page: Page) => page.getByRole('button', {name: 'Skip', exact: true});
+async function skipArea(page: Page) {
+  await skipButton(page).click();
+  await page.getByRole('button', {name: 'Skip area'}).click();
+}
+
 // paused OpenMower takes a skip and does it once it goes on: the countdown runs and it goes out
 test('skip area while paused goes out and is done on continue', async ({page}) => {
   await page.goto('/');
@@ -1115,7 +1226,7 @@ test('skip area while paused goes out and is done on continue', async ({page}) =
   const before = await area();
   await page.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect.poll(() => state(page)).toBe('PAUSED');
-  await page.getByRole('button', {name: 'Skip area'}).click();
+  await skipArea(page);
   const undo = page.getByRole('button', {name: /^Undo \(\d s\)$/});
   await expect(undo).toBeVisible();
   await expect(undo).toBeHidden({timeout: 8000});
@@ -1132,12 +1243,12 @@ test('leaving the page drops a waiting skip', async ({page}) => {
   const before = await area();
   await page.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect.poll(() => state(page)).toBe('PAUSED');
-  await page.getByRole('button', {name: 'Skip area'}).click();
+  await skipArea(page);
   await expect(page.getByRole('button', {name: /^Undo \(\d s\)$/})).toBeVisible();
   await tab(page, '/settings').click();
   await expect(page).toHaveURL(/\/settings\/$/);
   await tab(page, '/').click();
-  await expect(page.getByRole('button', {name: 'Skip area'})).toBeVisible();
+  await expect(skipButton(page)).toBeVisible();
   // longer than the countdown, the skip would have gone out meanwhile
   await page.waitForTimeout(5000);
   await page.getByRole('button', {name: 'Continue', exact: true}).click();
@@ -1154,7 +1265,7 @@ test('putting the app away drops a waiting skip', async ({page}) => {
   const before = await area();
   await page.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect.poll(() => state(page)).toBe('PAUSED');
-  await page.getByRole('button', {name: 'Skip area'}).click();
+  await skipArea(page);
   await expect(page.getByRole('button', {name: /^Undo \(\d s\)$/})).toBeVisible();
   const seen = (v: string) =>
     page.evaluate((v) => {
@@ -1163,7 +1274,7 @@ test('putting the app away drops a waiting skip', async ({page}) => {
     }, v);
   await seen('hidden');
   await seen('visible');
-  await expect(page.getByRole('button', {name: 'Skip area'})).toBeVisible();
+  await expect(skipButton(page)).toBeVisible();
   // longer than the countdown, the skip would have gone out meanwhile
   await page.waitForTimeout(5000);
   await page.getByRole('button', {name: 'Continue', exact: true}).click();
@@ -1181,11 +1292,11 @@ test('an emergency stop drops a waiting skip', async ({page}) => {
   const before = await area();
   await page.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect.poll(() => state(page)).toBe('PAUSED');
-  await page.getByRole('button', {name: 'Skip area'}).click();
+  await skipArea(page);
   await expect(page.getByRole('button', {name: /^Undo \(\d s\)$/})).toBeVisible();
   await demoEmergency(page);
   await page.getByRole('button', {name: 'Reset emergency stop'}).click();
-  await expect(page.getByRole('button', {name: 'Skip area'})).toBeVisible();
+  await expect(skipButton(page)).toBeVisible();
   // longer than the countdown, the skip would have gone out meanwhile
   await page.waitForTimeout(5000);
   await page.getByRole('button', {name: 'Continue', exact: true}).click();
@@ -1226,7 +1337,7 @@ test('a page in the demo stays in it while another tab leaves the demo', async (
   const list = JSON.stringify({mowers: [{id: 'b', name: 'B', host: 'mower2.test'}]});
   await page.addInitScript((l) => localStorage.setItem('appSettings', l), list);
   await page.goto('/schedule/');
-  const schedule = page.getByRole('checkbox', {name: 'Mow by schedule'});
+  const schedule = page.getByRole('switch', {name: 'Mow by schedule'});
   await expect(schedule).toBeChecked();
   const sent: string[] = [];
   page.on('request', (r) => {
@@ -1242,7 +1353,7 @@ test('a page in the demo stays in it while another tab leaves the demo', async (
   await tab(page, '/settings').click();
   await page.getByRole('tab', {name: 'App'}).click();
   await page.locator('#look summary').click();
-  await page.getByRole('checkbox', {name: 'Grass along the bottom of the screen'}).uncheck();
+  await page.getByRole('switch', {name: 'Grass along the bottom of the screen'}).uncheck();
   // (a save goes out 0.4 s later)
   await page.waitForTimeout(1000);
   await expect(page.getByText('Demo: a made-up mower, nothing is saved')).toBeVisible();

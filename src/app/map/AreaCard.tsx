@@ -1,20 +1,20 @@
-import {areaLook, facing, LookPicker, LookSwatch, placeThing, type Look} from '@/components/gardenLook';
+import SelectField from '@/components/SelectField';
+import {areaLook, LookSwatch} from '@/components/gardenLook';
 import {PICTURES} from '@/components/gardenPictures';
 import {BackIcon, MagnetIcon, MergeIcon, ScissorsIcon, SimplifyIcon, SubtractIcon, TrashIcon} from '@/components/icons';
 import InfoTip from '@/components/InfoTip';
 import {polygonArea} from '@/lib/geometry';
 import {fmt, tr} from '@/lib/i18n';
-import {numParam, useMowerParams} from '@/hooks/useMowerParams';
+import {cutHeight, useMowerParams} from '@/hooks/useMowerParams';
 import {useAreaProperties} from '@/lib/areaProps';
 import {useBladeHeight, useOsApi} from '@/lib/mowerOs';
 import {HEIGHT_AT_ONCE_API, OBSTACLE_EDGE_API} from '@/lib/openmower';
-import {paramName} from '@/lib/mowerParams';
-import {realInsides, slic3rPlans, useMowerBody, usePlannerSettings} from '@/lib/mowerBody';
-import {settingsStore} from '@/lib/settings';
-import {useMemo, useState, useSyncExternalStore} from 'react';
+import {hasPicture, slic3rPlans, usePlannerSettings} from '@/lib/mowerBody';
+import {drawsPictures, settingsStore} from '@/lib/settings';
+import {useState, useSyncExternalStore} from 'react';
 import {activeObstacle, AREA_TYPES, drawnEdge, edgeChoice, obstacleLost, withEdge, type Area, type AreaProperties, type UpdateArea} from './editing';
 import {OwnValue} from './OwnValue';
-import PictureRows, {keepLook} from './PictureRows';
+import {AreaLookPicker, AreaPictureRows, pickedVariant} from './PictureRows';
 import styles from './page.module.css';
 
 // name, type and active switch of the selected area, the way back to all of them. areas: the map's as edited
@@ -51,13 +51,13 @@ export default function AreaCard({
   const params = useMowerParams();
   const heightShown =
     !!blade && type === 'mow' && area.properties.active !== false && area.properties.mowable !== false && supported.has('mow_height_mm');
-  const allHeight = numParam(params, paramName('mow_height_mm'), true) || blade?.default_mm;
+  const allHeight = cutHeight(params, blade);
   const ownHeight = typeof area.properties.mow_height_mm === 'number' ? String(area.properties.mow_height_mm) : '';
   const marginCm = typeof area.properties.margin === 'number' ? String(Math.round(area.properties.margin * 1000) / 10) : '';
   const defaultCm = typeof keepOff?.value === 'number' ? String(Math.round(keepOff.value * 1000) / 10) : '';
-  // in the garden map style the picture a way, an obstacle or decoration is drawn as, kept with the app's settings (not the map)
+  // where pictures are drawn the one a way, an obstacle or decoration is drawn as, kept with the app's settings (not the map)
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
-  const pictured = settings.mapStyle === 'garden' && (type === 'obstacle' || type === 'decor' || type === 'nav');
+  const pictured = drawsPictures(settings) && hasPicture(area);
   const picked = settings.looks?.[area.id];
   const shown = areaLook(area, settings.looks);
   const [picking, setPicking] = useState(false);
@@ -65,33 +65,9 @@ export default function AreaCard({
   // for this area only
   const [ask, setAsk] = useState<{id: string; patch: Partial<AreaProperties>} | null>(null);
   const asked = ask?.id === area.id ? ask.patch : null;
-  // the color picked for it, its swatch shows it
-  const variant = PICTURES[shown]?.variants?.some((v) => v.key === settings.lookVariants?.[area.id]) ? settings.lookVariants?.[area.id] : undefined;
-  // another picture starts with its own usual color, size and direction
-  const setLook = (look: Look | undefined) => keepLook(area.id, {look: look ?? null, variant: null, size: null, turn: null, closed: null});
-  // how big a picture standing in the area is drawn without a size of its own: by the area and its usual size
-  const pic = PICTURES[shown];
-  const sizable = pictured && !!pic?.thing && !pic.fill;
-  // where the map places it: in the real edge once the mower's sizes are known (gardenThings)
-  const body = useMowerBody();
-  const inside = useMemo(() => (sizable && body ? realInsides(areas, body).get(area.id) : null) ?? area.outline, [sizable, body, areas, area]);
-  const fitted = useMemo(() => (sizable && inside.length > 2 ? placeThing(shown, inside) : null), [sizable, shown, inside]);
-  const autoSize = (() => {
-    if (!fitted) return 1;
-    const [lo, hi] = pic.size ?? [fitted.w, fitted.w];
-    if (pic.over) return Math.min(Math.max(fitted.w, lo), hi);
-    if (pic.many) return Math.min(Math.max((lo + Math.min(hi, fitted.w)) / 2, lo), hi);
-    return Math.min(fitted.w, hi);
-  })();
-  // which way it lies by itself: along the area, a parasol towards the seats next to it or into the lawn like the map
-  // draws it
-  const faces = sizable && !pic.round && !!pic.turn;
-  // the map's y points up, the drawing's down
-  const faced = useMemo(
-    () => (faces && area.outline.length > 2 ? facing(area, areas, settings.looks, (p) => ({x: p.x, y: -p.y})) : null),
-    [faces, areas, area, settings.looks],
-  );
-  const autoDeg = faced ?? (fitted && pic.long ? -fitted.deg : 0);
+  // a drawn area made an obstacle without a value of its own: what its line stands for is asked once
+  const [edgeAsk, setEdgeAsk] = useState<string | null>(null);
+  const edgeAsked = edgeShown && type === 'obstacle' && edgeAsk === area.id && area.properties.drawn_edge === undefined;
   // what was typed for one of its own values as a number, the comma a point
   const typed = (text: string) => Number(text.replace(',', '.'));
   const setHeight = (text: string | null) => {
@@ -106,7 +82,7 @@ export default function AreaCard({
   };
   return (
     <div className={styles.areaEditor}>
-      <button className={styles.backButton} onClick={onBack}>
+      <button className={styles.backButton} data-flat="row" onClick={onBack}>
         <BackIcon size={18} />
         {tr('All areas')}
       </button>
@@ -120,20 +96,22 @@ export default function AreaCard({
           onFocus={remember}
           onChange={(e) => update({name: e.target.value}, false)}
         />
-        <select
+        <SelectField
+          title={tr('Area type')}
           className={styles.typeSelect}
           value={type}
-          onChange={(e) =>
-            obstacleLost(area, e.target.value) ? setAsk({id: area.id, patch: {type: e.target.value}}) : update(withEdge(area, {type: e.target.value}, obstacles))
-          }
-          aria-label={tr('Area type')}
+          onChange={(e) => {
+            if (obstacleLost(area, e.target.value)) return setAsk({id: area.id, patch: {type: e.target.value}});
+            update(withEdge(area, {type: e.target.value}, obstacles));
+            setEdgeAsk(e.target.value === 'obstacle' ? area.id : null);
+          }}
         >
           {AREA_TYPES.map((t) => (
             <option key={t.value} value={t.value}>
               {tr(t.label)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </div>
       {asked && (
         <div className={styles.warning}>
@@ -154,6 +132,24 @@ export default function AreaCard({
             </button>
             <button className={styles.pillButton} onClick={() => setAsk(null)}>
               {tr('Keep the obstacle')}
+            </button>
+          </div>
+        </div>
+      )}
+      {edgeAsked && (
+        <div className={styles.warning} role="group" aria-label={tr('How close can the mower get?')} data-edge-ask>
+          <b>{tr('How close can the mower get?')}</b>
+          <p>
+            {tr(
+              "Mower center: the mower can extend a little past the line, as with a recorded obstacle. Hard edge: no part of the mower goes past the line. Choose this for a pond, flower bed, or wall.",
+            )}
+          </p>
+          <div className={styles.inlineRow}>
+            <button type="button" className={styles.pillButton} onClick={() => update({drawn_edge: 'centre'})}>
+              {tr('Mower center')}
+            </button>
+            <button type="button" className={styles.pillButton} onClick={() => update({drawn_edge: 'hard'})}>
+              {tr('Hard edge')}
             </button>
           </div>
         </div>
@@ -224,17 +220,17 @@ export default function AreaCard({
             onSet={setHeight}
           />
         )}
-        {edgeShown && (
+        {edgeShown && !edgeAsked && (
           <div className={[styles.ownValue, styles.ownValueApart].join(' ')} data-drawn-edge={centre ? 'centre' : 'hard'}>
             <span className={styles.ownLabel}>
               {tr('Drawn line')}
               <InfoTip>
                 {type === 'obstacle'
                   ? tr(
-                      "What the line you drew around the obstacle stands for. Hard edge: no part of the mower goes past it. Mower's middle: as with a recorded obstacle, the mower keeps its middle outside the line, its body may reach a little past it. It applies once the map is saved.",
+                      "What the line you drew around the obstacle stands for. Hard edge: no part of the mower goes past it. Mower center: as with a recorded obstacle, the mower keeps its middle outside the line, its body may reach a little past it. It applies once the map is saved.",
                     )
                   : tr(
-                      "What the line you drew stands for. Hard edge: no part of the mower goes past it, a strip along it stays unmowed. Mower's middle: the mower drives with its middle on the line and mows up to it, its body reaches past it. It applies once the map is saved.",
+                      "What the line you drew stands for. Hard edge: no part of the mower goes past it, a strip along it stays unmowed. Mower center: the mower drives with its middle on the line and mows up to it, its body reaches past it. It applies once the map is saved.",
                     )}
               </InfoTip>
             </span>
@@ -243,7 +239,7 @@ export default function AreaCard({
                 {tr('Hard edge')}
               </button>
               <button type="button" aria-pressed={centre} onClick={() => update({drawn_edge: 'centre'})}>
-                {tr("Mower's middle")}
+                {tr('Mower center')}
               </button>
             </div>
             <span className={styles.dim} data-edge-note>
@@ -286,30 +282,21 @@ export default function AreaCard({
         <div className={styles.lookRow}>
           <span className={styles.dim}>{tr('Picture on the map')}</span>
           <button className={styles.lookButton} onClick={() => setPicking(true)}>
-            <LookSwatch look={shown} size={28} seed={area.id} variant={variant} />
+            <LookSwatch look={shown} size={28} seed={area.id} variant={pickedVariant(settings, area.id, shown)} />
             {tr(PICTURES[shown].label)}
             {!picked && <span className={styles.dim}>({tr('auto')})</span>}
           </button>
         </div>
       )}
-      {pictured && <PictureRows id={area.id} look={shown} autoSize={autoSize} autoDeg={autoDeg} grounded={!!pic?.thing} />}
-      {picking && (
-        <LookPicker
-          value={picked}
-          auto={areaLook(area)}
-          onPick={(look) => {
-            setLook(look);
-            setPicking(false);
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
+      {pictured && <AreaPictureRows area={area} areas={areas} />}
+      {picking && <AreaLookPicker area={area} onClose={() => setPicking(false)} />}
     </div>
   );
 }
 
 // what can be done with the shape of the selected area, deleting it last
 export function AreaTools({
+  unsettled,
   confirmDelete,
   onSplit,
   onMerge,
@@ -319,6 +306,8 @@ export function AreaTools({
   onDelete,
   onDeleteBlur,
 }: {
+  // how it came about isn't settled yet (FrameAsk): what mixes its outline with others or parts it waits
+  unsettled: boolean;
   confirmDelete: boolean;
   onSplit: () => void;
   onMerge: () => void;
@@ -349,20 +338,21 @@ export function AreaTools({
           {tr('Recorded outlines have a point every few cm. This removes the ones that barely change the shape, the slider sets how far the outline may move.')}
         </InfoTip>
       </h2>
+      {unsettled && <p className={styles.dim}>{tr("You can't split, merge, subtract or align this area until you've answered how it was created.")}</p>}
       <div className={styles.toolbar}>
-        <button className={tool} onClick={onSplit}>
+        <button className={tool} disabled={unsettled} onClick={onSplit}>
           <ScissorsIcon size={16} />
           {tr('Split area')}
         </button>
-        <button className={tool} onClick={onMerge}>
+        <button className={tool} disabled={unsettled} onClick={onMerge}>
           <MergeIcon size={16} />
           {tr('Merge')}
         </button>
-        <button className={tool} onClick={onSubtract}>
+        <button className={tool} disabled={unsettled} onClick={onSubtract}>
           <SubtractIcon size={16} />
           {tr('Subtract')}
         </button>
-        <button className={tool} onClick={onSnap}>
+        <button className={tool} disabled={unsettled} onClick={onSnap}>
           <MagnetIcon size={16} />
           {tr('Align')}
         </button>

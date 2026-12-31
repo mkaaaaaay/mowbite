@@ -10,7 +10,7 @@ export function RestartWait() {
         <TurnIcon size={28} />
       </span>
       <h3>{tr('MowBite OS is restarting')}</h3>
-      <p>{tr('The setup continues by itself afterwards, you can leave this page open.')}</p>
+      <p>{tr('The setup continues by itself afterward, you can leave this page open.')}</p>
     </div>
   );
 }

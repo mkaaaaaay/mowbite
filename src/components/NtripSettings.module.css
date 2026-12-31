@@ -1,0 +1,34 @@
+/* the state under the group's title, its dot before it */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.state::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.state[data-tone='good']::before {
+  background: var(--success);
+}
+
+.state[data-tone='warn']::before {
+  background: var(--warning);
+}
+
+.state[data-tone='bad'] {
+  color: var(--error);
+}
+
+.rejected {
+  margin: 0;
+  color: var(--error);
+  font-size: 13px;
+  line-height: 1.4;
+}

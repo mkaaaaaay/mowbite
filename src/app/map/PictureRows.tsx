@@ -1,8 +1,11 @@
-import {LookSwatch, type Look} from '@/components/gardenLook';
+import {areaLook, facing, LookPicker, LookSwatch, placeThing, type Look} from '@/components/gardenLook';
 import {GROUND_KEYS, PICTURES} from '@/components/gardenPictures';
+import {compass} from '@/lib/compass';
 import {fmt, tr} from '@/lib/i18n';
-import {saveSettings, settingsStore} from '@/lib/settings';
-import {useEffect, useRef, useSyncExternalStore} from 'react';
+import {realInsides, useMowerBody} from '@/lib/mowerBody';
+import {saveSettings, settingsStore, type Settings} from '@/lib/settings';
+import {useEffect, useMemo, useRef, useSyncExternalStore} from 'react';
+import type {Area} from './editing';
 import styles from './page.module.css';
 
 // what's kept for an area's picture by its id: which one, its color, size, direction and the ground under it. null takes
@@ -30,6 +33,58 @@ export function keepLook(
   });
 }
 
+// the color picked for an area's picture (look), none: its usual one (or one of its own by the area)
+export function pickedVariant(settings: Settings, id: string, look: Look) {
+  const kept = settings.lookVariants?.[id];
+  return PICTURES[look]?.variants?.some((v) => v.key === kept) ? kept : undefined;
+}
+
+// which picture an area is drawn as. another one starts with its own usual color, size and direction
+export function AreaLookPicker({area, onClose}: {area: Area; onClose: () => void}) {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
+  return (
+    <LookPicker
+      value={settings.looks?.[area.id]}
+      auto={areaLook(area)}
+      onPick={(look) => {
+        keepLook(area.id, {look: look ?? null, variant: null, size: null, turn: null, closed: null});
+        onClose();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
+// PictureRows for an area: how big and which way its picture is drawn by itself worked out from the area. areas: the
+// map's as edited
+export function AreaPictureRows({area, areas}: {area: Area; areas: Area[]}) {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
+  const look = areaLook(area, settings.looks);
+  // how big a picture standing in the area is drawn without a size of its own: by the area and its usual size
+  const pic = PICTURES[look];
+  const sizable = !!pic?.thing && !pic.fill;
+  // where the map places it: in the real edge once the mower's sizes are known (gardenThings)
+  const body = useMowerBody();
+  const inside = useMemo(() => (sizable && body ? realInsides(areas, body).get(area.id) : null) ?? area.outline, [sizable, body, areas, area]);
+  const fitted = useMemo(() => (sizable && inside.length > 2 ? placeThing(look, inside) : null), [sizable, look, inside]);
+  const autoSize = (() => {
+    if (!fitted) return 1;
+    const [lo, hi] = pic.size ?? [fitted.w, fitted.w];
+    if (pic.over) return Math.min(Math.max(fitted.w, lo), hi);
+    if (pic.many) return Math.min(Math.max((lo + Math.min(hi, fitted.w)) / 2, lo), hi);
+    return Math.min(fitted.w, hi);
+  })();
+  // which way it lies by itself: along the area, a parasol towards the seats next to it or into the lawn like the map
+  // draws it
+  const faces = sizable && !pic.round && !!pic.turn;
+  // the map's y points up, the drawing's down
+  const faced = useMemo(
+    () => (faces && area.outline.length > 2 ? facing(area, areas, settings.looks, (p) => ({x: p.x, y: -p.y})) : null),
+    [faces, areas, area, settings.looks],
+  );
+  return <PictureRows id={area.id} look={look} autoSize={autoSize} autoDeg={faced ?? (fitted && pic.long ? -fitted.deg : 0)} grounded={!!pic?.thing} />;
+}
+
 // the rows under the map that change the picture of an area (id) drawn as look: its color, the ground under it, how big
 // it is, a parasol open or folded up and which way it lies, each kept with the app's settings right away. autoSize: how
 // big it's drawn without a size of its own (m across, a long one its length, bushes each), autoDeg: which way it lies by
@@ -39,10 +94,8 @@ export default function PictureRows({id, look, autoSize, autoDeg, grounded, size
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
   const keep = (to: Parameters<typeof keepLook>[1]) => keepLook(id, to);
   const pic = PICTURES[look];
-  // the color of a picture that comes in several, none: its usual one (or one of its own by the area)
   const variants = pic?.variants;
-  const kept = settings.lookVariants?.[id];
-  const variant = variants?.some((v) => v.key === kept) ? kept : undefined;
+  const variant = pickedVariant(settings, id, look);
   const setVariant = (key: string | undefined) => keep({variant: key ?? null});
   // the ground under and round a picture standing in the area (what shows between a bed's plants too), none: its own
   const ground = grounded && GROUND_KEYS.includes(settings.lookGrounds?.[id] ?? '') ? settings.lookGrounds?.[id] : undefined;
@@ -72,7 +125,6 @@ export default function PictureRows({id, look, autoSize, autoDeg, grounded, size
   // a parasol open or folded up
   const folds = sizable && !!pic.folds;
   const closed = folds && settings.lookClosed?.[id] === true;
-  const compass = (deg: number) => ['east', 'southeast', 'south', 'southwest', 'west', 'northwest', 'north', 'northeast'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
   return (
     <>
       {variants && (

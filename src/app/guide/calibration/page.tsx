@@ -69,7 +69,7 @@ const OS_CARDS: [string, string, string?][] = [
   [
     'The result',
     'Each value next to the one set now, with how far it changes and how sure it is. Only values the mower trusts and accepts can be checked, big changes you check yourself. The mower saves what you apply as its dimensions. You can revert to the earlier values until the next drive.',
-    'If the dimensions were changed after a drive, its values no longer fit: drive again. In the setup its step gets a check mark once you apply values or keep the dimensions on purpose, a new drive opens it again.',
+    'If the dimensions were changed after a drive, its values no longer fit: drive again. In the setup its step gets a checkmark once you apply values or keep the dimensions on purpose, a new drive opens it again.',
   ],
   [
     'Values that stay fixed',
@@ -77,7 +77,7 @@ const OS_CARDS: [string, string, string?][] = [
     'If the drive measures a fixed value clearly differently, the result says so at the value: check whether the fixed value is right.',
   ],
   [
-    'Afterwards: the dock',
+    'Afterward: the dock',
     'If the antenna sits differently than assumed, the dock is off on the map. MowBite tells you after applying: then record the dock again, the record page guides you.',
   ],
 ];
@@ -102,7 +102,7 @@ function OsGuide() {
             {more && <p className={styles.dim}>{tr(more)}</p>}
           </section>
         ))}
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>
@@ -164,7 +164,7 @@ export default function CalibrationGuidePage() {
             {tr("If the antenna's position changes by more than 2 cm, the dock is off on the map. MowBite tells you after applying, and the record page guides you through recording it again: the mower stands in the dock, you back it out straight 1 to 1½ m, it stands still there briefly, then it's saved.")}
           </p>
           <p className={styles.dim}>
-            {tr('To drive it yourself, the page switches the mower into recording mode, but no area is recorded. Drive it back into the dock afterwards.')}
+            {tr('To drive it yourself, the page switches the mower into recording mode, but no area is recorded. Drive it back into the dock afterward.')}
           </p>
         </section>
 
@@ -325,7 +325,7 @@ export default function CalibrationGuidePage() {
           </p>
         </section>
 
-        <Link href="/calibration" className={styles.next}>
+        <Link href="/calibration" className={styles.next} data-primary>
           {tr('To the calibration')}
         </Link>
       </main>

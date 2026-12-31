@@ -1,18 +1,17 @@
-import {robotShape, shapePath} from '@/lib/robotShape';
-import {derivedParts, type Sizes} from '@/lib/setup';
+import {type ShapePart, shapePath, withWheels} from '@/lib/robotShape';
+import {derivedParts, shapeOf, type Sizes} from '@/lib/setup';
 import styles from './RobotTop.module.css';
 
-// The mower from above with the front up: robot_shape where the mower gives one, else its outline; the parts a step
-// names in mark drawn over it
+// The mower from above with the front up: robot_shape where the mower gives one, with the drive wheels from the sizes,
+// else its outline; the parts a step names in mark drawn over it
 export function RobotTop({sizes, mark = []}: {sizes: Sizes | null; mark?: string[]}) {
-  const shape = robotShape(sizes?.settings.robot_shape?.value);
+  const shape = shapeOf(sizes);
   const derived = derivedParts(sizes);
-  const parts = shape ?? (derived.outline ? [{id: 'outline', kind: 'body' as const, points: derived.outline, closed: true}] : []);
+  const sized = (id: string): ShapePart[] => (derived[id] ? [{id, kind: 'body', points: derived[id], closed: id !== 'contacts'}] : []);
+  const parts = shape ? withWheels(shape, derived) : sized('outline');
   const marked = mark.flatMap((id) => {
     const own = parts.find((p) => p.id === id);
-    if (own) return [own];
-    const d = derived[id];
-    return d ? [{id, kind: 'body' as const, points: d, closed: id !== 'contacts'}] : [];
+    return own ? [own] : sized(id);
   });
   const all = [...parts, ...marked].flatMap((p) => p.points);
   if (!all.length) return null;

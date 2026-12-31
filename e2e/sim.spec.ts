@@ -1,4 +1,5 @@
 import {expect, lawnPoint, openMap, SIM, test} from './app';
+import {unfoldAll} from './texts';
 
 // only against a MowBite with a mower or a simulator (E2E_URL): what the demo mower can't do
 
@@ -11,12 +12,15 @@ test('the container answers: version with its level, the battery', async ({page,
   await expect(page.getByText(/%/).first()).toBeVisible();
 });
 
-test('the plan of an area driven by the planner and played back', async ({page}) => {
+// the planner drives one plan at a time: only one project, the other one would wait on it
+test('the plan of an area driven by the planner and played back', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop', 'one drive at a time');
   test.slow();
   await openMap(page);
   const at = await lawnPoint(page);
   await page.mouse.click(at.x, at.y);
-  await page.getByText('This area', {exact: true}).click();
+  await expect(page.getByRole('textbox').first()).not.toHaveValue('');
+  await unfoldAll(page);
   const run = page.getByRole('button', {name: 'Simulate the drive'});
   test.skip(!(await run.isVisible()), 'the planner here has no planner.simulate');
   await run.click();

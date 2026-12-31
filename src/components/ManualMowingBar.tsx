@@ -1,6 +1,7 @@
 'use client';
 
 import {BladeIcon} from '@/components/icons';
+import PressButton from '@/components/PressButton';
 import {useBladeOff} from '@/hooks/useBladeOff';
 import {isLive, useMowerStateValue} from '@/hooks/useMowerState';
 import {tr, useLang} from '@/lib/i18n';
@@ -36,10 +37,10 @@ export default function ManualMowingBar() {
       </Link>
       {/* never locked, not while one waits for its answer either: switching off hangs on nothing */}
       {on && (
-        <button className={waits ? styles.waits : undefined} aria-busy={waits || undefined} onClick={off}>
+        <PressButton className={waits ? styles.waits : undefined} aria-busy={waits || undefined} onPress={off} now>
           <BladeIcon size={16} />
           {tr('Blade off')}
-        </button>
+        </PressButton>
       )}
     </div>
   );

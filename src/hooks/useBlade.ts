@@ -1,6 +1,7 @@
 'use client';
 
 import {BLADE_OFF, BLADE_OFF_EVERY_MS, bladeTold, BladeWatch, type Kept} from '@/lib/blade';
+import {bladeKeep, KEEP_EVERY_MS, keepId} from '@/lib/bladeKeep';
 import {getMqttClient, onTopic, withPrefix} from '@/lib/mqttClient';
 import {isMowbiteOs, knownSystemInfo} from '@/lib/mowerOs';
 import {keptOs, mowerKey} from '@/lib/mowers';
@@ -45,6 +46,8 @@ function save() {
 }
 
 let watch: BladeWatch | null = null;
+// by the last live state
+let recording = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 
@@ -65,7 +68,10 @@ function step() {
   if (w.must) timer = setTimeout(step, w.due(now) ? BLADE_OFF_EVERY_MS : w.wait(now));
   save();
   // (once it counts as sent: the demo mower answers before publish is back)
-  if (send) getMqttClient().publish(withPrefix(TOPIC.action), BLADE_OFF);
+  if (send) {
+    bladeKeep.stop();
+    getMqttClient().publish(withPrefix(TOPIC.action), BLADE_OFF);
+  }
   listeners.forEach((l) => l());
 }
 
@@ -84,14 +90,18 @@ export function watchBlade() {
     } catch {
       return;
     }
-    watch!.list(bladeTold(Object.fromEntries(list.map((a) => [omActionId(a.action_id), !!a.enabled]))), !retained);
+    const told = bladeTold(Object.fromEntries(list.map((a) => [omActionId(a.action_id), !!a.enabled])));
+    watch!.list(told, !retained);
+    bladeKeep.told(told);
     step();
   });
   onTopic(TOPIC.robotState, (payload, _, retained) => {
     if (retained) return;
     try {
       const s = stateFrom(payload.toString());
-      watch!.state({recording: s.current_state === 'AREA_RECORDING', emergency: !!s.emergency}, Date.now());
+      recording = s.current_state === 'AREA_RECORDING';
+      watch!.state({recording, emergency: !!s.emergency}, Date.now());
+      if (s.emergency) bladeKeep.stop();
     } catch {
       return;
     }
@@ -99,12 +109,71 @@ export function watchBlade() {
   });
 }
 
-// this page sends the start of mowing by hand (only with a fresh state, hooks/useMowerActions)
-export function bladeStarted() {
+// send: the start of mowing by hand goes out from this page (only with a fresh state, hooks/useMowerActions). on OpenMower
+// with this page's word for the container (lib/bladeKeep) right before it, and right after it: a start held up on its
+// way brings one along
+export function bladeStart(send: () => void) {
   watchBlade();
-  if (!liveNow()) return;
-  watch!.started(Date.now());
+  if (!liveNow()) return send();
+  const now = Date.now();
+  watch!.started(now);
   step();
+  if (os()) return send();
+  watchTaken();
+  const id = keepId();
+  setOwn(id);
+  bladeKeep.start(id, now);
+  sayKeep(id);
+  send();
+  if (bladeKeep.running) sayKeep(id);
+  clearInterval(keeping);
+  keeping = setInterval(keep, KEEP_EVERY_MS);
+}
+
+const sayKeep = (id: string) => getMqttClient().publish(withPrefix(TOPIC.bladeKeep), id);
+let keeping: ReturnType<typeof setInterval> | undefined;
+function keep() {
+  // (the page's own off when it's hidden is only sent with the blade known to be on)
+  if (document.hidden) bladeKeep.stop();
+  const id = bladeKeep.due(Date.now(), liveNow() && recording);
+  if (id) sayKeep(id);
+  if (!bladeKeep.running) clearInterval(keeping);
+}
+
+// the id of this page's last start, in this tab only: the blade the container switched off is told by it, also after the
+// page was loaded again
+const OWN = 'bladeKeep';
+let own: string | null | undefined;
+const ownId = () => (own === undefined ? (own = storage()?.getItem(mowerKey(OWN)) ?? null) : own);
+function setOwn(id: string | null) {
+  own = id;
+  try {
+    if (id) storage()?.setItem(mowerKey(OWN), id);
+    else storage()?.removeItem(mowerKey(OWN));
+  } catch {
+    // without it a page loaded again doesn't know
+  }
+  listeners.forEach((l) => l());
+}
+let takenId: unknown;
+let watchingTaken = false;
+export function watchTaken() {
+  if (watchingTaken || os()) return;
+  watchingTaken = true;
+  onTopic(TOPIC.bladeOff, (payload) => {
+    try {
+      takenId = JSON.parse(payload.toString())?.id;
+    } catch {
+      return;
+    }
+    listeners.forEach((l) => l());
+  });
+}
+// the container switched off the blade this page had switched on, until its next start or until it's left
+export const bladeTaken = (): boolean => !!ownId() && takenId === ownId();
+export function bladeLeft() {
+  bladeKeep.stop();
+  setOwn(null);
 }
 
 export const bladeMust = (): boolean => !!watch?.must;
@@ -115,10 +184,31 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
+function subscribeTaken(l: () => void) {
+  watchTaken();
+  listeners.add(l);
+  return () => listeners.delete(l);
+}
+
 // the blade of mowing by hand on OpenMower, on until the mower confirmed it's off
 export const useBladeOn = (): boolean =>
   useSyncExternalStore(
     subscribe,
     () => !!watch?.on,
+    () => false,
+  );
+
+// the same from this page's start on, before the mower confirmed that
+export const useBladeMayTurn = (): boolean =>
+  useSyncExternalStore(
+    subscribe,
+    () => !!watch?.mayTurn,
+    () => false,
+  );
+
+export const useBladeTaken = (): boolean =>
+  useSyncExternalStore(
+    subscribeTaken,
+    bladeTaken,
     () => false,
   );

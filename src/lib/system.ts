@@ -5,7 +5,7 @@ import {containerFetch} from './updates';
 
 export const SYSTEM_PATH = '/cgi-bin/system';
 
-// memory, storage, load and temperature of the machine the container runs on (docker/system.cgi), on MowBite OS of
+// memory, storage, cpu and temperature of the machine the container runs on (docker/system.cgi), on MowBite OS of
 // the mower itself (system.stats, the same keys). remote: it doesn't run on the mower but on a pc or NAS, the numbers
 // are that machine's then
 export interface SystemInfo {
@@ -16,7 +16,7 @@ export interface SystemInfo {
   diskFree?: number;
   dataTotal?: number; // the data volume, often the same disk
   dataFree?: number;
-  load?: number; // 1 minute average
+  cpuPercent?: number; // how busy all cores together are
   cpus?: number;
   cpuTemp?: number; // °C
   uptime?: number; // s
@@ -43,7 +43,7 @@ function fromValues(v: Record<string, unknown>): SystemInfo {
     diskFree: num('disk_free'),
     dataTotal: num('data_total'),
     dataFree: num('data_free'),
-    load: num('load'),
+    cpuPercent: num('cpu_percent'),
     cpus: num('cpus'),
     cpuTemp: num('cpu_temp'),
     uptime: num('uptime'),
@@ -54,7 +54,7 @@ function fromValues(v: Record<string, unknown>): SystemInfo {
   };
 }
 
-// system.cgi: a line each, the key and its values (load has three, the first counts)
+// system.cgi: a line each, the key and its value (the first one where there are more)
 export function parseSystem(text: string): SystemInfo {
   const v: Record<string, string> = {};
   for (const line of text.split('\n')) {

@@ -35,6 +35,9 @@ export interface Stops {
 }
 
 export const loadStops = () => callRpc<Stops>(RPC.statsStops, {client: 'app'});
+// the stop book counts anew (api 114): mowing hours, maintenance and incidents stay
+export const deleteStops = () => callRpc<{deleted: number}>(RPC.statsStopsDelete, {client: 'app'});
+export {entriesIn} from './stopEntries';
 
 // stops per hour of the blade turning, null for a week it didn't mow
 export const perBladeHour = (w: StopWeek) => (w.blade_h > 0 ? w.stops / w.blade_h : null);

@@ -1,0 +1,322 @@
+{
+ "large": {
+  "materials": ["pan", "hood", "recess", "stripe", "stripeEdge", "black", "chrome", "badge", "mark", "badgeGap", "badgeEdge", "shell", "warning", "console", "trim", "panel", "screen", "key", "keyEdge", "white", "led", "blade", "edge", "brass", "screw", "rubber", "rim", "hub", "steel", "caster", "casterRim", "fork", "pale", "stop", "bar", "plate", "deck"],
+  "parts": {
+   "body": {
+    "points": 44041,
+    "corners": 197106,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "panel": {
+    "points": 1719,
+    "corners": 4092,
+    "from": 878672,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "panel2": {
+    "points": 2011,
+    "corners": 5013,
+    "from": 905772,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo": {
+    "points": 1101,
+    "corners": 3513,
+    "from": 937928,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo2": {
+    "points": 865,
+    "corners": 2733,
+    "from": 957076,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "blade": {
+    "points": 2186,
+    "corners": 7863,
+    "from": 972068,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.216, 0, 0.0846, 1]
+   },
+   "left": {
+    "points": 5810,
+    "corners": 21003,
+    "from": 1011848,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.23, 0.11, 1]
+   },
+   "right": {
+    "points": 5798,
+    "corners": 21012,
+    "from": 1117772,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.23, 0.11, 1]
+   },
+   "stop": {
+    "points": 1294,
+    "corners": 5304,
+    "from": 1223580,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "bar": {
+    "points": 856,
+    "corners": 4497,
+    "from": 1248428,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "frontLeft": {
+    "points": 1672,
+    "corners": 6045,
+    "from": 1266840,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.441, 0.171, 0.049, 1]
+   },
+   "frontRight": {
+    "points": 1691,
+    "corners": 6045,
+    "from": 1297324,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.441, -0.171, 0.049, 1]
+   }
+  }
+ },
+ "small": {
+  "materials": ["pan", "hood", "recess", "stripe", "stripeEdge", "black", "chrome", "badge", "mark", "badgeGap", "badgeEdge", "shell", "warning", "console", "trim", "panel", "screen", "key", "blade", "edge", "brass", "screw", "rubber", "rim", "hub", "steel", "caster", "casterRim", "fork", "pale", "stop", "bar", "plate", "deck"],
+  "parts": {
+   "body": {
+    "points": 13429,
+    "corners": 56751,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "panel": {
+    "points": 26,
+    "corners": 72,
+    "from": 261232,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "panel2": {
+    "points": 105,
+    "corners": 267,
+    "from": 261668,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo": {
+    "points": 522,
+    "corners": 1377,
+    "from": 263368,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo2": {
+    "points": 542,
+    "corners": 1458,
+    "from": 271872,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "blade": {
+    "points": 616,
+    "corners": 1911,
+    "from": 280756,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.216, 0, 0.0846, 1]
+   },
+   "left": {
+    "points": 1967,
+    "corners": 5700,
+    "from": 291356,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.23, 0.11, 1]
+   },
+   "right": {
+    "points": 1967,
+    "corners": 5703,
+    "from": 324400,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.23, 0.11, 1]
+   },
+   "stop": {
+    "points": 429,
+    "corners": 1422,
+    "from": 357452,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "bar": {
+    "points": 242,
+    "corners": 1197,
+    "from": 365024,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "frontLeft": {
+    "points": 556,
+    "corners": 1707,
+    "from": 370088,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.441, 0.171, 0.049, 1]
+   },
+   "frontRight": {
+    "points": 554,
+    "corners": 1704,
+    "from": 379620,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.441, -0.171, 0.049, 1]
+   }
+  }
+ },
+ "trail": 0.028,
+ "only": {
+  "deere": ["panel", "logo"],
+  "red": ["panel", "logo2"],
+  "anthracite": ["panel2", "bar", "logo2"]
+ },
+ "looks": {
+  "deere": {
+   "pan": {"color": [0.012, 0.0125, 0.013], "rough": 0.92},
+   "hood": {"color": [0.012, 0.105, 0.007], "rough": 0.5},
+   "recess": {"color": [0.012, 0.012, 0.013], "rough": 0.7},
+   "stripe": {"color": [0.8, 0.5, 0.012], "rough": 0.5},
+   "stripeEdge": {"color": [0.014, 0.013, 0.013], "rough": 0.36},
+   "black": {"color": [0.008, 0.008, 0.009], "rough": 0.5},
+   "chrome": {"color": [0.75, 0.76, 0.78], "rough": 0.16, "kind": "metal"},
+   "badge": {"color": [0.016, 0.017, 0.018], "rough": 0.32},
+   "mark": {"color": [0.86, 0.66, 0.02], "rough": 0.34},
+   "badgeGap": {"color": [0.03, 0.03, 0.032], "rough": 0.5},
+   "badgeEdge": {"color": [0.62, 0.62, 0.61], "rough": 0.32},
+   "shell": {"color": [0.013, 0.0135, 0.0145], "rough": 0.9},
+   "warning": {"color": [0.86, 0.55, 0.01], "rough": 0.45},
+   "console": {"color": [0.012, 0.0125, 0.0135], "rough": 0.7},
+   "trim": {"color": [0.02, 0.021, 0.023], "rough": 0.7},
+   "panel": {"color": [0.01, 0.01, 0.011], "rough": 0.35},
+   "screen": {"color": [0.03, 0.034, 0.036], "rough": 0.18},
+   "key": {"color": [0.06, 0.062, 0.067], "rough": 0.6},
+   "keyEdge": {"color": [0.33, 0.35, 0.37], "rough": 0.45},
+   "white": {"color": [0.8, 0.82, 0.82], "rough": 0.5},
+   "led": {"color": [0.035, 0.045, 0.035], "rough": 0.25},
+   "blade": {"color": [0.06, 0.064, 0.069], "rough": 0.4},
+   "edge": {"color": [0.34, 0.35, 0.37], "rough": 0.3, "kind": "metal"},
+   "brass": {"color": [0.55, 0.45, 0.24], "rough": 0.38, "kind": "metal"},
+   "screw": {"color": [0.085, 0.087, 0.092], "rough": 0.38},
+   "rubber": {"color": [0.008, 0.008, 0.0085], "rough": 0.95},
+   "rim": {"color": [0.72, 0.4, 0.006], "rough": 0.6},
+   "hub": {"color": [0.86, 0.62, 0.01], "rough": 0.38},
+   "steel": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "caster": {"color": [0.018, 0.018, 0.019], "rough": 0.55},
+   "casterRim": {"color": [0.72, 0.4, 0.006], "rough": 0.6},
+   "fork": {"color": [0.045, 0.046, 0.048], "rough": 0.45},
+   "pale": {"color": [0.62, 0.62, 0.6], "rough": 0.5},
+   "stop": {"color": [0.55, 0.012, 0.012], "rough": 0.32},
+   "bar": {"color": [0.012, 0.0125, 0.0135], "rough": 0.85},
+   "plate": {"color": [0.12, 0.122, 0.125], "rough": 0.6},
+   "deck": {"color": [0.022, 0.0225, 0.024], "rough": 0.4},
+   "stationHood": {"color": [0.027, 0.028, 0.03], "rough": 0.4},
+   "stationPlate": {"color": [0.024, 0.025, 0.027], "rough": 0.52},
+   "stationGap": {"color": [0.006, 0.006, 0.007], "rough": 0.6},
+   "contactPlate": {"color": [0.6, 0.59, 0.57], "rough": 0.38, "kind": "metal"},
+   "contactNut": {"color": [0.62, 0.62, 0.61], "rough": 0.3, "kind": "metal"},
+   "contactSpring": {"color": [0.2, 0.2, 0.2], "rough": 0.45, "kind": "metal"},
+   "stationPanel": {"color": [0.012, 0.012, 0.014], "rough": 0.28},
+   "statusLight": {"color": [0.02, 0.3, 0.035], "rough": 0.35},
+   "stationKey": {"color": [0.09, 0.095, 0.1], "rough": 0.4},
+   "cable": {"color": [0.012, 0.012, 0.013], "rough": 0.5}
+  },
+  "red": {
+   "pan": {"color": [0.012, 0.0125, 0.013], "rough": 0.92},
+   "hood": {"color": [0.42, 0.008, 0.008], "rough": 0.5},
+   "recess": {"color": [0.012, 0.012, 0.013], "rough": 0.7},
+   "stripe": {"color": [0.42, 0.008, 0.008], "rough": 0.5},
+   "stripeEdge": {"color": [0.54, 0.016, 0.015], "rough": 0.3},
+   "black": {"color": [0.008, 0.008, 0.009], "rough": 0.5},
+   "chrome": {"color": [0.75, 0.76, 0.78], "rough": 0.16, "kind": "metal"},
+   "badge": {"color": [0.72, 0.71, 0.68], "rough": 0.34},
+   "mark": {"color": [0.42, 0.02, 0.018], "rough": 0.34},
+   "badgeGap": {"color": [0.03, 0.03, 0.032], "rough": 0.5},
+   "badgeEdge": {"color": [0.62, 0.62, 0.61], "rough": 0.32},
+   "shell": {"color": [0.013, 0.0135, 0.0145], "rough": 0.9},
+   "warning": {"color": [0.8, 0.5, 0.01], "rough": 0.45},
+   "console": {"color": [0.012, 0.0125, 0.0135], "rough": 0.7},
+   "trim": {"color": [0.02, 0.021, 0.023], "rough": 0.7},
+   "panel": {"color": [0.01, 0.01, 0.011], "rough": 0.35},
+   "screen": {"color": [0.03, 0.034, 0.036], "rough": 0.18},
+   "key": {"color": [0.06, 0.062, 0.067], "rough": 0.6},
+   "keyEdge": {"color": [0.33, 0.35, 0.37], "rough": 0.45},
+   "white": {"color": [0.8, 0.82, 0.82], "rough": 0.5},
+   "led": {"color": [0.035, 0.045, 0.035], "rough": 0.25},
+   "blade": {"color": [0.06, 0.064, 0.069], "rough": 0.4},
+   "edge": {"color": [0.34, 0.35, 0.37], "rough": 0.3, "kind": "metal"},
+   "brass": {"color": [0.55, 0.45, 0.24], "rough": 0.38, "kind": "metal"},
+   "screw": {"color": [0.085, 0.087, 0.092], "rough": 0.38},
+   "rubber": {"color": [0.008, 0.008, 0.0085], "rough": 0.95},
+   "rim": {"color": [0.34, 0.34, 0.33], "rough": 0.65},
+   "hub": {"color": [0.3, 0.31, 0.32], "rough": 0.45},
+   "steel": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "caster": {"color": [0.018, 0.018, 0.019], "rough": 0.55},
+   "casterRim": {"color": [0.34, 0.34, 0.33], "rough": 0.65},
+   "fork": {"color": [0.045, 0.046, 0.048], "rough": 0.45},
+   "pale": {"color": [0.62, 0.62, 0.6], "rough": 0.5},
+   "stop": {"color": [0.55, 0.012, 0.012], "rough": 0.32},
+   "bar": {"color": [0.012, 0.0125, 0.0135], "rough": 0.85},
+   "plate": {"color": [0.12, 0.122, 0.125], "rough": 0.6},
+   "deck": {"color": [0.022, 0.0225, 0.024], "rough": 0.4},
+   "stationHood": {"color": [0.027, 0.028, 0.03], "rough": 0.4},
+   "stationPlate": {"color": [0.024, 0.025, 0.027], "rough": 0.52},
+   "stationGap": {"color": [0.006, 0.006, 0.007], "rough": 0.6},
+   "contactPlate": {"color": [0.6, 0.59, 0.57], "rough": 0.38, "kind": "metal"},
+   "contactNut": {"color": [0.62, 0.62, 0.61], "rough": 0.3, "kind": "metal"},
+   "contactSpring": {"color": [0.2, 0.2, 0.2], "rough": 0.45, "kind": "metal"},
+   "stationPanel": {"color": [0.012, 0.012, 0.014], "rough": 0.28},
+   "statusLight": {"color": [0.02, 0.3, 0.035], "rough": 0.35},
+   "stationKey": {"color": [0.09, 0.095, 0.1], "rough": 0.4},
+   "cable": {"color": [0.012, 0.012, 0.013], "rough": 0.5}
+  },
+  "anthracite": {
+   "pan": {"color": [0.012, 0.0125, 0.013], "rough": 0.92},
+   "hood": {"color": [0.012, 0.0155, 0.0165], "rough": 0.42},
+   "recess": {"color": [0.012, 0.012, 0.013], "rough": 0.7},
+   "stripe": {"color": [0.012, 0.0155, 0.0165], "rough": 0.42},
+   "stripeEdge": {"color": [0.078, 0.088, 0.091], "rough": 0.26},
+   "black": {"color": [0.008, 0.008, 0.009], "rough": 0.5},
+   "chrome": {"color": [0.75, 0.76, 0.78], "rough": 0.16, "kind": "metal"},
+   "badge": {"color": [0.72, 0.71, 0.68], "rough": 0.34},
+   "mark": {"color": [0.42, 0.02, 0.018], "rough": 0.34},
+   "badgeGap": {"color": [0.03, 0.03, 0.032], "rough": 0.5},
+   "badgeEdge": {"color": [0.62, 0.62, 0.61], "rough": 0.32},
+   "shell": {"color": [0.013, 0.0135, 0.0145], "rough": 0.9},
+   "warning": {"color": [0.8, 0.5, 0.01], "rough": 0.45},
+   "console": {"color": [0.012, 0.0125, 0.0135], "rough": 0.7},
+   "trim": {"color": [0.02, 0.021, 0.023], "rough": 0.7},
+   "panel": {"color": [0.01, 0.01, 0.011], "rough": 0.35},
+   "screen": {"color": [0.03, 0.034, 0.036], "rough": 0.18},
+   "key": {"color": [0.06, 0.062, 0.067], "rough": 0.6},
+   "keyEdge": {"color": [0.33, 0.35, 0.37], "rough": 0.45},
+   "white": {"color": [0.8, 0.82, 0.82], "rough": 0.5},
+   "led": {"color": [0.035, 0.045, 0.035], "rough": 0.25},
+   "blade": {"color": [0.06, 0.064, 0.069], "rough": 0.4},
+   "edge": {"color": [0.34, 0.35, 0.37], "rough": 0.3, "kind": "metal"},
+   "brass": {"color": [0.55, 0.45, 0.24], "rough": 0.38, "kind": "metal"},
+   "screw": {"color": [0.085, 0.087, 0.092], "rough": 0.38},
+   "rubber": {"color": [0.008, 0.008, 0.0085], "rough": 0.95},
+   "rim": {"color": [0.34, 0.34, 0.33], "rough": 0.65},
+   "hub": {"color": [0.3, 0.31, 0.32], "rough": 0.45},
+   "steel": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "caster": {"color": [0.018, 0.018, 0.019], "rough": 0.55},
+   "casterRim": {"color": [0.34, 0.34, 0.33], "rough": 0.65},
+   "fork": {"color": [0.045, 0.046, 0.048], "rough": 0.45},
+   "pale": {"color": [0.62, 0.62, 0.6], "rough": 0.5},
+   "stop": {"color": [0.55, 0.012, 0.012], "rough": 0.32},
+   "bar": {"color": [0.012, 0.0125, 0.0135], "rough": 0.85},
+   "plate": {"color": [0.12, 0.122, 0.125], "rough": 0.6},
+   "deck": {"color": [0.022, 0.0225, 0.024], "rough": 0.4},
+   "stationHood": {"color": [0.027, 0.028, 0.03], "rough": 0.4},
+   "stationPlate": {"color": [0.024, 0.025, 0.027], "rough": 0.52},
+   "stationGap": {"color": [0.006, 0.006, 0.007], "rough": 0.6},
+   "contactPlate": {"color": [0.6, 0.59, 0.57], "rough": 0.38, "kind": "metal"},
+   "contactNut": {"color": [0.62, 0.62, 0.61], "rough": 0.3, "kind": "metal"},
+   "contactSpring": {"color": [0.2, 0.2, 0.2], "rough": 0.45, "kind": "metal"},
+   "stationPanel": {"color": [0.012, 0.012, 0.014], "rough": 0.28},
+   "statusLight": {"color": [0.02, 0.3, 0.035], "rough": 0.35},
+   "stationKey": {"color": [0.09, 0.095, 0.1], "rough": 0.4},
+   "cable": {"color": [0.012, 0.012, 0.013], "rough": 0.5}
+  }
+ },
+ "station": {
+  "materials": ["stationHood", "stationPlate", "stationGap", "contactPlate", "contactNut", "contactSpring", "stationPanel", "statusLight", "stationKey", "cable"],
+  "parts": {
+   "box": {
+    "points": 7609,
+    "corners": 22485,
+    "from": 0,
+    "place": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.486, 0.0, 0, 1.0]
+   }
+  }
+ }
+}

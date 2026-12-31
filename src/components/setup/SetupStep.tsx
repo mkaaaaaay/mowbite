@@ -1,8 +1,10 @@
 'use client';
 
 import {BackIcon, LockIcon} from '@/components/icons';
+import {useMowerStateValue} from '@/hooks/useMowerState';
 import {reasonSentence} from '@/lib/events';
 import {tr} from '@/lib/i18n';
+import {keepScreenOn} from '@/lib/screenOn';
 import {
   asked,
   checksOnly,
@@ -18,6 +20,7 @@ import {
   keepStep,
   keptHere,
   KEEP_MS,
+  letGo,
   moves,
   releasesBlade,
   nameById,
@@ -45,7 +48,7 @@ import {FirmwareShare} from './FirmwareShare';
 import {RestartWait} from './RestartWait';
 import {SkipSheet} from './SkipSheet';
 import {StateMark, useMoved} from './StateMark';
-import {StepFigure} from './StepFigure';
+import {hasFigure, StepFigure} from './StepFigure';
 import {StepInputs} from './StepInputs';
 import {StepLines} from './StepLines';
 import {StepParts} from './StepParts';
@@ -105,6 +108,21 @@ function usePassed(state: StepState): boolean {
   return state === 'ok' && first !== 'ok';
 }
 
+// an emergency stop that stands on with no step running: only steps that measure name it (blocked), after the motion sensor
+// none may for a while. MowBite OS takes the one of its own checks back within LEFT_MS
+const LEFT_MS = 2000;
+function useEmergencyLeft(idle: boolean): boolean {
+  const on = useMowerStateValue((l) => !!l.state?.emergency) && idle;
+  const [stood, setStood] = useState(false);
+  if (stood && !on) setStood(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setStood(true), LEFT_MS);
+    return () => clearTimeout(timer);
+  }, [on]);
+  return on && stood;
+}
+
 // One step: where it is in its stage, what to do, its parts and values, what keeps it from going on, and its buttons
 export function SetupStep(props: {
   setup: Setup;
@@ -118,10 +136,15 @@ export function SetupStep(props: {
   const {setup, step, lang, busy, act} = props;
   const [sheet, setSheet] = useState<'confirm' | 'skip' | 'share' | null>(null);
   const w = words(step.texts, lang);
+  const heading = `step-${step.id}`;
   const own = setup.steps.filter((s) => s.stage === step.stage);
   const stage = setup.stages.find((s) => s.id === step.stage);
-  const emergency = step.blocked.some((b) => b.reason === 'EMERGENCY');
-  const others = step.blocked.filter((b) => b.reason !== 'EMERGENCY');
+  const waits = step.blocked.some((b) => b.reason === 'EMERGENCY');
+  const left = useEmergencyLeft(!setup.steps.some((s) => s.state === 'running'));
+  const emergency = waits || left;
+  // the part under way says itself that its input has to be let go of
+  const now = letGo(step);
+  const others = step.blocked.filter((b) => b.reason !== 'EMERGENCY' && !(now && b.reason === 'INPUT_ACTIVE'));
   const running = step.state === 'running';
   const done = isDone(step.state);
   const needs = step.state === 'locked' ? unmet(step.needs, setup.steps) : [];
@@ -147,7 +170,12 @@ export function SetupStep(props: {
   useEffect(() => {
     if (!kept) return;
     // only while the page is seen: a phone put away or a closed tab lets the step end and the wheels stop
-    const keep = () => document.visibilityState === 'visible' && keepStep(step.id).catch(() => {});
+    const keep = () =>
+      document.visibilityState === 'visible' &&
+      keepStep(step.id)
+        // a screen that times out would end the step like a phone put away. let go of without the mower's answer
+        .then((a) => a.running && keepScreenOn())
+        .catch(() => {});
     keep();
     const timer = setInterval(keep, KEEP_MS);
     return () => clearInterval(timer);
@@ -163,7 +191,7 @@ export function SetupStep(props: {
   const advanced = step.inputs.filter((i) => i.advanced);
   const questions = asked(step);
   // the choice of the mower has its pictures in its list
-  const figure = emergency ? <EmergencyBlock /> : isPlatformStep(step) ? null : <StepFigure step={step} sizes={props.sizes} />;
+  const figure = emergency ? <EmergencyBlock /> : isPlatformStep(step) || !hasFigure(step, props.sizes) ? null : <StepFigure step={step} sizes={props.sizes} />;
   const answer = (values: Record<string, unknown>) => act.answer(step.id, values);
   const router = useRouter();
   const current = currentStep(setup);
@@ -184,7 +212,7 @@ export function SetupStep(props: {
     };
   }, [goTo, router]);
   return (
-    <section className={styles.step} data-state={step.state} data-step={step.id} aria-labelledby={`step-${step.id}`}>
+    <section className={styles.step} data-state={step.state} data-step={step.id} data-free-text aria-labelledby={heading}>
       <div className={styles.bar}>
         <Link href="/setup" className={styles.back} aria-label={tr('Overview')}>
           <BackIcon size={22} />
@@ -216,9 +244,9 @@ export function SetupStep(props: {
             {restarting && <RestartWait />}
           </div>
         )}
-        <div className={styles.content} data-held={emergency || undefined}>
+        <div className={styles.content} data-held={waits || undefined}>
           <div className={styles.lead}>
-            <h2 id={`step-${step.id}`}>{checks ? tr('Finish the check') : w.name || step.id}</h2>
+            <h2 id={heading}>{checks ? tr('Finish the check') : w.name || step.id}</h2>
             {safetyDue(step) ? (
               <p data-due>{tr('Not all checks passed yet')}</p>
             ) : checks ? (
@@ -227,6 +255,15 @@ export function SetupStep(props: {
               w.help && <p>{w.help}</p>
             )}
           </div>
+          {/* why it doesn't start, in view with the start on the phone */}
+          {needs.length > 0 && (
+            <p className={styles.note}>
+              {tr('First: {steps}', {steps: needs.map((n) => nameById(setup.steps, n, lang)).join(', ')})}
+            </p>
+          )}
+          {others.map((b) => (
+            <BlockedNote key={b.reason} b={b} steps={setup.steps} lang={lang} />
+          ))}
           {first?.id === step.id && !done && (
             <p className={styles.note} data-firmware-intro>
               {tr(
@@ -281,7 +318,7 @@ export function SetupStep(props: {
               </p>
             </div>
           )}
-          {r && !r.ok && r.reason && !again && (
+          {r && !r.ok && r.reason && !again && !running && (
             <div className={styles.result} data-result="failed">
               <div className={styles.verdict}>
                 <StateMark state="failed" size="big" />
@@ -310,10 +347,10 @@ export function SetupStep(props: {
             </p>
           )}
           {isPlatformStep(step) && <StepPlatform setup={setup} lang={lang} />}
-          <StepParts parts={step.parts} lang={lang} />
+          <StepParts parts={step.parts} now={now} said={w.help} lang={lang} />
           {/* the release's runs stand in its counter line */}
           <StepValues values={release ? step.values.filter((v) => v.id !== 'runs') : step.values} lang={lang} />
-          <StepInputs inputs={ownInputs(step)} lang={lang} busy={busy} onAnswer={answer} />
+          <StepInputs inputs={ownInputs(step)} said={w} heading={heading} lang={lang} busy={busy} onAnswer={answer} />
           <StepLines lines={step.lines} />
           {step.state === 'ok' && advanced.length > 0 && (
             <details className={styles.advanced}>
@@ -327,14 +364,6 @@ export function SetupStep(props: {
               {r.note && ` (${r.note})`}
             </p>
           )}
-          {needs.length > 0 && (
-            <p className={styles.note}>
-              {tr('First: {steps}', {steps: needs.map((n) => nameById(setup.steps, n, lang)).join(', ')})}
-            </p>
-          )}
-          {others.map((b) => (
-            <BlockedNote key={b.reason} b={b} steps={setup.steps} lang={lang} />
-          ))}
           {props.error && (
             <p className={styles.note} data-tone="bad" role="alert">
               {props.error}

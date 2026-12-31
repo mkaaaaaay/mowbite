@@ -1,0 +1,103 @@
+/* the firmware of a Tron's boards (Firmware.tsx), among the cards and boxes of the updates */
+
+/* a board, what runs on it and beside it its button, a box of its own across below */
+.boards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.board {
+  display: grid;
+  grid-column: 1;
+  gap: 1px;
+}
+
+.board b {
+  font-weight: 600;
+}
+
+.board span b {
+  color: var(--foreground);
+}
+
+.boards .go {
+  width: auto;
+  padding: 0 16px;
+}
+
+.across {
+  grid-column: 1 / -1;
+}
+
+/* held for its firmware: over everything else there */
+/* (with its element: over the box's own) */
+div.lock {
+  display: grid;
+  gap: 10px;
+  padding: 14px 12px;
+  border-radius: 12px;
+}
+
+.lock b {
+  font-weight: 600;
+}
+
+.lock > b {
+  font-size: 16px;
+}
+
+/* (its longest text on one line on a narrow phone) */
+.lock > button {
+  padding: 0 8px;
+}
+
+/* what to do at the mower */
+span.press {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+}
+
+.press > span {
+  display: grid;
+  gap: 4px;
+}
+
+.press b {
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.left {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* the reset of the emergency stop in a box, as wide as it */
+.reset {
+  display: grid;
+  gap: 4px;
+}
+
+.reset p {
+  margin: 0;
+}
+
+.reset .wide {
+  width: 100%;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+/* the way there from the overview */
+.banner .link {
+  justify-self: start;
+  width: auto;
+  margin-top: 4px;
+  padding: 0 16px;
+}

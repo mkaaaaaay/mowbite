@@ -7,7 +7,7 @@ import {createElement, Fragment} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
 import {coversOf, lifeScene} from './gardenLife';
-import {areaLook, drawThing, facing, fillOf, gardenThings, groundOf, inSquare, isThing, PIN_KEYS, pinSize, pinTapped, placeThing, placeThings} from './gardenLook';
+import {areaLook, drawThing, facing, fillOf, gardenThings, groundOf, inSquare, isThing, PIN_KEYS, pictureTapped, pinSize, pinTapped, placeThing, placeThings} from './gardenLook';
 import {PICTURE_KEYS, PICTURES} from './gardenPictures';
 
 const area = (name: string, type = 'obstacle', id = 'a'): MapArea => ({id, properties: {name, type}, outline: []});
@@ -516,6 +516,27 @@ describe('pins', () => {
     expect(pinTapped([lawn], g.things, at, at({x: 10, y: 10}), 2)).toBeNull();
   });
 
+  it("gives way to an area's picture with its middle nearer, of two areas the smallest one tapped", () => {
+    const bed: MapArea = {id: 'b', properties: {type: 'obstacle', name: 'Bed'}, outline: square(5, 5, 2)};
+    const pot: MapArea = {id: 'o', properties: {type: 'obstacle', name: 'Planter'}, outline: square(6, 6, 0.4)};
+    const way: MapArea = {id: 'w', properties: {type: 'nav', name: 'Path'}, outline: square(12, 5, 1)};
+    const areas = [lawn, bed, way, pot, pin('g', 5.5, 5)];
+    const g = gardenThings(areas, {g: 'gnome'}, null, fit);
+    const tap = (x: number, y: number, reach = 0.5 * fit.m) => {
+      const hit = pictureTapped(areas, g, at, at({x, y}), reach);
+      return hit && `${hit.id}${hit.pin ? ' pin' : ''}`;
+    };
+    expect(tap(5.45, 5)).toBe('g pin');
+    expect(tap(5.05, 5)).toBe('b');
+    expect(tap(3.5, 3.5)).toBe('b');
+    expect(tap(6, 6)).toBe('o');
+    expect(tap(12.9, 5.9)).toBe('w');
+    // a finger beside a small one still takes it, the lawn takes the rest
+    expect(tap(12, 8)).toBeNull();
+    expect(pictureTapped([lawn, pot], gardenThings([lawn, pot], undefined, null, fit), at, at({x: 6.6, y: 6}), fit.m)?.id).toBe('o');
+    expect(pictureTapped(areas, null, at, at({x: 5, y: 5}), 1)).toBeNull();
+  });
+
   it('stands in the demo garden by its name', () => {
     const pins = demoMap().areas.filter(isPin);
     expect(pins.map((a) => areaLook(a)).sort()).toEqual(['bench', 'gnome', 'lamp', 'lamp']);
@@ -539,5 +560,44 @@ describe('lifeScene', () => {
     expect(after).toHaveLength(2);
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
+  });
+
+  it('cuts as wide as the blade is, 18 cm where that is not known', () => {
+    const width = (blade?: number) => {
+      const scene = lifeScene({areas: [lawn], garden: {growth: true}, fit, uid: 'u', blade, track: [[{x: 1, y: 1}, {x: 5, y: 1}]]});
+      return Number(renderToStaticMarkup(createElement(Fragment, null, scene?.lawn)).match(/stroke-width="([\d.]+)"/)?.[1]);
+    };
+    expect(width(0.4)).toBeCloseTo(0.4 * fit.m);
+    expect(width()).toBeCloseTo(0.18 * fit.m);
+  });
+});
+
+describe('the lawn and the crowns', () => {
+  const at = (x: number, y: number, s: number) => [{x, y}, {x: x + s, y}, {x: x + s, y: y + s}, {x, y: y + s}];
+  const areas: MapArea[] = [
+    {id: 'l', properties: {name: 'Lawn', type: 'mow'}, outline: at(0, 0, 10)},
+    {id: 'off', properties: {name: 'Back', type: 'mow', active: false}, outline: at(12, 0, 5)},
+    {id: 'w', properties: {name: 'Path', type: 'nav'}, outline: at(8, 4, 4)},
+    {id: 't', properties: {name: 'Tree', type: 'obstacle'}, outline: at(2, 2, 3)},
+  ];
+  const fit = {minX: 0, minY: 0, m: 20, padX: 0, padY: 0};
+  const march = Date.UTC(2026, 2, 10, 11);
+  const datum = {lat: 52.4, lon: 9.7};
+  const scene = (o: object) => lifeScene({areas, garden: {growth: true}, fit, uid: 'u', now: march, datum, ...o})!;
+
+  it('shows the cuts where the lawn is, less on a lawn switched off, not on the ways', () => {
+    const html = renderToStaticMarkup(createElement(Fragment, null, scene({}).defs));
+    const mask = html.match(/<mask id="ugrass".*?<\/mask>/)![0];
+    expect([...mask.matchAll(/<polygon [^>]*fill="(#\w+)"(?: fill-opacity="([\d.]+)")?/g)].map((m) => [m[1], m[2]])).toEqual([
+      ['#fff', undefined],
+      ['#fff', '0.45'],
+      ['#000', undefined],
+    ]);
+  });
+
+  it('makes the crowns as dark as the garden under them', () => {
+    const crowns = (now: number) => renderToStaticMarkup(createElement(Fragment, null, scene({garden: {sun: true}, now, mower: {x: 1, y: 1}}).canopies));
+    expect(crowns(Date.UTC(2026, 2, 10, 22))).toMatch(/crownLight[^>]*color="#0d1636" opacity="0.45" mask="url\(#unight\)"/);
+    expect(crowns(march)).not.toContain('crownLight');
   });
 });

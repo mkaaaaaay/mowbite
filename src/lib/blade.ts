@@ -52,6 +52,11 @@ export class BladeWatch {
     return this.must || (this.told === 'on' && this.others < OTHER_MODE_STATES);
   }
 
+  // also from this page's start on, before the mower says on
+  get mayTurn(): boolean {
+    return this.on || !!this.mine;
+  }
+
   // live: sent now, not the list the broker kept
   list(told: Told, live: boolean) {
     // an on outlasts a list that says nothing, an off doesn't: it may have been switched on unheard meanwhile
