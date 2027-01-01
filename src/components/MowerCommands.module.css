@@ -1,0 +1,162 @@
+.commands {
+  container: commands / inline-size;
+}
+
+/* only what the mower offers now, together as wide as the place it's in */
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.row .command {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 12px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: linear-gradient(
+    color-mix(in srgb, var(--act) 40%, transparent),
+    color-mix(in srgb, var(--act) 28%, transparent)
+  );
+  backdrop-filter: var(--card-blur, none);
+  box-shadow: var(--btn-glass);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.row .command svg {
+  flex-shrink: 0;
+  color: var(--act);
+}
+
+.row .command:disabled {
+  opacity: 1;
+  border: 1px var(--locked-edge) var(--card-border);
+  background: var(--locked-ground);
+  backdrop-filter: none;
+  box-shadow: none;
+  color: var(--locked-ink);
+  cursor: default;
+}
+
+.row .command:disabled svg {
+  color: inherit;
+}
+
+/* one alone: a wide button with the word next to its icon */
+.row[data-count='1'] .command {
+  min-height: 56px;
+  font-size: 16px;
+}
+
+/* each action tinted in the color of the state it leads to */
+.act-go {
+  --act: var(--success);
+}
+
+.act-pause {
+  --act: var(--warning);
+}
+
+.act-home {
+  --act: var(--accent);
+}
+
+.act-skip {
+  --act: var(--violet);
+}
+
+.act-stop {
+  --act: var(--error);
+}
+
+/* out of a choice again, plainer than what's to choose */
+.row .act-back {
+  --act: var(--violet);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+/* by the width of the row, not the screen: three or four buttons side by side need about 600px for a label next to its
+   icon. one or two keep it next to it */
+@container commands (max-width: 640px) {
+  /* the icons in one line, also when a label takes two */
+  .row:not([data-count='1']):not([data-count='2']) .command {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 10px 2px;
+    font-size: 12px;
+    letter-spacing: -0.2px;
+    /* a long word is split rather than sticking out */
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .row:not([data-count='1']):not([data-count='2']) .command:not(:has(svg)) {
+    justify-content: center;
+  }
+}
+
+/* on the 3D model's lawn */
+.compact .row .command {
+  min-height: var(--stage-row);
+}
+
+.compact .row:not([data-count='1']) .command {
+  padding: 6px 4px;
+  font-size: 13px;
+}
+
+@container commands (max-width: 640px) {
+  .compact .row:not([data-count='1']):not([data-count='2']) .command {
+    gap: 3px;
+    padding: 6px 2px 3px;
+    line-height: 1.15;
+  }
+}
+
+/* (the longest German label in one line on the smallest phones) */
+@container commands (max-width: 280px) {
+  .compact .row {
+    gap: 4px;
+  }
+
+  .compact .row:not([data-count='1']):not([data-count='2']) .command {
+    padding-inline: 0;
+    font-size: 12px;
+  }
+}
+
+/* as high as the place it's in, two lines of a label fit in too */
+.slim,
+.slim .row {
+  height: 100%;
+}
+
+.slim .row .command {
+  min-height: 0;
+  padding-block: 6px;
+  backdrop-filter: none;
+  line-height: 1.25;
+}
+
+/* (a phone on its side has less room) */
+@media (min-width: 900px) and (min-height: 481px) {
+  /* the label next to its icon whatever their number */
+  .slim {
+    container: none;
+    hyphens: auto;
+    overflow-wrap: break-word;
+  }
+
+  .slim .row .command {
+    font-size: 14px;
+  }
+}

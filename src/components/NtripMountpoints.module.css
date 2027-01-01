@@ -1,0 +1,77 @@
+/* the button under the field: scrolled to, the field above it shows too */
+.ask {
+  scroll-margin: 120px;
+}
+
+.found {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.found ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found li button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  min-height: 48px;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--well);
+  color: var(--foreground);
+  font-size: 14px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* the one in the field */
+.found li button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 500;
+}
+
+.nearest,
+.fee {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 11px;
+}
+
+.nearest {
+  color: var(--soft-good);
+}
+
+.fee {
+  color: var(--soft-warn);
+}
+
+.about {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.note {
+  margin: 0;
+  color: var(--soft-warn);
+  font-size: 13px;
+  line-height: 1.4;
+}

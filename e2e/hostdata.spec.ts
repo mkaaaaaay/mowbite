@@ -123,7 +123,7 @@ test.describe('back to OpenMower', () => {
     await card.locator('[data-openmower-back-start]').click();
     await expect(card).toContainText("MowBite OS shuts down and OpenMower starts with the current map. Anything it doesn't support is left out.");
     // set apart from the rest of the question
-    await expect(card.locator('p', {hasText: "OpenMower doesn't know MowBite OS's locks"})).toHaveClass(/warn/);
+    await expect(card.locator('p', {hasText: 'OpenMower uses its schedule from before the switch again'})).toHaveClass(/warn/);
     await card.getByRole('button', {name: 'Back to OpenMower', exact: true}).click();
     await expect(card).toHaveAttribute('data-openmower-back', 'running');
     await expect(card).toContainText('Going back to OpenMower: 40 %');

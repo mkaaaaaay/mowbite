@@ -11,6 +11,7 @@ import {
   esimOp,
   limitOk,
   loadEsims,
+  noProfileInUse,
   parseLpa,
   profileNameOk,
   renameEsim,
@@ -18,6 +19,7 @@ import {
   setCellular,
   signalQuality,
   useCellular,
+  useCellularUnread,
   type CellJob,
   type CellMode,
   type CellOp,
@@ -32,7 +34,6 @@ import {hostError} from '@/lib/hostOs';
 import {tr, useLang} from '@/lib/i18n';
 import {isApp} from '@/lib/native';
 import {hasCamera, readQrFrame, readQrPicture} from '@/lib/qr';
-import Link from 'next/link';
 import {useEffect, useRef, useState} from 'react';
 import shared from './AutoUpdate.module.css';
 import {EyeIcon} from './icons';
@@ -151,13 +152,15 @@ export function CellularHint() {
 export function CellularSettings({styles}: {styles: Record<string, string>}) {
   useLang();
   const c = useCellular();
-  if (!c) return null;
+  const unread = useCellularUnread();
+  // nothing known yet: that it is asked for, or why the mower didn't say
+  if (!c) return unread ? <ErrorLine error={hostError(unread)} /> : <p className={styles.dim}>{tr('Asking the mower…')}</p>;
   return (
     <>
       <Connection c={c} styles={styles} />
       <Esims c={c} styles={styles} />
       <p className={styles.dim}>
-        <Link href="/settings/#notify">{tr('Who gets an SMS is set under Notifications.')}</Link>
+        <a href="#notify">{tr('Who gets an SMS is set under Notifications.')}</a>
       </p>
     </>
   );
@@ -184,7 +187,9 @@ function Connection({c, styles}: {c: Cellular; styles: Record<string, string>}) 
           ? tr('On {operator}, no data yet', {operator: c.operator ?? '?'})
           : tr(STATE[c.state])}
       </p>
-      {(c.state === 'fault' || c.state === 'off') && c.message && <p className={local.told}>{c.message}</p>}
+      {(c.state === 'fault' || c.state === 'off') && (c.reason || c.message) && (
+        <p className={local.told}>{c.reason ? reasonSentence(c.reason, 'CELLULAR_HELD') : c.message}</p>
+      )}
       {c.state === 'fault' && (
         <button className={styles.pillButton} disabled={locked} onClick={() => go(restartModem)} data-cell-restart-fault>
           {tr('Restart the modem')}
@@ -306,7 +311,7 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
       <strong>{tr('eSIM profiles')}</strong>
       {profiles === null && <p className={styles.dim}>{tr('Not read yet.')}</p>}
       {profiles?.length === 0 && <p className={styles.dim}>{tr("There's no eSIM profile on the mower yet.")}</p>}
-      {c.esim_ready === false && c.mode !== 'off' && (
+      {noProfileInUse(c, profiles) && (
         <p className={shared.warn}>{tr("None of your profiles is in use, so the mower can't go online over mobile data.")}</p>
       )}
       {!!profiles?.length && (
@@ -318,6 +323,8 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
                 <button
                   type="button"
                   className={local.profile}
+                  data-flat="row"
+                  data-fold
                   aria-expanded={opened}
                   onClick={() => {
                     setOpen(opened ? null : p.iccid);
@@ -335,9 +342,6 @@ function Esims({c, styles}: {c: Cellular; styles: Record<string, string>}) {
                     )}
                   </span>
                   {p.enabled ? <span className={local.markOn}>{tr('In use')}</span> : !p.deletable && <span className={local.mark}>{tr("Can't be deleted")}</span>}
-                  <span className={local.mark} aria-hidden="true">
-                    {opened ? '▲' : '▼'}
-                  </span>
                 </button>
                 {opened && (
                   <div className={local.opened} data-esim-open={tail(p.iccid)}>
@@ -504,6 +508,7 @@ function AddEsim({styles, onClose}: {styles: Record<string, string>; onClose: ()
             <button
               type="button"
               className={styles.linkButton}
+              data-flat
               onClick={() => {
                 setWay('pick');
                 fromTyped('');

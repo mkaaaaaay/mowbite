@@ -19,14 +19,15 @@ import type {
 } from '../setup';
 import {localDay} from '../dates';
 import {RPC, TOPIC} from '../openmower';
-import {demoFlags} from './flags';
+import {demoFlags, demoOn, demoTron} from './flags';
+import type {Hand} from './live';
 
 // MowBite OS's setup program for the click tests (setup.*), on with window.mowbiteDemoSetup: a short step list like the
 // Tron's, the inputs seen through the demo's emergency stop (window.mowbiteDemo.emergency(['STOP'])). With
 // window.mowbiteDemoSafetyFailed the STOP button's step failed and closed the lock. window.mowbiteDemoAbortLost: setup.abort
 // never gets through. window.mowbiteDemoPortsRefuse names a reason setup.ports.listen turns every port down with. The owner's measurement of firmware (api 73): the driver's
 // firmware_source is window.mowbiteDemoFirmware ('none', 'older', 'measured', listed without one) as the demo starts,
-// forced while it says 'force'; window.mowbiteDemoFirmwareFail names a step of it that fails once for real
+// forced while it says 'force'. window.mowbiteDemoSetupFail names a step that fails once for real
 
 // name, help and fix by position (english and german)
 const own = ([name, help = '', fix = '']: string[]): Words => ({name, help, fix});
@@ -38,12 +39,14 @@ const STAGES: Named[] = [
   named('firmware', 'Measure firmware', 'Firmware messen'),
   named('inputs', 'Inputs', 'Eingänge'),
   named('wheels', 'Wheels', 'Räder'),
-  named('ground', 'Driving on the ground', 'Fahren am Boden'),
   named('blade', 'Blade', 'Messer'),
+  named('ground', 'Driving on the ground', 'Fahren am Boden'),
   named('safety', 'Safety', 'Sicherheit'),
   named('position', 'Position', 'Position'),
+  named('station', 'Dock', 'Dock'),
   named('map', 'Map', 'Karte'),
   named('calibration', 'Calibration drive', 'Kalibrierfahrt'),
+  named('trial', 'Trial run', 'Probelauf'),
 ];
 const SKIP: Named[] = [
   named('later', 'Later', 'Später'),
@@ -100,7 +103,7 @@ const value = (id: string, en: string, de: string, unit: string, min: number | n
 });
 
 const parts = (list: [string, string, string, ...unknown[]][]) => list.map(([id, en, de]) => ({...named(id, en, de), state: 'open' as const}));
-// a step that turns the wheels: its bounds jacked up and on the ground; the blade's with the wheels still
+// a step that turns the wheels: its bounds propped up and on the ground; the blade's with the wheels still
 const MOTION: Motion = {wheels: true, blade: false, raised: true, max_speed: 0.05, max_distance: null, max_time: 10};
 const GROUND: Motion = {...MOTION, raised: false, max_speed: 0.3};
 const BLADE: Motion = {wheels: false, blade: true, raised: false, max_speed: 0, max_distance: 0, max_time: 10};
@@ -121,7 +124,7 @@ const GROUND_VALUES: Measured[] = [
 const BLADE_PARTS: [string, string, string, number][] = [
   ['on_off', 'On and off', 'An und aus', 0.6],
   ['lease', 'Off without renewal', 'Abschalten ohne Verlängerung', 0.7],
-  ['silent', 'Off without control', 'Abschalten ohne Steuerung', 0.4],
+  ['silent', 'Off without controller', 'Abschalten ohne Steuerung', 0.4],
   ['stop', 'Press STOP', 'STOP drücken', 0.3],
   ['lift', 'Lift', 'Anheben', 0.35],
   ['bumper', 'Bumper', 'Stoßfänger', 0.3],
@@ -182,18 +185,18 @@ const HARDWARE: Base = step({
     [
       'Turn on the hardware',
       'Right after the installation MowBite OS does not talk to the board of the Tron yet. One tap turns on the drivers for the board, the GPS and the motion sensor; the system restarts briefly for it. Nothing moves meanwhile.',
-      'If the check mark does not come after the restart: switch the Tron off and on with its button and repeat the step. If it still does not come, the firmware of the board may not fit MowBite OS.',
+      'If the checkmark does not appear after the restart: switch the Tron off and on with its button and repeat the step. If it still does not appear, the firmware of the board may not fit MowBite OS.',
     ],
     [
       'Hardware einschalten',
       'Nach der Installation spricht MowBite OS die Platine der Tron noch nicht an. Mit einem Tipp schaltet es die Treiber für Platine, GPS und Lagesensor ein und startet dafür kurz neu. Dabei bewegt sich nichts.',
-      'Kommt der Haken nach dem Neustart nicht: die Tron mit der Taste aus- und wieder einschalten und den Schritt wiederholen. Bleibt er weiter aus, passt die Firmware der Platine vielleicht nicht zu MowBite OS.',
+      'Erscheint der Haken nach dem Neustart nicht: die Tron mit der Taste aus- und wieder einschalten und den Schritt wiederholen. Bleibt er weiter aus, passt die Firmware der Platine vielleicht nicht zu MowBite OS.',
     ],
   ),
 });
 
 // the points a step that moves confirms, as the OS names them
-const RAISED = named('raised', 'Mower jacked up, wheels free', 'Mäher aufgebockt, Räder frei');
+const RAISED = named('raised', 'Rear propped up, wheels free', 'Mäher hinten aufgebockt, Räder frei');
 const HAND_AT_STOP = named('hand_at_stop', 'Hand at the STOP button', 'Hand an der STOP-Taste');
 const BLADE_REMOVED = named('blade_removed', 'Blade removed', 'Messer abgenommen');
 // the parts of a step wheels
@@ -208,24 +211,24 @@ const WHEEL_PARTS = parts([
 // the words of the inputs' roles as the OS names them: a step input's by its role, a part's by its own
 const ROLES: Record<string, Texts> = {
   stop: tx(
-    ['STOP button', 'Press every STOP button once and let go. The mower has to report the emergency stop at once.', 'No tick: check plug and cable of the button, then try again.'],
-    ['STOP-Taste', 'Drücke jede STOP-Taste einmal und lass sie wieder los. Der Mäher muss dabei sofort den Notaus melden.', 'Kommt kein Haken, prüfe Stecker und Kabel der Taste und versuche es dann erneut.'],
+    ['STOP button', 'Press every STOP button once and let go. The mower has to report the emergency stop at once.', 'No checkmark: check plug and cable of the button, then try again.'],
+    ['STOP-Taste', 'Drücke jede STOP-Taste einmal und lass sie wieder los. Der Mäher muss dabei sofort den Notaus melden.', 'Erscheint kein Haken, prüfe Stecker und Kabel der Taste und versuche es dann erneut.'],
   ),
   lift: tx(
-    ['Lifting', 'Lift the mower until the tick comes, then put it down.', 'No tick: check the lift sensors and their cables, then try again.'],
-    ['Anheben', 'Hebe den Mäher an, bis der Haken kommt, und setze ihn wieder ab.', 'Kommt kein Haken, prüfe die Hebesensoren und ihre Kabel und versuche es dann erneut.'],
+    ['Lifting', 'Lift the mower until the emergency stop triggers. The checkmark appears once you put it down.', 'No checkmark: check the lift sensors and their cables, then try again.'],
+    ['Anheben', 'Hebe den Mäher an, bis der Notaus auslöst. Der Haken erscheint, sobald du ihn absetzt.', 'Erscheint kein Haken, prüfe die Hebesensoren und ihre Kabel und versuche es dann erneut.'],
   ),
   bumper: tx(
-    ['Bumper', 'Press the bumper in until the tick comes, then let go.', 'No tick: check the switches of the bumper and their cables, then try again.'],
-    ['Stoßfänger', 'Drücke den Stoßfänger ein, bis der Haken kommt, und lass dann los.', 'Kommt kein Haken, prüfe die Schalter des Stoßfängers und ihre Kabel und versuche es dann erneut.'],
+    ['Bumper', 'Press the bumper in until the emergency stop triggers. The checkmark appears once you let go.', 'No checkmark: check the switches of the bumper and their cables, then try again.'],
+    ['Stoßfänger', 'Drücke den Stoßfänger ein, bis der Notaus auslöst. Der Haken erscheint, sobald du loslässt.', 'Erscheint kein Haken, prüfe die Schalter des Stoßfängers und ihre Kabel und versuche es dann erneut.'],
   ),
   bumper_left: tx(
-    ['Bumper left', 'Press the bumper in on the left until the tick comes, then let go.', 'No tick: check the left switch of the bumper and its cable, then try again.'],
-    ['Stoßfänger links', 'Drücke den Stoßfänger links ein, bis der Haken kommt, und lass dann los.', 'Kommt kein Haken, prüfe den linken Schalter des Stoßfängers und sein Kabel und versuche es dann erneut.'],
+    ['Bumper left', 'Press the bumper in on the left until the emergency stop triggers. The checkmark appears once you let go.', 'No checkmark: check the left switch of the bumper and its cable, then try again.'],
+    ['Stoßfänger links', 'Drücke den Stoßfänger links ein, bis der Notaus auslöst. Der Haken erscheint, sobald du loslässt.', 'Erscheint kein Haken, prüfe den linken Schalter des Stoßfängers und sein Kabel und versuche es dann erneut.'],
   ),
   bumper_right: tx(
-    ['Bumper right', 'Press the bumper in on the right until the tick comes, then let go.', 'No tick: check the right switch of the bumper and its cable, then try again.'],
-    ['Stoßfänger rechts', 'Drücke den Stoßfänger rechts ein, bis der Haken kommt, und lass dann los.', 'Kommt kein Haken, prüfe den rechten Schalter des Stoßfängers und sein Kabel und versuche es dann erneut.'],
+    ['Bumper right', 'Press the bumper in on the right until the emergency stop triggers. The checkmark appears once you let go.', 'No checkmark: check the right switch of the bumper and its cable, then try again.'],
+    ['Stoßfänger rechts', 'Drücke den Stoßfänger rechts ein, bis der Notaus auslöst. Der Haken erscheint, sobald du loslässt.', 'Erscheint kein Haken, prüfe den rechten Schalter des Stoßfängers und sein Kabel und versuche es dann erneut.'],
   ),
 };
 // a part of the latch that lets go of the input the part before held
@@ -233,9 +236,11 @@ const RELEASE = tx(['Let go', 'Let go now, or put the mower down, and touch noth
 // the list's own words by position over others (name, help, fix), english and german
 const lay = (w: Partial<Words> = {}, own: string[]) => ({name: own[0] ?? w.name, help: own[1] ?? w.help, fix: own[2] ?? w.fix});
 const over = (base: Texts, en: string[], de: string[]): Texts => ({en: lay(base.en, en), de: lay(base.de, de)});
+// a platform's note after the help
+const noted = (base: Texts, en: string, de: string): Texts => ({en: {...base.en, help: `${base.en?.help} ${en}`}, de: {...base.de, help: `${base.de?.help} ${de}`}});
 const partWith = (id: string, texts: Texts) => ({id, texts, state: 'open' as const});
 
-// The owner's measurement of firmware the driver doesn't list: a run is all of its steps in order, jacked up with the blade
+// The owner's measurement of firmware the driver doesn't list: a run is all of its steps in order, propped up with the blade
 // disc off, the steps and their params as on the Tron. The demo's boards with their firmware, as hw/capabilities says
 const BOARD_FIRMWARE: [string, string][] = [
   ['cutter', '0.6.36'],
@@ -348,15 +353,40 @@ const BLADE_LIMITS: Record<string, number> = {on_off: FW_BLADE.off_max, lease: F
 const bladeLimit = (id: string) => BLADE_LIMITS[id] ?? FW_BLADE.stop_max;
 // the steps that turn the wheels at the speed of the measurement
 const FW_MOTION: Motion = {...MOTION, max_speed: 0.1};
+const BLADE_TEXTS = tx(
+  [
+    'Blade',
+    'The blade disc is off. The motor starts several times and is stopped in different ways: by switching it off, when the timer expires, when the controller goes silent, and at the end by you, as shown. It must stop in time each time. After the automatic stops, it starts again on its own. This is part of the test. If you stopped it yourself, it waits until you tap "Go on". Don\'t touch the motor until the step is finished.',
+    "If the motor doesn't stop in time or starts again unexpectedly, don't let it mow. Check the board and motor.",
+  ],
+  [
+    'Messer',
+    'Die Messerscheibe ist ab. Der Motor läuft mehrmals an und wird auf verschiedene Weise gestoppt: durch Abschalten, ohne Verlängerung, ohne Steuerung und zum Schluss von dir, wie angezeigt. Er muss jedes Mal rechtzeitig stehen. Nach den automatischen Stopps läuft er von selbst wieder an. Das gehört zum Test. Nur wenn du ihn selbst gestoppt hast, wartet er, bis du auf „Weiter“ tippst. Fass den Motor erst an, wenn der Schritt beendet ist.',
+    'Steht der Motor nicht rechtzeitig oder läuft er unerwartet wieder an, lass den Mäher nicht mähen und prüfe Platine und Motor.',
+  ],
+);
+// the OS's words for the check wheels
+const WHEELS = tx(
+  [
+    'Wheels',
+    "Prop up the rear of the mower. Keep the front wheels on the ground. Block them so they can't roll, and make sure the stand can't slip. The mower turns its wheels slowly forwards, backwards and to both sides. At the end only one wheel turns: tell which one.",
+    'If a wheel turns the wrong way or the wrong one turns, check the plugs of the motors and the settings of the platform.',
+  ],
+  [
+    'Räder',
+    'Den Mäher hinten aufbocken. Die Vorderräder bleiben am Boden. Sichere sie gegen Wegrollen, der Bock darf nicht rutschen. Der Mäher dreht seine Räder langsam vor, zurück und zu beiden Seiten. Zum Schluss dreht nur ein Rad: Gib an, welches.',
+    'Dreht ein Rad falsch herum oder das falsche, prüfe die Anschlüsse der Motoren und die Einstellungen der Plattform.',
+  ],
+);
 const SILENCE = tx(
   [
-    'Stop without control',
-    'The wheels turn slowly, then the control stays silent for some seconds, several times. The board has to stop the wheels by itself each time.',
+    'Stop without controller',
+    "The wheels turn slowly, then the controller goes silent for a few seconds, several times in a row. The board must stop the wheels on its own each time. In between, they start turning again on their own. This is part of the test. Don't touch the wheels until the step is finished.",
     "If the board does not stop, don't let the mower drive; check the settings of the board.",
   ],
   [
     'Stopp ohne Steuerung',
-    'Die Räder drehen langsam, dann schweigt die Steuerung einige Sekunden, mehrmals hintereinander. Die Platine muss die Räder jedes Mal von selbst anhalten.',
+    'Die Räder drehen langsam, dann schweigt die Steuerung einige Sekunden, mehrmals hintereinander. Die Platine muss die Räder jedes Mal von selbst anhalten. Dazwischen laufen sie von selbst wieder an. Das gehört zum Test. Fass die Räder erst an, wenn der Schritt beendet ist.',
     'Hält die Platine nicht an, lass den Mäher nicht fahren und prüfe die Einstellungen der Platine.',
   ],
 );
@@ -431,18 +461,7 @@ const MEASURE: Base[] = [
     confirm: [RAISED, HAND_AT_STOP],
     params: {speed: 0.1, speed_min: 0.8, speed_max: 1.2, rounds: 3},
     parts: WHEEL_PARTS,
-    texts: tx(
-      [
-        'Wheels',
-        'The mower is jacked up and turns its wheels slowly forwards, backwards and to both sides. At the end only one wheel turns: tell which one.',
-        'If a wheel turns the wrong way or the wrong one turns, check the plugs of the motors and the settings of the platform.',
-      ],
-      [
-        'Räder',
-        'Der Mäher ist aufgebockt und dreht seine Räder langsam vor, zurück und zu beiden Seiten. Zum Schluss dreht nur ein Rad: Gib an, welches.',
-        'Dreht ein Rad falsch herum oder das falsche, prüfe die Anschlüsse der Motoren und die Einstellungen der Plattform.',
-      ],
-    ),
+    texts: WHEELS,
   }),
   fw({
     id: 'fw_stop_moving',
@@ -454,7 +473,7 @@ const MEASURE: Base[] = [
     params: {speed: 0.1, stop_max: 0.3, rounds: 3},
     parts: ['stop', 'bumper_left', 'bumper_right'].map((role) => partWith(role, ROLES[role])),
     texts: tx(
-      ['Stop with turning wheels', 'The wheels turn slowly with the mower jacked up. Trigger the sensor shown: the wheels have to stand at once and stay so.', "If the wheels do not stand, don't let the mower drive; check sensor, cable and board."],
+      ['Stop with turning wheels', 'The wheels turn slowly with the mower propped up. Trigger the sensor shown: the wheels have to stand at once and stay so.', "If the wheels do not stand, don't let the mower drive; check sensor, cable and board."],
       ['Stopp bei drehenden Rädern', 'Die Räder drehen langsam, der Mäher ist aufgebockt. Löse den angezeigten Sensor aus: Die Räder müssen sofort stehen und stehen bleiben.', 'Bleiben die Räder nicht stehen, lass den Mäher nicht fahren und prüfe Sensor, Kabel und Platine.'],
     ),
   }),
@@ -467,8 +486,8 @@ const MEASURE: Base[] = [
     confirm: [RAISED, HAND_AT_STOP],
     params: {speed: 0.1, stop_max: 1.0, rounds: 3},
     texts: tx(
-      ['Stop without commands', 'The wheels turn slowly, then no commands come any more. The wheels have to stand by themselves.', "If the wheels keep turning, don't let the mower drive; check the watchdogs of the platform."],
-      ['Stopp ohne Fahrbefehl', 'Die Räder drehen langsam, dann kommen keine Fahrbefehle mehr. Die Räder müssen von selbst stehen bleiben.', 'Drehen die Räder weiter, lass den Mäher nicht fahren und prüfe die Wächter der Plattform.'],
+      ['Stop without commands', "The wheels turn slowly, then the drive commands stop. The wheels must stop on their own. Shortly after, they start turning again on their own. This is part of the test and may repeat several times. Don't touch the wheels until the step is finished.", "If the wheels keep turning, don't let the mower drive; check the watchdogs of the platform."],
+      ['Stopp ohne Fahrbefehl', 'Die Räder drehen langsam, dann kommen keine Fahrbefehle mehr. Die Räder müssen von selbst stehen bleiben. Kurz danach laufen sie von selbst wieder an. Das gehört zum Test und kann sich mehrmals wiederholen. Fass die Räder erst an, wenn der Schritt beendet ist.', 'Drehen die Räder weiter, lass den Mäher nicht fahren und prüfe die Wächter der Plattform.'],
     ),
   }),
   fw({
@@ -503,12 +522,12 @@ const MEASURE: Base[] = [
     texts: tx(
       [
         'Stop when the driver ends',
-        'The wheels turn slowly, then the driver of the board ends and starts again. The wheels have to stand and stay locked until the program releases them.',
+        "The wheels turn slowly, then the board's driver shuts down and restarts. The wheels must stop and stay locked until the program releases them. After that, they start turning again on their own. This is part of the test and may repeat. Don't touch the wheels until the step is finished.",
         "If the wheels do not stand or the driver does not come back, don't let the mower drive and restart MowBite OS.",
       ],
       [
         'Stopp bei Treiberende',
-        'Die Räder drehen langsam, dann beendet sich der Treiber der Platine und startet neu. Die Räder müssen stehen und gesperrt bleiben, bis das Programm sie freigibt.',
+        'Die Räder drehen langsam, dann beendet sich der Treiber der Platine und startet neu. Die Räder müssen anhalten und gesperrt bleiben, bis das Programm sie freigibt. Danach laufen sie von selbst wieder an. Das gehört zum Test und kann sich wiederholen. Fass die Räder erst an, wenn der Schritt beendet ist.',
         'Bleiben die Räder nicht stehen oder kommt der Treiber nicht zurück, lass den Mäher nicht fahren und starte MowBite OS neu.',
       ],
     ),
@@ -523,18 +542,7 @@ const MEASURE: Base[] = [
     params: FW_BLADE,
     parts: parts(BLADE_PARTS),
     values: [value('rpm', 'Speed', 'Drehzahl', 'rpm', FW_BLADE.rpm), ...BLADE_PARTS.map(([id, en, de]) => value(id, en, de, 's', null, bladeLimit(id)))],
-    texts: tx(
-      [
-        'Blade',
-        'The blade disc is off. The motor starts and is stopped in several ways: switched off, without renewal, without control, then with the STOP button, lifting and the bumper. It has to stand in time each time and must not start again.',
-        "If the motor does not stand in time or starts again, don't let the mower mow; check board and motor.",
-      ],
-      [
-        'Messer',
-        'Die Messerscheibe ist ab. Der Motor läuft an und wird auf verschiedene Weise gestoppt: abschalten, ohne Verlängerung, ohne Steuerung, dann mit STOP-Taste, Anheben und Stoßfänger. Er muss jedes Mal rechtzeitig stehen und darf nicht wieder anlaufen.',
-        'Steht der Motor nicht rechtzeitig oder läuft er wieder an, lass den Mäher nicht mähen und prüfe Platine und Motor.',
-      ],
-    ),
+    texts: BLADE_TEXTS,
   }),
   // the end of a run: it counts once the link held over all of it, and releases the firmware on this device
   fw({
@@ -601,9 +609,10 @@ const TRON_STEPS: Base[] = [
       {...named('top', 'STOP button on top', 'STOP-Taste oben'), state: 'open'},
       {...named('back', 'STOP button at the back', 'STOP-Taste hinten'), state: 'open'},
     ],
-    texts: tx(
-      ['STOP button', 'Press every STOP button once and let go. The mower has to report the emergency stop at once. Then release the emergency stop in the app.', 'No tick: check plug and cable of the button, then try again.'],
-      ['STOP-Taste', 'Jede STOP-Taste einmal drücken und wieder loslassen. Der Mäher muss dabei sofort den Notaus melden. Danach den Notaus in der App aufheben.', 'Kommt kein Haken, prüfe Stecker und Kabel der Taste und versuche es dann erneut.'],
+    texts: over(
+      ROLES.stop,
+      ['STOP button', 'Press every STOP button once and let go. The mower has to report the emergency stop at once. Then release the emergency stop in the app.'],
+      ['STOP-Taste', 'Jede STOP-Taste einmal drücken und wieder loslassen. Der Mäher muss dabei sofort den Notaus melden. Danach den Notaus in der App aufheben.'],
     ),
   }),
   step({
@@ -613,12 +622,13 @@ const TRON_STEPS: Base[] = [
     kind: 'measure',
     start: true,
     auto: true,
+    skippable: false,
     safety: true,
     symbol: 'lift',
     parts: [{...named('front', 'Lift the front by the hood and hold', 'Vorn an der Haube anheben und halten'), state: 'open'}],
     texts: ROLES.lift,
   }),
-  // the wheels turned with the mower jacked up, part by part, then the question which wheel turns (check wheels)
+  // the wheels turned with the rear propped up, part by part, then the question which wheel turns (check wheels)
   step({
     id: 'wheels',
     stage: 'wheels',
@@ -631,10 +641,22 @@ const TRON_STEPS: Base[] = [
     motion: MOTION,
     confirm: [RAISED, HAND_AT_STOP],
     parts: WHEEL_PARTS,
-    texts: tx(
-      ['Wheels', 'Put the mower on a stand under its body, the front not higher than the back. The wheels turn forwards, backwards, both ways round and then only one.', 'Check the plugs of the motors and their direction in the settings of the platform, then try again.'],
-      ['Räder', 'Den Mäher auf einen Bock unter dem Gehäuse stellen, vorn nicht höher als hinten. Die Räder drehen vorwärts, rückwärts, in beide Richtungen und dann nur eines.', 'Stecker der Motoren und ihre Drehrichtung in den Einstellungen der Plattform prüfen, dann wiederholen.'],
-    ),
+    texts: noted(WHEELS, 'If the Tron reports lifting, prop it up another way.', 'Meldet die Tron Anheben, anders aufbocken.'),
+  }),
+  // the blade disc taken off, the motor stopped in six ways (check blade); its first start releases the blade with a restart
+  step({
+    id: 'blade',
+    stage: 'blade',
+    check: 'blade',
+    kind: 'blade',
+    start: true,
+    safety: true,
+    symbol: 'blade',
+    motion: BLADE,
+    confirm: [BLADE_REMOVED, HAND_AT_STOP],
+    parts: parts(BLADE_PARTS),
+    values: BLADE_VALUES.map(([v]) => v),
+    texts: BLADE_TEXTS,
   }),
   // on the ground, part by part: straight on and the turn by themselves, then STOP and the bumper by the user (check ground)
   step({
@@ -655,26 +677,8 @@ const TRON_STEPS: Base[] = [
     ]),
     values: GROUND_VALUES.map(([v]) => v),
     texts: tx(
-      ['Driving on the ground', 'The mower drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP, and at the end slowly against a soft obstacle you hold.', "If the mower does not stop in time, don't let it mow. The values show where it fails; check wheels, braking distance and board."],
-      ['Fahren am Boden', 'Der Mäher fährt etwa 2 m geradeaus und bleibt von selbst stehen, dreht sich nach links und zurück, fährt zurück, bis du STOP drückst, und zum Schluss langsam gegen ein weiches Hindernis, das du hältst.', 'Bleibt der Mäher nicht rechtzeitig stehen: nicht mähen lassen. Die Werte zeigen, wo es hakt; Räder, Bremsweg und Platine prüfen.'],
-    ),
-  }),
-  // the blade disc taken off, the motor stopped in six ways (check blade); its first start releases the blade with a restart
-  step({
-    id: 'blade',
-    stage: 'blade',
-    check: 'blade',
-    kind: 'blade',
-    start: true,
-    safety: true,
-    symbol: 'blade',
-    motion: BLADE,
-    confirm: [BLADE_REMOVED, HAND_AT_STOP],
-    parts: parts(BLADE_PARTS),
-    values: BLADE_VALUES.map(([v]) => v),
-    texts: tx(
-      ['Blade', 'The blade disc is off. The motor starts and is stopped in several ways: switched off, without renewal, without control, then with the STOP button, lifting and the bumper. It has to stand in time each time and must not start again.', "If the motor does not stand in time or starts again, don't let the mower mow; check board and motor."],
-      ['Messer', 'Die Messerscheibe ist ab. Der Motor läuft an und wird auf verschiedene Weise gestoppt: abschalten, ohne Verlängerung, ohne Steuerung, dann mit STOP-Taste, Anheben und Stoßfänger. Er muss jedes Mal rechtzeitig stehen und darf nicht wieder anlaufen.', 'Steht der Motor nicht rechtzeitig oder läuft er wieder an, lass den Mäher nicht mähen und prüfe Platine und Motor.'],
+      ['Driving on the ground', 'The mower drives about 2 m straight on and stops by itself, turns to the left and back, drives back until you press STOP, and at the end slowly against something heavy and padded.', "If the mower does not stop in time, don't let it mow. The values show where it fails; check wheels, braking distance and board. If only the turn differs, the wheels mostly slip: repeat on firm ground or dry, short grass."],
+      ['Fahren am Boden', 'Der Mäher fährt etwa 2 m geradeaus und bleibt von selbst stehen, dreht sich nach links und zurück, fährt zurück, bis du STOP drückst, und zum Schluss langsam gegen etwas Schweres mit Polster.', 'Bleibt der Mäher nicht rechtzeitig stehen, lass ihn nicht mähen. Die Werte zeigen, wo es hakt; prüfe Räder, Bremsweg und Platine. Weicht nur die Drehung ab, rutschen meist die Räder. Wiederhole den Schritt dann auf festem Boden oder trockenem, kurzem Rasen.'],
     ),
   }),
   // every safety step passed: the date and the stand time written, the OS restarted, the lock opens (check summary)
@@ -687,10 +691,10 @@ const TRON_STEPS: Base[] = [
     skippable: false,
     restart: true,
     confirm: [named('seen_myself', 'I saw every safety check on this mower myself', 'Ich habe jede Sicherheitsprüfung an diesem Mäher selbst gesehen')],
-    values: [value('date', 'Date', 'Datum', ''), value('failsafe', 'Stop without control', 'Stopp ohne Steuerung', 's')],
+    values: [value('date', 'Date', 'Datum', ''), value('failsafe', 'Stop without controller', 'Stopp ohne Steuerung', 's')],
     texts: tx(
-      ['Release safety', 'Once every safety check passed, one tap lets the mower drive and mow on its own. MowBite OS restarts once for it.', 'If a check is missing, finish it first. If the tick does not come after the restart, check the device file kept by hand.'],
-      ['Sicherheit freigeben', 'Sind alle Sicherheitsprüfungen bestanden, gibt der Mäher mit einem Tipp das selbstständige Fahren und Mähen frei. Dafür startet MowBite OS einmal neu.', 'Fehlt eine Prüfung, schließe sie zuerst ab. Kommt der Haken nach dem Neustart nicht, prüfe die von Hand gepflegte Gerätedatei.'],
+      ['Release safety', 'Once every safety check passed, one tap lets the mower drive and mow on its own. MowBite OS restarts once for it.', 'If a check is missing, finish it first. If the checkmark does not appear after the restart, check the device file kept by hand.'],
+      ['Sicherheit freigeben', 'Sind alle Sicherheitsprüfungen bestanden, gibt der Mäher mit einem Tipp das selbstständige Fahren und Mähen frei. Dafür startet MowBite OS einmal neu.', 'Fehlt eine Prüfung, schließe sie zuerst ab. Erscheint der Haken nach dem Neustart nicht, prüfe die von Hand gepflegte Gerätedatei.'],
     ),
   }),
   step({
@@ -724,8 +728,8 @@ const TRON_STEPS: Base[] = [
     open: 'ntrip',
     symbol: 'antenna',
     texts: tx(
-      ['Correction data', 'Enter the access to the correction service. The tick comes once correction data arrives.'],
-      ['Korrekturdaten', 'Trage den Zugang zum Korrekturdienst ein. Der Haken kommt, sobald Korrekturdaten ankommen.'],
+      ['Correction data', 'Enter the access to the correction service. The checkmark appears once correction data arrives.', 'Check the access data, the mountpoint and the internet connection of the mower.'],
+      ['Korrekturdaten', 'Trage den Zugang zum Korrekturdienst ein. Der Haken erscheint, sobald Korrekturdaten ankommen.', 'Prüfe die Zugangsdaten, den Mountpoint und die Internetverbindung des Mähers.'],
     ),
   }),
   step({
@@ -766,10 +770,99 @@ const CALIBRATION = step({
   auto: true,
   open: 'calibration',
   texts: tx(
-    ['Calibration drive', 'Do a calibration drive and take its values, or none on purpose. The tick comes with taking them.', 'A new drive or changed values open the step again. It can be skipped.'],
-    ['Kalibrierfahrt', 'Mach eine Kalibrierfahrt und übernimm ihre Werte, oder bewusst keine. Der Haken kommt mit der Übernahme.', 'Eine neue Fahrt oder geänderte Werte öffnen den Schritt wieder. Er kann übersprungen werden.'],
+    ['Calibration drive', 'Do a calibration drive and take its values, or none on purpose. The checkmark appears with taking them.', 'A new drive or changed values open the step again. It can be skipped.'],
+    ['Kalibrierfahrt', 'Mach eine Kalibrierfahrt und übernimm ihre Werte, oder bewusst keine. Der Haken erscheint mit der Übernahme.', 'Eine neue Fahrt oder geänderte Werte öffnen den Schritt wieder. Er kann übersprungen werden.'],
   ),
 });
+
+// what is on the mower (window.mowbiteDemoSizeSteps): the disc of a Tron, the antenna of an NX60i, the body of any other mower
+const SIZE_KEYS: Record<string, string[]> = {
+  disc: ['mower_width'],
+  antenna: ['antenna_x', 'antenna_y'],
+  dimensions: ['robot_width', 'robot_front', 'robot_rear', 'blade_ahead', 'blade_offset'],
+};
+const sizeStep = (id: string, stage: string, symbol: string | null, texts: Base['texts']) => step({id, stage, check: 'geometry', kind: 'confirm', auto: true, open: 'geometry', symbol, texts});
+const DISC = sizeStep('disc', 'device', 'blade', tx(['Blade disc', 'Which disc is installed?'], ['Messerscheibe', 'Welche Scheibe ist montiert?']));
+// the wheels of a Tron (window.mowbiteDemoWheelSets too)
+const WHEEL_SET = step({
+  id: 'wheel_set',
+  stage: 'device',
+  check: 'done_when',
+  kind: 'confirm',
+  auto: true,
+  open: 'wheel_set',
+  symbol: 'wheels',
+  skip_reasons: SKIP.filter((r) => r.id === 'later'),
+  texts: tx(['Wheel set', 'Which wheels are installed?'], ['Radsatz', 'Welche Räder sind montiert?']),
+});
+const ANTENNA = sizeStep(
+  'antenna',
+  'device',
+  'antenna',
+  tx(
+    ['GPS antenna', 'Where is the antenna? Measure from halfway between the drive wheels to the center of the antenna.'],
+    ['GPS-Antenne', 'Wo sitzt die Antenne? Miss ab der Mitte zwischen den Antriebsrädern bis zur Mitte der Antenne.'],
+  ),
+);
+const DIMENSIONS = sizeStep('dimensions', 'device', null, tx(['Check the dimensions', 'Check the dimensions of the mower.'], ['Maße prüfen', 'Prüfe die Maße des Mähers.']));
+// the updates of a Tron before its checks (window.mowbiteDemoUpdateStep)
+const UPDATES = step({
+  id: 'updates',
+  stage: 'device',
+  check: 'done_when',
+  kind: 'confirm',
+  auto: true,
+  open: 'updates',
+  symbol: 'board',
+  skip_reasons: SKIP.filter((r) => r.id === 'later'),
+  texts: tx(
+    ['Install updates', 'For everything to work, the Tron needs MowBite Base and the MowBite Kernel.', 'The mower has to be in the dock and connected to the internet.'],
+    ['Updates installieren', 'Damit alles funktioniert, braucht der Tron MowBite Base und den MowBite Kernel.', 'Der Mäher muss im Dock stehen und mit dem Internet verbunden sein.'],
+  ),
+});
+
+// the dock, and the drive out of it and back (window.mowbiteDemoTrial): ticked by the demo mower's own drives
+const STATION = step({
+  id: 'station',
+  stage: 'station',
+  check: 'done_when',
+  kind: 'confirm',
+  auto: true,
+  open: 'dock',
+  symbol: 'dock',
+  texts: tx(
+    ['Record the dock', 'Drive the mower onto the dock and record the dock. The checkmark appears once it is in the map and the mower is on the contacts.', 'Push the mower straight onto the contacts until it charges, then record the dock. A mower with a dock camera needs it running.'],
+    ['Dock aufnehmen', 'Fahre den Mäher ins Dock und nimm das Dock auf. Der Haken erscheint, sobald es in der Karte steht und der Mäher auf den Kontakten ist.', 'Schiebe den Mäher gerade auf die Kontakte, bis er lädt, und nimm dann das Dock auf. Hat der Mäher eine Dockkamera, muss sie laufen.'],
+  ),
+});
+const TRIAL: Base[] = [
+  step({
+    id: 'dock_test',
+    stage: 'trial',
+    check: 'done_when',
+    kind: 'confirm',
+    auto: true,
+    open: 'dock_test',
+    symbol: 'dock',
+    texts: tx(
+      ['Test docking', 'Let the mower leave the dock, then send it back. The blade spins up too. The checkmark appears when the mower is back on the contacts by itself.', 'If the test fails, record the dock again and repeat.'],
+      ['Andocken testen', 'Lass den Mäher losfahren und schick ihn dann zurück ins Dock. Das Messer läuft dabei an. Der Haken erscheint, wenn der Mäher von selbst wieder auf den Kontakten steht.', 'Schlägt der Test fehl, nimm das Dock neu auf und wiederhole ihn.'],
+    ),
+  }),
+  step({
+    id: 'mow',
+    stage: 'trial',
+    check: 'done_when',
+    kind: 'confirm',
+    auto: true,
+    open: 'mow',
+    symbol: 'blade',
+    texts: tx(
+      ['Trial run', 'Start mowing and let the mower return to the dock. The checkmark appears when it is back on the contacts after mowing.', 'If the mower stops, the app shows why. Then start again.'],
+      ['Probelauf', 'Starte den Mähvorgang und lass den Mäher zum Dock zurückkehren. Der Haken erscheint, wenn er nach dem Mähen wieder auf den Kontakten steht.', 'Bleibt der Mäher stehen, zeigt die App den Grund. Starte danach erneut.'],
+    ),
+  }),
+];
 
 // the emergency stop's reason a step of the check input waits for by its role, or a part of the assignment and of a step
 // by parts by its id
@@ -785,24 +878,138 @@ const PART_S = 90;
 // a step by parts: how long a press may take before the question, and the hold before the release (s)
 const PRESS_S = 8;
 const HOLD_S = 1;
+// from an input to its emergency (ms)
+const INPUT_MS = 40;
 // a step that turns the wheels: each part (ms), the time for the answer which wheel turns and to setup.keep (s)
 const WHEEL_MS = 1200;
 const ANSWER_S = 10;
 const KEEP_S = 1;
 // the question of a part the step saw nothing of (s), and the reasons a failed safety step closes the lock with
-const PRESSED_S = 30;
+const PRESSED_S = 120;
 const CLOSES = ['LIMIT', 'STARTED_AGAIN', 'NO_EMERGENCY', 'WRONG_DIRECTION', 'WRONG_WHEEL', 'NOT_SEEN', 'NO_STANDSTILL'];
 const question = (name: string, en: string[], de: string[], values: Named[]): SetupInput => ({name, type: 'choice', ask: false, advanced: false, value: null, texts: tx(en, de), values});
-const WHEEL = question('wheel', ['Which wheel turns?', 'Only one wheel should turn now. Tell which one turns.'], ['Welches Rad dreht?', 'Jetzt sollte sich nur ein Rad drehen. Gib an, welches sich dreht.'], [
+const WHEEL = question('wheel', ['Which wheel turns?', 'Only one wheel should turn now. Tell which one turns, seen from behind.'], ['Welches Rad dreht?', 'Jetzt sollte sich nur ein Rad drehen. Gib an, welches sich dreht, von hinten gesehen.'], [
   named('left', 'Left wheel', 'Linkes Rad'),
   named('right', 'Right wheel', 'Rechtes Rad'),
   named('both', 'Both', 'Beide'),
   named('none', 'None', 'Keines'),
 ]);
+// the motion sensor moved by hand (demo part Imu), window.mowbiteDemo.set({hand: {nose: 12}}) holds the mower so
+const IMU_TILT = 10;
+const IMU_TURN = 30;
+const IMU: Base = step({
+  id: 'imu',
+  stage: 'inputs',
+  check: 'imu',
+  kind: 'measure',
+  start: true,
+  auto: true,
+  skippable: false,
+  safety: true,
+  symbol: 'board',
+  parts: [
+    {...named('front_up', 'Lift the front', 'Vorn anheben'), state: 'open'},
+    {...named('left_up', 'Lift the left side', 'Linke Seite anheben'), state: 'open'},
+    {
+      ...named('turn_left', 'Turn to the left', 'Nach links drehen'),
+      texts: tx(
+        ['Turn to the left', 'Lift the rear slightly and swing it to the right until the nose points about 30 degrees further to the left.'],
+        ['Nach links drehen', 'Hinten leicht anheben und das Heck nach rechts schwenken, bis die Nase etwa 30 Grad weiter nach links zeigt.'],
+      ),
+      state: 'open',
+    },
+    {
+      ...named('tilt_stop', 'Tilt far until the emergency stop triggers', 'Weit kippen, bis der Notaus auslöst'),
+      texts: tx(
+        ['Tilt far until the emergency stop triggers', 'Lift the front until the mower is clearly tilted (more than 30 degrees). Hold it for 2 to 3 seconds until the emergency stop triggers, then put it down level.'],
+        ['Weit kippen, bis der Notaus auslöst', 'Vorne anheben, bis der Mäher deutlich schräg steht (über 30 Grad). 2 bis 3 Sekunden halten, bis der Notaus auslöst, dann flach abstellen.'],
+      ),
+      state: 'open',
+    },
+  ],
+  values: [
+    value('front_up', 'Lift the front', 'Vorn anheben', 'deg', IMU_TILT),
+    value('left_up', 'Lift the left side', 'Linke Seite anheben', 'deg', IMU_TILT),
+    value('turn_left', 'Turn to the left', 'Nach links drehen', 'deg', IMU_TURN),
+    value('tilt_stop', 'Tilt far until the emergency stop triggers', 'Weit kippen, bis der Notaus auslöst', 'deg'),
+  ],
+  texts: tx(
+    [
+      'Motion sensor',
+      'Tilt and turn the mower by hand as shown. This shows whether the sensor is mounted the right way round. If the emergency stop triggers, put the mower down level and wait: it releases itself after about 3 seconds.',
+      'If a direction is wrong, the sensor is mounted another way than set: check its mounting in the settings of the platform.',
+    ],
+    [
+      'Lagesensor',
+      'Kippe und drehe den Mäher von Hand, wie angezeigt. So zeigt sich, ob der Sensor richtig herum eingebaut ist. Löst dabei der Notaus aus, stelle den Mäher flach ab und warte: Nach etwa 3 Sekunden hebt er sich von selbst auf.',
+      'Stimmt eine Richtung nicht, ist der Sensor anders eingebaut als eingestellt. Prüfe dann die Einbaulage in den Einstellungen der Plattform.',
+    ],
+  ),
+});
+// the safety inputs as MowBite OS checks them, part by part with the time to the emergency (demo part Inputs): on the Tron
+// and on the NX60i
+const input = (id: string, parts: [id: string, en: string[], de: string[]][]): Base =>
+  step({
+    id,
+    stage: 'inputs',
+    check: 'input',
+    kind: 'measure',
+    start: true,
+    auto: true,
+    skippable: false,
+    safety: true,
+    symbol: id,
+    params: {role: id},
+    parts: parts.map(([part, en, de]) => ({id: part, texts: tx(en, de), state: 'open' as const})),
+    values: parts.map(([part, en, de]) => value(part, en[0], de[0], 'ms')),
+    texts: ROLES[id],
+  });
+const wordsOf = ({en, de}: Texts): [string[], string[]] => [[en!.name!, en!.help!], [de!.name!, de!.help!]];
+const TRON_INPUTS = [
+  input('stop', [['top', ...wordsOf(ROLES.stop)]]),
+  input('lift', [['front', ['Lift the front by the hood and hold'], ['Vorn an der Haube anheben und halten']]]),
+  input('bumper', [['left', ...wordsOf(ROLES.bumper_left)], ['right', ...wordsOf(ROLES.bumper_right)]]),
+];
+const NX_INPUTS = [
+  input('stop', [['top', ['STOP on top'], ['STOP oben']], ['rear', ['STOP at the rear'], ['STOP hinten']]]),
+  input('lift', [
+    ['left', ['Lift the left side and hold'], ['Links anheben und halten']],
+    ['right', ['Lift the right side and hold'], ['Rechts anheben und halten']],
+    ['both', ['Lift the front on both sides and hold'], ['Vorn auf beiden Seiten anheben und halten']],
+    [
+      'short',
+      ['Lift the front briefly and put it down at once', 'Lift the front of the mower only briefly and put it down at once. The emergency stop has to trigger.'],
+      ['Vorn kurz anheben und sofort absetzen', 'Hebe den Mäher vorn nur kurz an und setz ihn gleich wieder ab. Der Notaus muss dabei auslösen.'],
+    ],
+  ]),
+  input('bumper', [
+    [
+      'left',
+      ['Bumper, left sensor', 'Press the hood at the middle of the front until the emergency stop triggers. The checkmark appears once you let go.'],
+      ['Stoßfänger, linker Sensor', 'Drücke mittig von vorn auf die Haube, bis der Notaus auslöst. Der Haken erscheint, sobald du loslässt.'],
+    ],
+    [
+      'right',
+      ['Bumper, right sensor', 'Press once more the same way. This time the right sensor counts.'],
+      ['Stoßfänger, rechter Sensor', 'Drücke noch einmal genauso. Diesmal zählt der rechte Sensor.'],
+    ],
+  ]),
+];
 const PRESSED = question('pressed', ['Did you do it?', 'The mower noticed nothing in time. Did you press, lift or tilt as shown?'], ['Hast du es gemacht?', 'Der Mäher hat in der Zeit nichts bemerkt. Hast du gedrückt, angehoben oder gekippt, wie angezeigt?'], [
   named('yes', 'Yes, I did', 'Ja, gemacht'),
   named('no', 'No, not yet', 'Nein, noch nicht'),
 ]);
+// after a press the program released itself it only goes on once asked. LAST: after the last press of stop_moving
+const GO_ON_VALUES = [named('yes', 'Go on', 'Weiter'), named('no', 'Cancel', 'Abbrechen')];
+const GO_ON = question('go_on', ['Go on?', 'The stop is released again. The mower moves again only when you tap Go on.'], ['Weiter?', 'Der Stopp ist wieder gelöst. Der Mäher bewegt sich erst wieder, wenn du auf Weiter tippst.'], GO_ON_VALUES);
+const GO_ON_LAST = question(
+  'go_on',
+  ['Go on?', 'The stop is cleared. Tap Go on once more. Then the mower moves briefly, and the step is done.'],
+  ['Weiter?', 'Der Stopp ist wieder gelöst. Tippe noch einmal auf Weiter. Der Mäher bewegt sich dann kurz, danach ist der Schritt fertig.'],
+  GO_ON_VALUES,
+);
+// the checks that ask it, and say meanwhile that the input is still on
+const ASKS_GO_ON = ['stop_moving', 'blade'];
 // the checks that ask pressed
 const ASKS_PRESSED = ['input', 'imu', 'stop_moving', 'ground', 'blade'];
 const FIRMWARE = '1.4.2';
@@ -921,8 +1128,17 @@ type MeasureRun = {
 // what the program learns from the mower and its host: the mower's state, whether the drivers run, and switching them on
 export interface SetupHost {
   state: () => string;
+  // how the mower is held (demo part Imu)
+  hand?: () => Hand;
   drivers: () => boolean;
   driversOn: () => void;
+  // on the contacts
+  docked?: () => boolean;
+  // whether the user said the size of a key is right (demo part SizeSteps), whether nothing is left to install (UpdateStep)
+  // and whether the user said which wheels are on (WheelSets)
+  sized?: (key: string) => boolean;
+  updated?: () => boolean;
+  wheels?: () => boolean;
 }
 const ALONE: SetupHost = {state: () => 'IDLE', drivers: () => true, driversOn: () => {}};
 
@@ -938,7 +1154,14 @@ export function demoSetup(
   calibration = false,
   host: SetupHost = ALONE,
 ) {
-  const STEPS = [PLATFORM, HARDWARE, ...(assign ? [ASSIGN] : []), ...TRON_STEPS, ...(calibration ? [CALIBRATION] : [])];
+  const trial = demoOn('Trial');
+  // the steps the drive since the dock ticks, and whether it's on its way back
+  let ran: string[] = [];
+  let back = false;
+  const inputs = demoOn('Inputs') ? (demoTron() ? TRON_INPUTS : NX_INPUTS) : TRON_STEPS.filter((s) => s.id === 'stop' || s.id === 'lift');
+  const own = TRON_STEPS.flatMap((s) => (s.id === 'stop' ? inputs : s.id === 'lift' ? (demoOn('Imu') ? [IMU] : []) : [s]));
+  const sizes = demoOn('SizeSteps') ? [...(demoTron() ? [DISC, ...(demoOn('WheelSets') ? [WHEEL_SET] : [])] : [ANTENNA]), DIMENSIONS] : [];
+  const STEPS = [PLATFORM, HARDWARE, ...(assign ? [ASSIGN] : []), ...(demoOn('UpdateStep') ? [UPDATES] : []), ...sizes, ...own, ...(trial ? [STATION] : []), ...(calibration ? [CALIBRATION] : []), ...(trial ? TRIAL : [])];
   const now = () => Date.now() / 1000;
   // window.mowbiteDemoSetupPlatform: 'choice' for a MowBite OS that runs as no mower yet (the step platform alone),
   // 'fixed' for one whose installation set the mower
@@ -984,12 +1207,15 @@ export function demoSetup(
   const forced = () => demoFlags().mowbiteDemoFirmware === 'force';
   const noRuns = () => ({passed: 0, needed: 1, failed: 0, written: null as string | null, runs: [] as MeasureRun[]});
   let owner = noRuns();
-  // the steps window.mowbiteDemoFirmwareFail made fail
+  // the steps window.mowbiteDemoSetupFail made fail
   const failedOnce = new Set<string>();
 
   const wants = (s: Base, part: number) => BIT[s.parts[part]?.id] ?? inputBit(s);
   const locked = (s: Base) => s.needs.some((n) => kept[n].state !== 'ok');
+  // ticked by what the mower knows, whatever was tried
+  const known = (s: Base): boolean | null => (s.check === 'geometry' ? SIZE_KEYS[s.id].every((k) => !!host.sized?.(k)) : s.id === UPDATES.id ? !!host.updated?.() : s.id === WHEEL_SET.id ? !!host.wheels?.() : null);
   const state = (s: Base): StepState => {
+    if (known(s)) return 'ok';
     if (s.check === 'platform') return platform ? 'ok' : 'open';
     // ok while the drivers run, as the OS marks it
     if (s.check === 'hardware' && kept[s.id].state !== 'running') return host.drivers() ? 'ok' : kept[s.id].state === 'ok' ? 'open' : kept[s.id].state;
@@ -1017,12 +1243,12 @@ export function demoSetup(
     return host.state() === 'IDLE' ? [] : [{reason: 'BUSY', message: `The mower is in ${host.state()}`, state: host.state()}];
   };
   // the inputs that have to pass before anything turns (those of the measurement for its own steps), no emergency stop,
-  // and on the ground while the lock is closed the safety steps jacked up
+  // and on the ground while the lock is closed every other safety step
   // the summary: every safety step passed and none of them keeping the lock closed, those skipped named apart
   const gates = (s: Base): Blocked[] => {
     const open = (keep: (x: Base) => boolean) => STEPS.filter((x) => keep(x) && kept[x.id].state !== 'ok').map((x) => x.id);
     const inputs = s.motion ? open((x) => !!inputBit(x) && !!x.firmware === !!s.firmware) : [];
-    const air = s.motion?.wheels && !s.motion.raised && !safety().open ? open((x) => !!x.safety && !!x.motion?.raised) : [];
+    const air = s.motion?.wheels && !s.motion.raised && !safety().open ? open((x) => !!x.safety && !inputBit(x) && !x.firmware && x.id !== s.id) : [];
     const due = s.check === 'summary' ? STEPS.filter((x) => x.safety && (kept[x.id].state !== 'ok' || closed.some((c) => c.step === x.id))).map((x) => x.id) : [];
     const skipped = due.filter((id) => kept[id].state === 'skipped');
     return [
@@ -1035,6 +1261,9 @@ export function demoSetup(
   const blocked = (s: Base): Blocked[] => {
     if (s.check === 'hardware') return kept[s.id].state === 'running' || host.drivers() ? [] : hardwareProblems();
     const bit = inputBit(s);
+    if (run?.id === s.id && s.check === 'imu') return run.phase === 'rest' ? [{reason: 'INPUT_ACTIVE', message: 'The mower is not level'}] : [];
+    if (run?.id === s.id && bit && s.values.length) return run.phase === 'rest' ? [{reason: 'INPUT_ACTIVE', message: `The input ${bit} is still switched`}] : [];
+    if (run?.id === s.id && ASKS_GO_ON.includes(s.check)) return run.phase === 'rest' ? [{reason: 'INPUT_ACTIVE', message: `The input ${wants(s, run.part)} is still switched`}] : [];
     if (run?.id === s.id) return bit && run.phase === 'rest' && latched(bit) ? [{reason: 'EMERGENCY', message: `The emergency ${bit} is still latched`}] : [];
     // one that waits for the restart it asked for
     if (kept[s.id].state === 'running') return [];
@@ -1070,7 +1299,8 @@ export function demoSetup(
     if (!bit) return [];
     const role = roleOf(s);
     const on = latched(bit);
-    const pressed = running && run!.phase === 'rest' ? run!.part - 1 : -1;
+    // an input with its values stays at its part until it is let go of
+    const pressed = running && run!.phase === 'rest' ? run!.part - (s.values.length ? 0 : 1) : -1;
     return s.parts.map((_, i) => {
       const hit = on && i === pressed;
       return {name: `${role}${i + 1}`, role, reason: bit.toLowerCase(), active: hit, assigned: true, held: hit, delay_ms: 0};
@@ -1080,8 +1310,8 @@ export function demoSetup(
   const byParts = (s: Base) => s.check === 'ground' || s.check === 'blade' || s.check === 'stop_moving';
   // how long the running part waits for its input before it asks (s): an input step's part, a press of a step by parts
   const waitS = (s: Base, r: NonNullable<typeof run>) =>
-    inputBit(s) ? PART_S : byParts(s) && r.phase === 'armed' && wants(s, r.part) ? PRESS_S : null;
-  const questions = (s: Base) => [s.check === 'inputs_assign' && ACCEPT, s.check === 'wheels' && WHEEL, ASKS_PRESSED.includes(s.check) && PRESSED].filter((q) => !!q);
+    inputBit(s) || s.check === 'imu' ? PART_S : byParts(s) && r.phase === 'armed' && wants(s, r.part) ? PRESS_S : null;
+  const questions = (s: Base) => [s.check === 'inputs_assign' && ACCEPT, s.check === 'wheels' && WHEEL, ASKS_PRESSED.includes(s.check) && PRESSED, ASKS_GO_ON.includes(s.check) && (run?.id === s.id && run.asking?.input === GO_ON_LAST ? GO_ON_LAST : GO_ON)].filter((q) => !!q);
   // the release writes and restarts only for firmware the driver doesn't know
   const writes = (s: Base) => s.check === 'firmware' && firmwareSource === 'none';
   // as the OS flags a restart: the release on the last run needed for firmware it doesn't know, a step of the
@@ -1189,9 +1419,10 @@ export function demoSetup(
     ...{ok: false, reason: null, message: null, part: null, skip: null, note: null, t: now(), attempt: k.attempt, firmware: s.firmware ? BOARDS : FIRMWARE},
     ...r,
   });
-  // window.mowbiteDemoFirmwareFail: the step of the measurement it names fails once for real
+  // window.mowbiteDemoSetupFail: the step it names fails once for real, with a value out of its bounds
+  const BAD: Record<string, number> = {checksum_errors: 3, status_rate: 3, accuracy: 0.353};
   const failsOnce = (s: Base) => {
-    if (!s.firmware || demoFlags().mowbiteDemoFirmwareFail !== s.id || failedOnce.has(s.id)) return false;
+    if (demoFlags().mowbiteDemoSetupFail !== s.id || failedOnce.has(s.id)) return false;
     failedOnce.add(s.id);
     return true;
   };
@@ -1201,7 +1432,7 @@ export function demoSetup(
     if (ok && failsOnce(s)) {
       const last = s.parts.at(-1)?.id ?? null;
       k.parts = k.parts.map((p) => (p.id === last ? {...p, state: 'failed'} : p));
-      k.values = k.values.map((v) => (v.id === 'checksum_errors' ? {...v, value: 3, ok: false} : v));
+      k.values = k.values.map((v) => (v.id in BAD ? {...v, value: BAD[v.id], ok: false} : v));
       return end(s, false, 'LIMIT', `${s.id}: a value is out of its bounds`, last);
     }
     const rounds = run?.id === s.id ? run.rounds : [];
@@ -1217,6 +1448,11 @@ export function demoSetup(
     if (ok && shown.every(done)) event({type: 'SETUP', what: 'complete', severity: 'info', resume: 'auto'});
     changed();
   }
+
+  // a step the mower ticks by itself
+  const pass = (s: Base) => {
+    if (trial && kept[s.id].state !== 'ok') end(s, true);
+  };
 
   // a step of the measurement ended: kept in the run of now. Failed for real it ends the run; an error of the user, the
   // app or the OS counts, the third for one part ends the run without failing it
@@ -1381,6 +1617,12 @@ export function demoSetup(
     check([asked], values);
     const v = values[asked.name];
     if (v === undefined) throw refuse('INVALID_VALUE', `${asked.name}, while it is asked`);
+    if (asked.name === GO_ON.name) {
+      if (v === 'no') return reopen(s, 'STOPPED', 'The step was stopped');
+      run!.asking = undefined;
+      run!.since = now();
+      return changed();
+    }
     const part = s.parts[run!.part].id;
     const fail = (reason: string, message: string) => {
       k.parts = k.parts.map((p) => (p.id === part ? {...p, state: 'failed'} : p));
@@ -1447,6 +1689,10 @@ export function demoSetup(
     } else if (s.check === 'link' && t - run.since >= AUTO_MS / 1000) {
       k.values = linkValues(true);
       end(s, true);
+    } else if (s.check === 'imu' && !run.asking) {
+      imuPart(s, k, t);
+    } else if (bit && s.values.length && !run.asking) {
+      inputPart(s, k, t);
     } else if (s.check === 'latch') {
       latchPart(s, k, t);
     } else if (s.check === 'position') {
@@ -1507,8 +1753,23 @@ export function demoSetup(
       }
     }
   }
+  // held for a moment: its emergency is released and the next part begins
+  function letGoOf(s: Base, k: Kept, t: number) {
+    const r = run!;
+    if (t - r.since < HOLD_S) return;
+    release();
+    nextPart(k);
+    r.phase = 'armed';
+    r.since = t;
+    const last = r.part >= k.parts.length;
+    if (ASKS_GO_ON.includes(s.check) && !(last && s.check === 'blade')) {
+      r.asking = {input: last && r.round + 1 >= roundsOf(s.params) ? GO_ON_LAST : GO_ON, until: t + PRESSED_S};
+      changed();
+    } else if (last) roundDone(s, k, t);
+    else changed();
+  }
   // a part without an input passes by itself; one with an input counts once pressed, the program releases it after the
-  // hold and the next part begins; nothing pressed in time asks whether it was done
+  // hold and the next part begins, asked first whether to go on (ASKS_GO_ON); nothing pressed in time asks whether it was done
   function partByPart(s: Base, k: Kept, t: number) {
     const r = run!;
     const measured = (part: string) => {
@@ -1517,22 +1778,54 @@ export function demoSetup(
         return m?.part === part ? {...v, value: m.m, ok: true} : v;
       });
     };
+    if (r.phase === 'rest') return letGoOf(s, k, t);
+    // the short move after the last press
+    if (r.part >= s.parts.length) {
+      if (t - r.since >= WHEEL_MS / 1000) roundDone(s, k, t);
+      return;
+    }
     const want = wants(s, r.part);
-    if (r.phase === 'rest') {
-      if (t - r.since < HOLD_S) return;
-      release();
-      nextPart(k);
-      r.phase = 'armed';
-      r.since = t;
-      if (r.part >= k.parts.length) return roundDone(s, k, t);
-    } else if (!want) {
+    if (!want) {
       if (t - r.since < WHEEL_MS / 1000) return;
       measured(s.parts[r.part].id);
       nextPart(k);
       r.since = t;
     } else if (latched(want)) {
       measured(s.parts[r.part].id);
-      k.parts = k.parts.map((p, i) => (i === r.part ? {...p, state: 'ok'} : p));
+      // (one that asks to go on first waits until it's let go of)
+      if (!ASKS_GO_ON.includes(s.check)) k.parts = k.parts.map((p, i) => (i === r.part ? {...p, state: 'ok'} : p));
+      r.phase = 'rest';
+      r.since = t;
+    } else if (t - r.since > waitS(s, r)!) r.asking = {input: PRESSED, until: t + PRESSED_S};
+    else return;
+    changed();
+  }
+  // each move counts from the mower standing level, a turn at once, the last one by the emergency stop
+  function imuPart(s: Base, k: Kept, t: number) {
+    const r = run!;
+    const {nose = 0, left = 0, turn = 0} = host.hand?.() ?? {};
+    const id = s.parts[r.part].id;
+    const tilt = Math.max(Math.abs(nose), Math.abs(left));
+    const angle = {front_up: nose, left_up: left, turn_left: turn}[id] ?? tilt;
+    const [stops, tilted] = [id === 'tilt_stop', latched('TILT')];
+    const was = JSON.stringify([r.phase, k.values]);
+    if (r.phase === 'rest' && (id === 'turn_left' || (stops ? !tilted : tilt < IMU_TILT / 3))) r.phase = 'armed';
+    const done = r.phase === 'armed' && (stops ? tilted : angle >= (id === 'turn_left' ? IMU_TURN : IMU_TILT));
+    if (!stops || done) k.values = k.values.map((v) => (v.id === id ? {...v, value: Math.round(angle * 10) / 10, ok: done || null} : v));
+    if (done) {
+      nextPart(k);
+      r.since = t;
+      r.phase = 'rest';
+      if (r.part >= k.parts.length) return roundDone(s, k, t);
+    } else if (t - r.since > waitS(s, r)!) r.asking = {input: PRESSED, until: t + PRESSED_S};
+    if (r.asking || JSON.stringify([r.phase, k.values]) !== was) changed();
+  }
+  // each counts with its emergency, held for a moment: the program releases it then and the next part begins
+  function inputPart(s: Base, k: Kept, t: number) {
+    const r = run!;
+    if (r.phase === 'rest') return letGoOf(s, k, t);
+    if (latched(inputBit(s)!)) {
+      k.values = k.values.map((v) => (v.id === s.parts[r.part].id ? {...v, value: INPUT_MS, ok: true} : v));
       r.phase = 'rest';
       r.since = t;
     } else if (t - r.since > waitS(s, r)!) r.asking = {input: PRESSED, until: t + PRESSED_S};
@@ -1760,11 +2053,30 @@ export function demoSetup(
       said();
     },
     // the mower's state changed: the step hardware starts only in IDLE
-    stateChanged: () => said(),
+    stateChanged: () => {
+      const s = host.state();
+      if (s === 'UNDOCKING') ran = ['dock_test'];
+      else if (s === 'MOWING') ran.push('mow');
+      else if (s === 'IDLE' && back) {
+        if (host.docked?.()) TRIAL.filter((x) => ran.includes(x.id)).forEach(pass);
+        ran = [];
+      }
+      back = s === 'DOCKING';
+      said();
+    },
+    // a dock recorded, the mower on it
+    dockRecorded: () => pass(STATION),
+    // corrections arrive, as once an access to their service is stored
+    corrected: () => {
+      const s = STEPS.find((x) => x.id === 'ntrip');
+      if (s && !run && kept[s.id].state !== 'ok') end(s, true);
+    },
     // it runs as no mower yet: the state SETUP with the sub state PLATFORM, no actions
     choosing: () => !platform,
     // a step that turns the wheels or the blade runs: the sub state SETUP of IDLE
     driving: () => !!run && !!STEPS.find((x) => x.id === run!.id)?.motion,
+    // the sizes or the updates of the mower changed
+    again: changed,
     retained: (topic: string): [string, string][] | null => (topic === TOPIC.setup ? [[topic, JSON.stringify(setup())]] : null),
     // calibration.apply ticks the step of the calibration drive, a new drive opens it again
     calibrated: (ok: boolean) => {

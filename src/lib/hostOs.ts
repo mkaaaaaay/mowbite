@@ -1,14 +1,15 @@
 import {useSyncExternalStore} from 'react';
 import {clock} from './dates';
-import {isReasonCode, reasonSentence, reasonText} from './events';
-import {isDemo, mowerKey, readMower, readStored, writeMower, writeStored} from './mowers';
+import {connectionNo} from './auth/access';
+import {isReasonCode, reasonSentence, reasonText, type MowerEvent} from './events';
+import {mowerStore, readMower, writeMower} from './mowers';
 import {tr} from './i18n';
-import {brokerHost, topicStore} from './mqttClient';
-import type {Last} from './osUpdate';
-import {RPC, SSH_PASSWORD, TOPIC, USB_MODE_MS, TRON_PLATFORM} from './openmower';
+import {getMqttClient, topicStore} from './mqttClient';
+import type {Last, RebootTimes} from './osUpdate';
+import {RPC, SSH_PASSWORD, TOPIC, REBOOT_MS, TRON_PLATFORM} from './openmower';
 import {callCommand, callRpc, RpcError} from './rpc';
 import {answerError, refusalEvent} from './rpcText';
-import {DEMO_ADDRESS, parseHotspotStatus, type HotspotStatus} from './hotspotRules';
+import {parseHotspotStatus, type HotspotStatus} from './hotspotRules';
 
 // MowBite OS as its host sees it (mowbite/host/status, retained; masterplan 3.5): whether it runs, why it stays off, and
 // starting it again. The host answers while MowBite OS is off too. Only on a mower with MowBite OS, no other has the topic
@@ -38,6 +39,12 @@ export interface SshState {
   enabled: boolean;
   password: boolean;
 }
+// a restart of the mower that failed: when (unix s) and what its system said
+interface Failed {
+  t: number;
+  error: string;
+}
+const REBOOT_TIMES = ['expected_s', 'guide_after_s', 'battery_after_s'] as const;
 export interface HostStatus {
   // false is the host's last will: nothing is known about MowBite OS then
   online: boolean;
@@ -51,24 +58,37 @@ export interface HostStatus {
   // the setup WLAN, opened at the mower after the trial, until when (unix s); null while it's closed
   setup_wifi: {until: number} | null;
   // a restart into the USB mode that didn't happen, from a host that tells it: when and why
-  usb_mode_failed?: {t: number; error: string} | null;
+  usb_mode_failed?: Failed | null;
+  // the start of the mower the host runs in, another one after each restart, and how long one takes (api 144)
+  boot_id?: string;
+  reboot_times?: RebootTimes;
+  // a restart of the whole mower that didn't happen, until the next one
+  reboot_failed?: Failed;
+  // the mower switching itself off (api 146, lib/powerOff): on its way out of the dock first, then off. A try that went
+  // wrong until the next one, with the reason of the drive, null where the switching off itself failed
+  power_off?: {step: 'leaving' | 'off'};
+  power_off_failed?: Failed & {reason: string | null};
   // only from a host that manages ssh, not on an older one or where it says null
   ssh?: SshState;
   // the drivers of the platform run (api 72); an installation leaves them off until the setup's step hardware
   hardware?: boolean;
-  // the mower as a Wi-Fi extender; missing where the host doesn't tell or has no use for it
+  // the mower as a Wi-Fi extender (repeater in the status, api 113); missing where the host doesn't tell or has none
   hotspot?: HotspotStatus;
   // the running kernel and what of the hardware came up under it, only on a Tron (api 100)
   kernel?: {release: string; kind: 'mowbite' | 'vendor'};
   kernel_checks?: Record<string, 'ok' | 'missing'>;
+  // what the mower goes without under the running kernel, with why: {feature: reason}, only on a Tron
+  features_off?: Record<string, string>;
   // the restart into a kernel on test that didn't happen, until the next try
-  kernel_probe_failed?: {t: number; error: string};
+  kernel_probe_failed?: Failed;
 }
 
 export function parseHost(text: string): HostStatus {
   const s = JSON.parse(text);
   const online = s.online === true;
-  const hotspot = online ? parseHotspotStatus(s.hotspot) : null;
+  const hotspot = online ? parseHotspotStatus(s.repeater) : null;
+  const failed = (key: 'usb_mode_failed' | 'reboot_failed' | 'power_off_failed' | 'kernel_probe_failed', more?: object) =>
+    online && Number.isFinite(s[key]?.t) && {[key]: {t: s[key].t, error: String(s[key].error ?? ''), ...more}};
   return {
     online,
     methods: online && Array.isArray(s.methods) ? s.methods : [],
@@ -76,7 +96,12 @@ export function parseHost(text: string): HostStatus {
     trial: online && s.trial === true,
     wifi: online && WIFI_STATES.includes(s.wifi?.state) && typeof s.wifi.ssid === 'string' ? s.wifi : null,
     setup_wifi: online && Number.isFinite(s.setup_wifi?.until) ? {until: s.setup_wifi.until} : null,
-    ...(online && Number.isFinite(s.usb_mode_failed?.t) && {usb_mode_failed: {t: s.usb_mode_failed.t, error: String(s.usb_mode_failed.error ?? '')}}),
+    ...failed('usb_mode_failed'),
+    ...(online && typeof s.boot_id === 'string' && {boot_id: s.boot_id}),
+    ...(online && REBOOT_TIMES.every((k) => Number.isFinite(s.reboot_times?.[k])) && {reboot_times: s.reboot_times}),
+    ...failed('reboot_failed'),
+    ...(online && (s.power_off?.step === 'leaving' || s.power_off?.step === 'off') && {power_off: {step: s.power_off.step}}),
+    ...failed('power_off_failed', {reason: s.power_off_failed?.reason ?? null}),
     ...(online && typeof s.ssh?.enabled === 'boolean' && {ssh: {enabled: s.ssh.enabled, password: s.ssh.password === true}}),
     ...(online && typeof s.hardware === 'boolean' && {hardware: s.hardware}),
     ...(hotspot && {hotspot}),
@@ -88,7 +113,8 @@ export function parseHost(text: string): HostStatus {
       typeof s.kernel_checks === 'object' && {
         kernel_checks: Object.fromEntries(Object.entries(s.kernel_checks).filter(([, v]) => v === 'ok' || v === 'missing')) as Record<string, 'ok' | 'missing'>,
       }),
-    ...(online && Number.isFinite(s.kernel_probe_failed?.t) && {kernel_probe_failed: {t: s.kernel_probe_failed.t, error: String(s.kernel_probe_failed.error ?? '')}}),
+    ...(online && s.features_off && typeof s.features_off === 'object' && Object.keys(s.features_off).length > 0 && {features_off: s.features_off}),
+    ...failed('kernel_probe_failed'),
   };
 }
 
@@ -101,7 +127,14 @@ export const kernelMissing = (h: HostStatus | undefined) =>
     .map(([k]) => (KERNEL_PARTS[k] ? tr(KERNEL_PARTS[k]) : k));
 
 // undefined until the host or its last will was heard
-const host = topicStore<HostStatus | undefined>(TOPIC.hostStatus, undefined, (payload) => parseHost(payload.toString()));
+const host = topicStore<HostStatus | undefined>(TOPIC.hostStatus, undefined, (payload) => {
+  heardOn = connectionNo();
+  return parseHost(payload.toString());
+});
+// the connection it came on: the status before says nothing of what the mower did meanwhile
+let heardOn = -1;
+export const hostNow = () => (getMqttClient().connected && heardOn === connectionNo() ? host.get() : undefined);
+export const onHost = host.subscribe;
 export const useHost = () => useSyncExternalStore(host.subscribe, host.get, host.initial);
 export const useHostOnline = () => useSyncExternalStore(host.subscribe, () => host.get()?.online, () => undefined);
 
@@ -114,7 +147,7 @@ export function offText(os: HostOs): string {
   if (os.revision === null) return tr("MowBite OS isn't installed on this mower.");
   if (os.state === 'stopped') return tr('MowBite OS is stopped.');
   const why = os.reason && reasonText({id: '', t: 0, type: 'HOST_OS', reason: os.reason, ...(os.restarts > 0 && {restarts: os.restarts})});
-  return why ? `${tr("MowBite OS isn't running")}: ${why}.` : `${tr("MowBite OS isn't running")}.`;
+  return why ? `${tr("MowBite OS isn't running")}: ${why.replace(/\.$/, '')}.` : `${tr("MowBite OS isn't running")}.`;
 }
 
 // the mower as far as the restart looks at it
@@ -149,20 +182,8 @@ export const useHostWifiSsid = () =>
   useSyncExternalStore(host.subscribe, () => (host.get()?.wifi?.state === 'connected' ? host.get()!.wifi!.ssid : null), () => null);
 // the drivers of the platform off (api 72): an installation leaves them off until the setup's step hardware
 export const useHardwareOff = () => useSyncExternalStore(host.subscribe, () => host.get()?.hardware === false, () => false);
-// the hotspot as the status tells it, null where it isn't there or not supported: nothing is shown then
+// the extender as the status tells it, null where it isn't there or not supported: nothing is shown then
 export const useHotspot = () => useSyncExternalStore(host.subscribe, () => host.get()?.hotspot ?? null, () => null);
-// the app reaches the mower over the mower's own Wi-Fi: only the broker is open there, not the live view
-export const overHotspot = (hotspot: HotspotStatus | null | undefined, host: string) => !!hotspot?.address && hotspot.address === host;
-const reachedAt = () => (isDemo() ? DEMO_ADDRESS : brokerHost());
-export const useOverHotspot = () =>
-  useSyncExternalStore(
-    host.subscribe,
-    () => {
-      const h = host.get()?.hotspot;
-      return !!h?.address && overHotspot(h, reachedAt());
-    },
-    () => false,
-  );
 export const useSetupWifiUntil = () => useSyncExternalStore(host.subscribe, () => host.get()?.setup_wifi?.until ?? null, () => null);
 
 // the setup WLAN open, in words
@@ -261,19 +282,30 @@ export function hostError(e: unknown): string {
 export const usbModeOffered = (h: HostStatus | undefined, platform: string | null) =>
   hostOffers(h, RPC.hostUsbMode) && (platform === TRON_PLATFORM || !!h?.trial);
 // answered before the restart; never sent again by itself
-export const usbMode = () => callCommand<{rebooting: boolean}>(RPC.hostUsbMode, {}, USB_MODE_MS);
-// the host's reasons that read as an update's in their own words, as they are for this restart
-const USB_REFUSED: Record<string, string> = {
+export const usbMode = () => callCommand<{rebooting: boolean}>(RPC.hostUsbMode, {}, REBOOT_MS);
+// the host's reasons that read as an update's in their own words, as they are for a restart of the mower
+const RESTART_REFUSED: Record<string, string> = {
   BUSY: "the mower is working or MowBite OS is starting, wait until it's idle",
   HOLD: "an update is switching over right now, wait until it's done",
   NO_HOLD: "MowBite OS couldn't stop the mower, try again in a moment",
 };
-// why the host turned it down
-export function usbModeError(e: unknown): string {
+// why the host turned a restart of the mower down, null for anything else that went wrong. own: what only one of them says
+export function restartRefused(e: unknown, own?: (refused: MowerEvent) => string | undefined): string | null {
   const refused = refusalEvent(e);
-  if (!refused?.reason) return answerError(e);
-  const own = USB_REFUSED[refused.reason];
-  return tr('USB mode not started: {reason}', {reason: own ? tr(own) : reasonText(refused)});
+  return refused?.reason ? refusedReason(refused, own?.(refused)) : null;
+}
+const TRIALS = new Set<unknown>(['INSTALL_TRIAL', 'BASE_TRIAL', 'KERNEL_TRIAL']);
+// a system of it on trial holds it
+export const trialText = ({reason, state}: MowerEvent) =>
+  reason === 'BUSY' && TRIALS.has(state) ? "the mower is still testing a new system. Wait until it's done." : undefined;
+// own: what only this restart says of it
+export function refusedReason(refused: MowerEvent, own?: string): string {
+  const text = own ?? RESTART_REFUSED[refused.reason!];
+  return text ? tr(text) : reasonText(refused);
+}
+export function usbModeError(e: unknown): string {
+  const reason = restartRefused(e);
+  return reason === null ? answerError(e) : tr('USB mode not started: {reason}', {reason});
 }
 
 // a restart into the USB mode the host accepted: when (unix s), and whether the mower was seen gone since
@@ -293,31 +325,8 @@ export function usbLeftState(left: UsbLeft | null, h: HostStatus | undefined, co
   return now > usbLeftUntil(left) ? 'stayed' : 'leaving';
 }
 // until when (ms) the mower may still be there after the host's answer
-export const usbLeftUntil = (left: UsbLeft) => left.at * 1000 + USB_MODE_MS;
-const USB_LEFT_KEY = 'usbModeAt';
+export const usbLeftUntil = (left: UsbLeft) => left.at * 1000 + REBOOT_MS;
 // kept on this device for the mower looked at: it can't say itself where it went
-let usbKept: {key: string; left: UsbLeft | null} | null = null;
-const usbHeard = new Set<() => void>();
-function usbLeft(): UsbLeft | null {
-  const key = mowerKey(USB_LEFT_KEY);
-  if (usbKept?.key !== key) {
-    const v = readStored<Partial<UsbLeft>>(key);
-    usbKept = {key, left: v && typeof v.at === 'number' && Number.isFinite(v.at) ? {at: v.at, gone: v.gone === true} : null};
-  }
-  return usbKept.left;
-}
-export function keepUsbLeft(left: UsbLeft | null) {
-  const key = mowerKey(USB_LEFT_KEY);
-  writeStored(key, left);
-  usbKept = {key, left};
-  usbHeard.forEach((l) => l());
-}
-export const useUsbLeft = () =>
-  useSyncExternalStore(
-    (l) => {
-      usbHeard.add(l);
-      return () => void usbHeard.delete(l);
-    },
-    usbLeft,
-    () => null,
-  );
+const usbKept = mowerStore<UsbLeft>('usbModeAt', (v) => (typeof v.at === 'number' && Number.isFinite(v.at) ? {at: v.at, gone: v.gone === true} : null));
+export const keepUsbLeft = usbKept.set;
+export const useUsbLeft = () => useSyncExternalStore(usbKept.subscribe, usbKept.get, () => null);

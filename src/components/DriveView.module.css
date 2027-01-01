@@ -12,19 +12,23 @@
   border: 1px solid var(--card-border);
 }
 
+.map:has([data-tools-left]) {
+  --tools-left: 1;
+}
+
 /* a camera's picture in the map's place: the stick under it instead of on it */
 .onCamera {
   padding-bottom: 164px;
   background: var(--camera-ground);
 }
 
-/* at the top of the map, clear of its buttons on the right: what to do now. under the map's coverage switch while it's
-   there */
+/* at the top of the map, clear of its buttons on the right (or left, MapView): what to do now. under the map's coverage
+   switch while it's there */
 .head {
   position: absolute;
   top: 10px;
-  left: 10px;
-  right: 66px;
+  left: calc(10px + 56px * var(--tools-left, 0));
+  right: calc(66px - 56px * var(--tools-left, 0));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -61,14 +65,14 @@
 }
 
 /* the blade's (i) at the end of what to do now, in the blade's red, room for a finger of at least 32 px */
-.bladeInfo {
+button.bladeInfo {
   color: #ff8a96;
   opacity: 1;
   vertical-align: middle;
   pointer-events: auto;
 }
 
-.bladeInfo::after {
+button.bladeInfo::after {
   inset: -9px;
 }
 
@@ -176,7 +180,7 @@
   box-shadow: 0 0 14px rgba(121, 234, 176, 0.7);
 }
 
-/* in the middle at the bottom: the map's buttons run down its right edge, a tap meant for them mustn't drive */
+/* in the middle at the bottom: the map's buttons run down its edge, a tap meant for them mustn't drive */
 .stick {
   position: absolute;
   left: 50%;
@@ -330,14 +334,6 @@
   cursor: default;
 }
 
-.card .primary {
-  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
-  backdrop-filter: var(--card-blur, none);
-  box-shadow: var(--btn-3d);
-  color: var(--foreground);
-}
-
 .card .warnButton {
   border-color: color-mix(in srgb, var(--warning) 60%, transparent);
   background: color-mix(in srgb, var(--warning) 22%, transparent);
@@ -453,7 +449,8 @@
   overflow: hidden;
 }
 
-.remoteMap > * {
+/* with its element: over the map's own position in whatever order the build joins the files */
+div.remoteMap > * {
   position: absolute;
   left: 0;
   right: 0;
@@ -1058,11 +1055,6 @@
   background: var(--locked-ground);
   color: var(--locked-ink);
   cursor: default;
-}
-
-.remoteButtons .primary {
-  border-color: color-mix(in srgb, var(--accent) 80%, transparent);
-  background: color-mix(in srgb, var(--accent) 45%, rgba(20, 24, 60, 0.45));
 }
 
 .remoteButtons .danger {

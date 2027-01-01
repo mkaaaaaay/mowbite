@@ -37,8 +37,10 @@ test.describe('the choice of the mower', () => {
     // each mower with its drawing, the one MowBite OS gives or the app's, no figure above the list
     await expect(step(page).locator('[data-platform="airseekers_tron"] [data-picture="os"]')).toBeVisible();
     await expect(step(page).locator('[data-platform="yardforce_nx60i"] [data-picture="nx100"]')).toBeVisible();
+    // its button is only there for another one
     const choose = step(page).getByRole('button', {name: 'Choose this mower'});
-    await expect(choose).toBeDisabled();
+    await expect(step(page).getByRole('radio', {name: /YardForce NX60i/})).toBeEnabled();
+    await expect(choose).toHaveCount(0);
     await step(page).getByRole('radio', {name: /YardForce NX60i/}).check();
     await choose.click();
     const sheet = page.getByRole('dialog', {name: 'Choose another mower?'});

@@ -20,7 +20,7 @@ const panel = (props: Partial<ComponentProps<typeof DecorPanel>>) =>
   markup(
     createElement(DecorPanel, {
       areas: [lawn],
-      pin: null,
+      picked: null,
       armed: null,
       canUndo: false,
       canRedo: false,
@@ -75,7 +75,7 @@ describe('decorating under the map', () => {
 
   it('shows the pin picked with its size and direction, no ground under it', () => {
     const bench = pin('b', 'Bench', 2, 2);
-    const html = panel({areas: [lawn, bench], pin: bench});
+    const html = panel({areas: [lawn, bench], picked: bench});
     expect(html).toContain('Swap');
     expect(html).toContain('Another one');
     expect(html).toContain('Remove');
@@ -84,6 +84,17 @@ describe('decorating under the map', () => {
     expect(html).toContain('1.5 m');
     expect(html).toContain('Rotation');
     expect(html).not.toContain('Ground under it');
+  });
+
+  it('shows an obstacle or a way picked with its picture only, nothing to copy or remove', () => {
+    const box: MapArea = {id: 'o', properties: {type: 'obstacle', name: 'Sandpit'}, outline: [{x: 2, y: 2}, {x: 4, y: 2}, {x: 4, y: 4}, {x: 2, y: 4}]};
+    const way: MapArea = {...box, id: 'w', properties: {type: 'nav', name: 'Path'}};
+    for (const picked of [box, way]) {
+      const html = panel({areas: [lawn, box, way], picked});
+      expect(html).toContain('Swap');
+      for (const no of ['Another one', 'Remove', "Only a picture, the mower doesn't avoid it."]) expect(html).not.toContain(no);
+    }
+    expect(panel({areas: [lawn, box], picked: box})).toContain('Ground under it');
   });
 
   it('asks before saving while the mower is out, says what went wrong', () => {
@@ -102,7 +113,7 @@ describe('decorating under the map', () => {
 });
 
 describe('restoring a backup', () => {
-  const restore = (idle: boolean, live: boolean) =>
+  const restore = (idle: boolean, live: boolean, more: Partial<ComponentProps<typeof RestorePanel>> = {}) =>
     markup(
       createElement(RestorePanel, {
         areas: 2,
@@ -117,6 +128,7 @@ describe('restoring a backup', () => {
         onRestore: noop,
         onDisarm: noop,
         onClose: noop,
+        ...more,
       }),
     );
 
@@ -127,6 +139,24 @@ describe('restoring a backup', () => {
     expect(restore(true, false)).toContain("The mower can't be reached right now.");
     expect(restore(true, false)).not.toContain('Only possible while the mower is not busy');
     expect(restore(true, false)).toMatch(/<button[^>]*disabled[^>]*>Restore/);
+  });
+
+  it("doesn't go with one the mower wouldn't take, only why is said", () => {
+    const html = restore(false, true, {blocked: 'Why not.', datumNote: 'Somewhere else.'});
+    expect(html).toContain('Why not.');
+    for (const s of ['Somewhere else.', 'Only possible while the mower is not busy', 'Restoring replaces the map']) expect(html).not.toContain(s);
+    expect(restore(true, true, {blocked: 'Why not.'})).toMatch(/<button[^>]*disabled[^>]*>Restore/);
+  });
+
+  it('offers nothing for the map the mower has now', () => {
+    const html = restore(true, true, {onMower: true, blocked: 'Why not.'});
+    expect(html).toContain('This map is already on the mower.');
+    expect(html).not.toMatch(/Why not|Restor/);
+    expect(html).toContain('Close');
+  });
+
+  it('says what a refusal means below it', () => {
+    expect(restore(true, true, {error: 'Refused', errorHelp: 'Do this.'})).toMatch(/Refused<\/p><p[^>]*>Do this\./);
   });
 });
 

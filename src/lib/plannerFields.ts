@@ -1,5 +1,5 @@
 import {tr} from './i18n';
-import {RECORDED_LOOP} from './recordedLoop';
+import {NO_SIZES, RECORDED_LOOP} from './recordedLoop';
 // How the app shows the MowBite Planner's settings (planner.settings gives value, default, type, range and choices,
 // this adds a name, what it does, a group and how a value is typed in). Settings the planner has but this doesn't
 // know show up with their own name under "More", so a newer planner's settings can be set too. The groups are the
@@ -34,8 +34,44 @@ export const helpOf = (f: Field | undefined, om: boolean): string => (om ? f?.he
 // angle_strategy with none stored: on OpenMower mower_logic sends the angle, MowBite OS sends none and the planner picks
 export const noOwnStrategy = (om: boolean) =>
   om
-    ? {label: 'OpenMower', text: "From the outline's first point, for a recorded area the way you set off."}
-    : {label: "Planner's default", text: 'No setting of its own: the planner picks the direction its usual way.'};
+    ? {label: 'OpenMower', text: "from the outline's first point, for a recorded area the way you set off."}
+    : {label: "Planner's default", text: 'the planner picks the direction.'};
+
+// the settings that do something else with a planner that picks the outline passes and the lane spacing itself
+// (auto_layout), in place of what FIELDS says
+const LAYOUT_FIELDS: Record<string, Partial<Field>> = {
+  lane_spacing_mode: {
+    help: "How far apart the lanes are. The blade mows a little wider, so neighboring lanes overlap. Automatic: the widest spacing allowed, which means fewer lanes and turns.",
+  },
+  lane_spacing_min: {help: 'When the planner picks the lane spacing: lanes are never closer together than this. Empty: half the blade width.'},
+  lane_spacing_max: {
+    help: 'When the planner picks the lane spacing: it uses this spacing, but at most the blade width minus 4 cm. Empty: 85% of the blade width.',
+  },
+  turn_radius: {
+    label: 'Tightest turn radius',
+    help: "Tightest radius for turns, loops, and drives. Wider curves are possible. Where a curve this wide doesn't fit, the mower turns on the spot. Some curves may be tighter, especially with \"Lane by lane\" selected and in the corners of the outline passes. The tighter a curve, the slower the inner wheel turns. At the tightest it stands still or turns backward and tears up the lawn. At half the track width of the drive wheels the inner wheel just stands still, so take a little more.",
+  },
+  turn_on_spot: {
+    label: 'Turn on the spot',
+    help: 'How often the mower turns on the spot. The planner puts turns and drives on the outline passes where possible.',
+    ways: ['Only where needed', 'More often'],
+  },
+  lane_order: {
+    help: 'The order in which lanes are mowed. With "Lane by lane", the mower moves to the next lane over, often in a half-circle tighter than the turn radius you set. With "Skip lanes", there\'s room for wide turns. Either way, all lanes are mowed.',
+    choices: {snake: 'Lane by lane', skip: 'Skip lanes'},
+  },
+};
+type Known = Record<string, {ignored?: unknown}>;
+// clean stripes change nothing with such a planner: no styles, what they set has rows of its own
+export const noStyles = (all: Known) => !!all.auto_layout && (!all.headland_turns || !!all.headland_turns.ignored);
+// with their other names and help only then
+const WITHOUT_STYLES = ['turn_on_spot', 'lane_order'];
+export const layoutField = (key: string, all: Known): Partial<Field> | undefined =>
+  all.auto_layout && (!WITHOUT_STYLES.includes(key) || noStyles(all)) ? LAYOUT_FIELDS[key] : undefined;
+export function fieldOf(key: string, all: Known): Field | undefined {
+  const other = layoutField(key, all);
+  return other && FIELDS[key] ? {...FIELDS[key], ...other} : FIELDS[key];
+}
 
 export const GROUPS: {key: Group; label: string}[] = [
   {key: 'pattern', label: 'Pattern'},
@@ -103,8 +139,8 @@ export const FIELDS: Record<string, Field> = {
   },
   angle_strategy: {
     label: 'Automatic direction',
-    help: "For areas without a mow angle of their own: how the direction of the lanes is worked out. OpenMower: from the outline's first point, for a recorded area the way you set off.",
-    helpOs: 'For areas without a mow angle of their own: how the direction of the lanes is worked out.',
+    help: "For areas without their own mow angle: how the direction of the lanes is worked out. OpenMower: from the outline's first point, for a recorded area the way you set off.",
+    helpOs: 'For areas without their own mow angle: how the direction of the lanes is worked out.',
     group: 'angle',
     choices: {longest_edge: 'Along the longest edge', min_width: 'Across the narrowest width', optimal: 'Fewest lanes and turns'},
     area: true,
@@ -239,7 +275,7 @@ export const FIELDS: Record<string, Field> = {
   },
   turn_radius_auto: {
     label: 'Turn radius automatic',
-    help: 'The planner picks the radius of each turn itself: at least the turn radius, up to twice that where there is room. Only where no other turn fits does it drive a tighter half circle as wide as the lane spacing, instead of turning on the spot.',
+    help: 'The planner picks the radius of each turn itself: at least the turn radius, up to twice that where there is room. Only where no other turn fits does it drive a tighter half-circle as wide as the lane spacing, instead of turning on the spot.',
     group: 'turns',
     area: true,
   },
@@ -304,9 +340,23 @@ export const FIELDS: Record<string, Field> = {
     step: 0.01,
     area: true,
   },
+  blade_over_navigation: {
+    label: 'Blade over paths',
+    help: 'On: When turning, driving around obstacles, or mowing leftovers, the spinning blade may reach over paths (navigation areas) next to the lawn. Edges along paths get cleaner. Off: The blade stays over the lawn. For all areas.',
+    group: 'turns',
+  },
+  // only its choice strip is offered, as a switch of an area (lib/narrowStrip)
+  drive: {
+    label: 'Narrow strip',
+    help: "For a narrow area where the mower can't turn around, such as between two flower beds. On each track, it drives in forward while mowing. Then it slowly backs out along the same track with the blade stopped. It needs room to turn around at one end of the area. The area can be up to 30 m long, with no obstacle in the middle. Pattern, direction, and outline passes don't apply here.",
+    group: 'turns',
+    choices: {strip: 'on'},
+    area: true,
+  },
   back_out: {
     label: 'Back out of dead ends',
-    help: "Where the mower can't turn at the end of a lane, it backs up along its own way to where it can. The body is checked like for any drive. Off: it turns only where it has room for it; where not, the end of the lane stays unmowed. For all areas.",
+    help: "Where the mower can't turn at the end of a lane, it backs up along its own way to where it can. The body is checked like for any drive. The blade keeps running. Off: it turns only where it has room for it; where not, the end of the lane stays unmowed. For all areas.",
+    helpOs: "Where the mower can't turn at the end of a lane, it backs up along its own way to where it can. The body is checked like for any drive. Off: it turns only where it has room for it; where not, the end of the lane stays unmowed. For all areas.",
     group: 'turns',
   },
   body_fit: {
@@ -395,9 +445,9 @@ export const DROPPED_CHOICES: Record<string, string[]> = {fill_pattern: ['auto']
 export const COUNTED = ['angle_steps', 'finished_mows'];
 // not offered on MowBite OS until it's cleared there (masterplan 3.4 F4)
 const NOT_ON_OS = ['skip_lanes'];
-// left out everywhere until the app has a warning for them: the drive (slope and reverse drive backwards), the running
-// blade reaching over navigation areas beside the lawn
-export const HIDDEN = ['drive', 'blade_over_navigation'];
+// not a setting for all areas and in no list: the drive (slope and reverse drive backwards), an area's strip has a
+// switch, and backing out of tight corners
+export const HIDDEN = ['drive', 'back_out_corners'];
 // a setting left out of every menu and list: one of HIDDEN, or one the planner says it goes without (ignored; the planner
 // menu shows the recorded outline pass and backing out anyway, with why)
 export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDEN.includes(key) || !!s?.ignored;
@@ -405,15 +455,25 @@ export const hidden = (key: string, s: {ignored?: unknown} | undefined) => HIDDE
 const BACK_OUT_WHY: [string, string][] = [
   ["OpenMower's FTC drives forwards only", 'OpenMower on this mower drives a plan forward only.'],
   ['planner slic3r', 'Not with the planner "Slic3r (OpenMower)".'],
-  ['no body set', 'The mower dimensions are missing. Enter them under "Mower dimensions".'],
+  ['no body set', NO_SIZES],
   ['MowBite OS: drives forwards only', 'MowBite OS drives forward only for now.'],
 ];
+// how far the spinning blade may reach over a path with blade_over_navigation on: the planner's reach (m) in whole cm,
+// rounded up; a planner without it (before interface 7) gets the warning without a number
+export function bladeReachText(s: {reach?: number} | undefined): string {
+  const reach = s?.reach;
+  if (typeof reach !== 'number' || !(reach > 0))
+    return tr('Careful: where a path borders the lawn, the spinning blade can reach over the path. Update the planner to see the exact distance here.');
+  return tr('Careful: where a path borders the lawn, the spinning blade can reach up to {cm} cm over the path.', {cm: Math.ceil(reach * 100 - 1e-6)});
+}
 export const backOutNote = (reason: string) =>
   tr('Backing out not possible: {reason}', {reason: tr(BACK_OUT_WHY.find(([starts]) => reason.startsWith(starts))?.[1] ?? reason)});
 // in the planner menu at the map (PlannerSimple), the lists for experts leave them out
 export const SIMPLE = [
   'planner',
+  'auto_layout',
   'back_out',
+  'blade_over_navigation',
   'fill_pattern',
   'crosshatch_angle',
   'lane_spacing_mode',
@@ -476,6 +536,7 @@ export function expertKeys(all: Record<string, {settable: boolean; ignored?: unk
       !DROPPED.includes(k) &&
       !RETIRED.includes(k) &&
       !SIMPLE.includes(k) &&
+      !(k === 'lane_order' && noStyles(all)) &&
       !ANGLE_FOR_ALL.includes(k) &&
       (om || !NOT_ON_OS.includes(k)),
   );
@@ -535,8 +596,9 @@ export const STYLE_NOTES: Record<string, string> = {
 };
 
 // the style the settings for all areas make up, null for a mix of their own. A setting the planner doesn't have counts as
-// fitting
-export function styleOf(all: Record<string, {value: unknown}>): string | null {
-  const fits = (by: Record<string, unknown>) => Object.entries(by).every(([k, v]) => !all[k] || all[k].value === v);
+// fitting, one it goes without (ignored) too when it picks the lanes itself
+export function styleOf(all: Record<string, {value: unknown; ignored?: unknown}>): string | null {
+  const counts = (k: string) => !!all[k] && !(all.auto_layout && all[k].ignored);
+  const fits = (by: Record<string, unknown>) => Object.entries(by).every(([k, v]) => !counts(k) || all[k].value === v);
   return Object.keys(STYLES).find((k) => fits(STYLES[k].by)) ?? null;
 }

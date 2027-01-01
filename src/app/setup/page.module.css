@@ -53,11 +53,24 @@
   gap: 20px;
 }
 
+.step {
+  container-type: inline-size;
+}
+
 @media (max-width: 899px) {
   .main[data-view='step'] .head,
   .main[data-view='step'] .overview,
   .main[data-view='overview'] .step {
     display: none;
+  }
+
+  /* a step fills the screen, its buttons stay at the bottom however little it has to say */
+  .main[data-view='step'],
+  .main[data-view='step'] .split,
+  .main[data-view='step'] .step {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
   }
 }
 

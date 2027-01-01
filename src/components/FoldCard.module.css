@@ -1,0 +1,36 @@
+/* the browser's own box between the card and .body hands the card's gap on */
+.card::details-content {
+  gap: inherit;
+}
+
+/* the arrow comes from globals.css, here on the right */
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* the title and, folded, a line on what's inside */
+.title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title small {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.title small.warn {
+  color: var(--warning);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  margin-top: 10px;
+}

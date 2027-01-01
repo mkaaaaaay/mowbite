@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         // the app's own plugins, before the bridge is made in super.onCreate
         registerPlugin(PushPlugin.class);
         registerPlugin(SavePlugin.class);
+        registerPlugin(ScreenPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

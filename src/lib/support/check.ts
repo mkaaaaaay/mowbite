@@ -87,7 +87,8 @@ const SEARCHES: [Kind, (text: string) => boolean][] = [
   ['mac', (t) => /(^|[^0-9a-f:.-])([0-9a-f]{2}([:-])[0-9a-f]{2}(\3[0-9a-f]{2}){4}|(?=[\d.]*[a-f])[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4})($|[^0-9a-f:.-])/i.test(t)],
   ['email', (t) => /(?<![\w.%+-])[\w.%+-]+(@|%40)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/i.test(t)],
   ['place', degreePair],
-  ['place', (t) => /(?<![a-z])(lat|latitude|lon|lng|longitude|datum(_[a-z]+)?)(_[a-z]+)?["'\s:=]{0,4}-?\d{1,3}\.\d{3,}/i.test(t)],
+  // (not the path controller's gains and errors: kp_lat, ki_lon, lat_error)
+  ['place', (t) => /(?<![a-z])(?<!k[pid]_)(lat|latitude|lon|lng|longitude|datum(_[a-z]+)?)(?!_error)(_[a-z]+)?["'\s:=]{0,4}-?\d{1,3}\.\d{3,}/i.test(t)],
 ];
 
 export function finalCheck(parts: readonly {name: string; text: string}[], known: KnownValues): Hit[] {

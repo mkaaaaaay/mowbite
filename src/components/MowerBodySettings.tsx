@@ -2,25 +2,36 @@
 
 import {useRpcMethods} from '@/hooks/useRpcMethods';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
+  bladeSizes,
   BODY_SETTINGS,
   bodyFrom,
   loadPlannerSettings,
   modelOf,
   MOWER_MODELS,
   measuredOutline,
+  modelByOutline,
+  modelChoices,
+  modelLabel,
   num,
+  ONLY_IDLE,
   OUTLINE_LEEWAY,
   grownOutline,
+  JOB_IN_WAY,
   loadGeometry,
+  rereadGeometryOnVersion,
+  osOutline,
   outlineOf,
   outsideLimits,
   plannerOutline,
   saveGeometry,
+  saveWheelSet,
   confirmGeometry,
   unconfirmed,
+  wheelSets,
   savePlannerSettings,
   sizesBody,
   slic3rPlans,
@@ -29,18 +40,23 @@ import {
   type BodySetting,
   type Geometry,
   type MowerSizes,
-  type Outline,
   type PlannerSetting,
 } from '@/lib/mowerBody';
+import {osLook, outlineLook} from '@/lib/mowerLook';
+import type {BodyShown} from '@/lib/mower3d/playBody';
 import {RPC} from '@/lib/openmower';
 import {RpcError} from '@/lib/rpc';
 import {answerError} from '@/lib/rpcText';
 import {useRouter} from 'next/navigation';
 import {saveSettings, settingsStore} from '@/lib/settings';
-import {useEffect, useState, useSyncExternalStore} from 'react';
+import {useEffect, useState, useSyncExternalStore, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
 import local from './MowerBodySettings.module.css';
 import {ANTENNA_LABELS, useAntennaFields} from './AntennaFields';
 import {useJobAsk} from './AskSheet';
+import {BladeDiscSwitch} from './BladeDisc';
+import {WheelSetSwitch} from './WheelSet';
+import SelectField from './SelectField';
 import {MowerSketch} from './MowerSketch';
 
 // The mower's sizes for the MowBite Planner on the mower (planner.settings): it keeps the body clear of the edges in
@@ -69,7 +85,9 @@ export function geometryError(e: unknown): string {
   const range = {what, min: cmText(d.min), max: cmText(d.max)};
   switch (d.reason) {
     case 'BUSY':
-      return tr('The dimensions change only while the mower is idle, not while it records, drives or mows.');
+      return tr(ONLY_IDLE);
+    case 'JOB_OPEN':
+      return tr(JOB_IN_WAY);
     case 'VERSION':
       return tr('The dimensions were changed elsewhere in the meantime, this shows the current values. Save again to keep yours.');
     case 'OUT_OF_RANGE':
@@ -173,12 +191,12 @@ export function NoSizesWarning() {
               l: Math.round((own.front + own.rear) * 100),
             })}
           </span>
-          <button type="button" disabled={state.busy} onClick={() => void take()}>
+          <button type="button" data-flat disabled={state.busy} onClick={() => void take()}>
             {state.busy ? tr('Saving…') : tr('Give these dimensions to the planner')}
           </button>
         </>
       )}
-      <button type="button" onClick={() => router.push('/settings#sizes')}>
+      <button type="button" data-flat onClick={() => router.push('/settings#sizes')}>
         {own ? tr('Or set them in the settings') : tr('Set them in the settings')}
       </button>
       {state.error && <span>{state.error}</span>}
@@ -187,7 +205,16 @@ export function NoSizesWarning() {
   );
 }
 
-export function MowerBodySettings({styles}: {styles: Styles}) {
+// step: as a step of the setup, without its own headline and words. its button saves what's typed and says that the rest
+// is right, it goes into slot. antenna: false with a step of its own for that. onSaved: the sizes the mower has now.
+// figure: what shows the sizes of a mower that's none of the models, null: the sketch
+export function MowerBodySettings({
+  styles,
+  step,
+}: {
+  styles: Styles;
+  step?: {slot: HTMLElement | null; busy: boolean; antenna: boolean; button: string; onSaved: (g: Geometry) => void; figure: ((shown: BodyShown, saved: boolean) => ReactNode) | null};
+}) {
   const settings = usePlannerSettings();
   const app = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
   // MowBite OS: the sizes are its own (robot.geometry), null until read
@@ -201,6 +228,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
   // the body's real contour (robot_outline), from a model; typed sizes go back to the rectangle
   // the measured one, the planner has it 1 cm larger
   const [outline, setOutline] = useState<Outline | null>(() => outlineFrom(source));
+  const [field, setField] = useState<BodySetting | null>(null);
   // the turn radius of the model just picked, saved with the sizes
   const [turn, setTurn] = useState<number | null>(null);
   const {ask, sheet} = useJobAsk();
@@ -226,7 +254,10 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
   const loaded = !!source;
   // the tread of the drive wheels, MowBite OS's own (not to be set)
   const treadText = onOs ? cmText(geo?.settings.wheel_width?.value) : '';
-  const keys = BODY_SETTINGS;
+  // a mower with a choice of blade discs switches between them
+  const discs = onOs ? bladeSizes(geo) : [];
+  const wheels = onOs && wheelSets(geo).length > 0;
+  const keys: readonly BodySetting[] = discs.length ? BODY_SETTINGS.filter((k) => k !== 'mower_width') : BODY_SETTINGS;
   // what the form would make of it: the sketch follows the fields while typing
   const metres = (key: BodySetting) => cmMetres(form[key]);
   const rect = bodyFrom({
@@ -236,9 +267,9 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     styles,
     onOs ? (geo ? {x: num(geo, 'antenna_x') ?? 0, y: num(geo, 'antenna_y') ?? 0} : null) : undefined,
   );
-  const sketch = rect && outline ? {...rect, outline} : rect;
+  const drawn = onOs ? osOutline(geo?.settings ?? {}, metres) : outline;
   // the model whose outline it is, named so a wrong pick shows
-  const outlineModel = outline ? MOWER_MODELS.find((m) => m.outline && JSON.stringify(m.outline) === JSON.stringify(outline)) : undefined;
+  const outlineModel = outline ? modelByOutline(outline) : undefined;
   // the outline the app gave the planner by itself, while the card shows what's stored
   const taken =
     !onOs &&
@@ -247,7 +278,10 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     JSON.stringify(outline) === JSON.stringify(outlineFrom(known)) &&
     JSON.stringify(form) === JSON.stringify(formFrom(known));
   const missing = loaded ? keys.filter((k) => !known[k]) : [];
-  const model = other ? '' : (modelOf(sizesOf(form)) ?? '');
+  // (either disc is the same model)
+  const modelBy = (f: Form) => (discs.length ? discs.map((b) => modelOf({...sizesOf(f), blade: b.value})).find(Boolean) : modelOf(sizesOf(f))) ?? null;
+  const model = other ? '' : (modelBy(form) ?? '');
+  const look = onOs ? osLook(geo, metres, model) : outlineLook(outline);
   // a model with a measured outline, while the rectangle is still in use: offered, not put in on its own
   const offered = !outline && !onOs ? MOWER_MODELS.find((m) => m.key === model && m.outline) : undefined;
   // a planner from before the body check takes robot_width as "the lines are walls": its centre then keeps half the
@@ -276,7 +310,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
 
   // a size not taken: read again for the next try at a newer version, what's typed stays
   const failed = (e: unknown) => {
-    if (e instanceof RpcError && e.data?.reason === 'VERSION') loadGeometry().then(setGeo, () => {});
+    rereadGeometryOnVersion(e, setGeo);
     setState({error: geometryError(e)});
   };
   const save = async (o: Outline | null = outline) => {
@@ -346,7 +380,8 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
       else if (k === 'robot_outline') values[k] = [];
       else reset.push(k);
     }
-    const toOs = Object.keys(values).length > 0 || reset.length > 0;
+    const right = step ? open.filter((k) => !(k in values) && !reset.includes(k)) : [];
+    const toOs = Object.keys(values).length > 0 || reset.length > 0 || right.length > 0;
     if (!toOs && turnChange === null) {
       setState({saved: true});
       return;
@@ -355,8 +390,9 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     setState({busy: true});
     try {
       if (toOs) {
-        const g = await saveGeometry(geo.version, values, reset);
+        const g = await saveGeometry(geo.version, values, reset, right);
         setGeo(g);
+        step?.onSaved(g);
         showStored(g.settings);
         clearAntenna();
       }
@@ -369,7 +405,8 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
   };
 
   // MowBite OS's setup program asks for every size set or confirmed once: confirmed as stored, nothing typed pending
-  const open = onOs ? unconfirmed(geo).filter((k) => k in GEOMETRY_LABELS) : [];
+  // (the disc is asked for by its own question)
+  const open = onOs ? unconfirmed(geo).filter((k) => k in GEOMETRY_LABELS && !(k === 'mower_width' && discs.length) && (step?.antenna !== false || !(k in ANTENNA_LABELS))) : [];
   const openText = open
     .map((k) => {
       const v = geo?.settings[k]?.value;
@@ -381,6 +418,17 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     setState({busy: true});
     try {
       setGeo(await confirmGeometry(geo.version, open));
+      setState({});
+    } catch (e) {
+      failed(e);
+    }
+  };
+
+  const switchTo = async (write: (version: number) => Promise<Geometry>) => {
+    if (!geo) return;
+    setState({busy: true});
+    try {
+      setGeo(await write(geo.version));
       setState({});
     } catch (e) {
       failed(e);
@@ -416,46 +464,62 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
     setTurn(m?.turnRadius ?? null);
     if (!m) return;
     const next = {...form};
-    for (const [field, size] of MODEL_FIELDS) next[field] = cmText(m.sizes[size]);
+    for (const [field, size] of MODEL_FIELDS) if (keys.includes(field)) next[field] = cmText(m.sizes[size]);
     setForm(next);
     if (!onOs) setOutline(m.outline ?? null);
     setState({picked: true});
   };
 
+  // a size as typed, null while it's none
+  const sizeOf = (key: BodySetting) => {
+    const v = keys.includes(key) ? metres(key) : num(geo, key);
+    return v === null || outsideLimits(SIZE_KEY[key], v) ? null : v;
+  };
+  const defaults = BODY_SETTINGS.flatMap((k): [BodySetting, number][] => (typeof known[k]?.default === 'number' ? [[k, known[k].default]] : []));
+  const figure =
+    loaded && !model
+      ? step?.figure?.({sizes: Object.fromEntries(BODY_SETTINGS.map((k) => [k, sizeOf(k)])) as BodyShown['sizes'], examples: Object.fromEntries(defaults), field}, !!state.saved)
+      : null;
+
   return (
-    <section className={styles.card}>
-      <h2>{tr('Mower dimensions')}</h2>
-      <p className={styles.dim}>
-        {tr(
-          'Measured from the middle between the rear drive wheels, the point the mower follows. The planner keeps the body clear of the edges in turns and corners, the map can show the mower at its real size (⚙ on the map, Mower icon, "Real size").',
-        )}
-      </p>
+    <section className={step ? local.step : styles.card}>
+      {figure}
+      {!step && (
+        <>
+          <h2>{tr('Mower dimensions')}</h2>
+          <p className={styles.dim}>
+            {tr('Measured from the middle between the rear drive wheels. The planner uses this to keep the mower away from edges in turns and corners.')}
+          </p>
+        </>
+      )}
       {state.offline && !loaded && <span className={styles.error}>{tr('The mower did not answer.')}</span>}
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
-        <select value={model} onChange={(e) => pick(e.target.value)}>
+        <SelectField title={tr('Model')} value={model} onChange={(e) => pick(e.target.value)}>
           <option value="">{tr('Other mower: enter the dimensions below')}</option>
-          {MOWER_MODELS.map((m) => (
+          {modelChoices(model, modelBy(formFrom(known))).map((m) => (
             <option key={m.key} value={m.key}>
-              {m.label}
+              {modelLabel(m)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
-      {sketch && <MowerSketch body={sketch} antenna={antenna} />}
-      {outline && (
+      {!step && geo && discs.length > 0 && <BladeDiscSwitch geo={geo} busy={!!state.busy} more={wheels} onSwitch={(b) => switchTo((v) => saveGeometry(v, {mower_width: b.value}))} />}
+      {!step && geo && wheels && <WheelSetSwitch geo={geo} busy={!!state.busy} onSwitch={(id) => void switchTo((v) => saveWheelSet(v, id))} />}
+      {rect && !figure && <MowerSketch body={rect} look={look} antenna={antenna} />}
+      {drawn && !figure && (
         <p className={styles.dim}>
           {onOs
             ? tr('The outline MowBite OS has for this mower.')
             : outlineModel
-              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It applies to this model only.' : 'Outline of the {model}, measured {where}. It applies to this model only. Until you have a newer image, the planner on the mower checks the rectangle.', {model: outlineModel.label, where: measuredWhere(outlineModel)})
+              ? tr(known.robot_outline ? 'Outline of the {model} plus 1 cm, measured {where}. It applies to this model only.' : 'Outline of the {model}, measured {where}. It applies to this model only. Until you have a newer image, the planner on the mower checks the rectangle.', {model: modelLabel(outlineModel), where: measuredWhere(outlineModel)})
               : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}
         </p>
       )}
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} disabled={state.busy} onClick={() => void toRectangle()}>
+          <button className={styles.linkButton} data-flat disabled={state.busy} onClick={() => void toRectangle()}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -470,6 +534,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             disabled={state.busy}
             onClick={() => {
               setOutline(offered.outline ?? null);
@@ -490,6 +555,8 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
               placeholder={known[key] ? cmText(known[key].default) || tr('none') : ''}
               disabled={!usable(key)}
               onChange={(e) => set(key, e.target.value)}
+              onFocus={() => setField(key)}
+              onBlur={() => setField(null)}
             />
           </label>
         ))}
@@ -505,17 +572,19 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
         </p>
       )}
       <div className={local.actions}>
-        <button className={styles.pillButton} onClick={() => void save()} disabled={state.busy || !loaded}>
-          {state.busy ? tr('Saving…') : tr('Save')}
-        </button>
-        {state.saved && (
+        {!step && (
+          <button className={styles.pillButton} onClick={() => void save()} disabled={state.busy || !loaded}>
+            {state.busy ? tr('Saving…') : tr('Save')}
+          </button>
+        )}
+        {state.saved && !step && (
           <span className={styles.dim}>
             {outline && !known.robot_outline
               ? tr("Saved, without the outline: the planner on the mower doesn't support outlines yet.")
               : tr('Saved. It applies from the next plan, an interrupted area starts over.')}
           </span>
         )}
-        {state.picked && (
+        {state.picked && !step && (
           <span className={styles.dim}>
             {turnChange !== null
               ? tr('Filled in. Save to keep the dimensions. This sets the turn radius to {cm} cm, which is gentle on the lawn for this mower.', {
@@ -526,7 +595,7 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
         )}
         {state.error && <span className={styles.error}>{state.error}</span>}
       </div>
-      {open.length > 0 && (
+      {open.length > 0 && !step && (
         <div className={local.actions} data-unconfirmed={open.join(' ')}>
           <span className={styles.dim}>{tr('Not confirmed yet: {sizes}', {sizes: openText})}</span>
           <button className={styles.pillButton} onClick={() => void confirm()} disabled={state.busy || JSON.stringify(form) !== JSON.stringify(formFrom(source))}>
@@ -534,7 +603,14 @@ export function MowerBodySettings({styles}: {styles: Styles}) {
           </button>
         </div>
       )}
-      {antennaFields}
+      {step?.antenna !== false && antennaFields}
+      {step?.slot &&
+        createPortal(
+          <button type="button" className={step.button} data-primary disabled={state.busy || step.busy || !loaded} onClick={() => void save()}>
+            {tr('Dimensions are correct')}
+          </button>,
+          step.slot,
+        )}
       {sheet}
     </section>
   );

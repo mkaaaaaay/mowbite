@@ -3,30 +3,21 @@
 // before the request comes back, and per mower under its id.
 
 import type {GardenLife} from '@/components/gardenLife';
+import type {AwayAddress} from './away';
+import {DASHES, isPicture, leastOpacity, lookVars, PALETTES, paletteOf, SIZES, THINGS, thingOf, WIDTHS, type MapThing, type Palette, type ThingKey, type ThingLook} from './mapThings';
 import {mergeChanges} from './mergeChanges';
 import {apiBase, APP_MOWER_SCRIPT, isDemo, leaveRemoved, mowerFetch, readStored, selectedMower, selectedMowerId, writeStored} from './mowers';
 import {isApp} from './native';
 
-export const COLORS = [
-  {key: 'mower', label: 'Mower', value: '#ff1fa3'},
-  {key: 'dock', label: 'Docking station', value: '#2196f3'},
-  {key: 'track', label: 'Track', value: '#ff1fa3'},
-  {key: 'transit', label: 'Driving without the blade', value: '#ff1fa3'},
-  {key: 'mow', label: 'Mowing area', value: '#4caf50'},
-  {key: 'unmowed', label: 'Mowing area, not mowed', value: '#ffb300'},
-  {key: 'nav', label: 'Navigation area', value: '#29b6f6'},
-  {key: 'obstacle', label: 'Obstacle', value: '#ef5350'},
-  {key: 'decor', label: 'Decoration', value: '#a1887f'},
-  {key: 'draft', label: 'Draft', value: '#888888'},
-  {key: 'selected', label: 'Selected area', value: '#ff1fa3'},
-  {key: 'vertex', label: 'Outline points', value: '#2196f3'},
-  {key: 'stripes', label: 'Mowing plan', value: '#ff1fa3'},
-  {key: 'body', label: 'Mower outline', value: '#ff1fa3'},
-  {key: 'swath', label: 'Cut width', value: '#ffffff'},
-  {key: 'edge', label: 'Real edges', value: '#c5e1a5'},
-] as const;
+type MapColor = {key: ThingKey; value: string; from?: ThingKey};
+const COLORS: readonly (MapColor & Pick<MapThing, 'kind' | 'width'>)[] = THINGS;
 
-export type ColorKey = (typeof COLORS)[number]['key'];
+// a map color with the ones the user picked, and what it is without its own one
+export const colorOf = ({key, value, from}: MapColor, own: Settings['colors'] = {}): string => own[key] ?? (from && own[from]) ?? value;
+export const defaultColor = (key: ThingKey): string => thingOf(key).value;
+// the garden style has colors of its own for lines and points, one picked by the user goes before them (--own-…). its
+// areas are pictures: a color picked for one of them doesn't get there through what takes it over
+const gardenFrom = ({from}: MapColor) => (from && !isPicture(thingOf(from)) ? from : undefined);
 
 // another mower running MowBite, the app can switch to it
 export interface OtherMower {
@@ -36,15 +27,27 @@ export interface OtherMower {
   appPort?: number; // MowBite's, without one mowers' appPort has it
   wsPort?: number; // OpenMower's mqtt websocket, 9001
   prefix?: string;
+  // for away from home (lib/away)
+  away?: AwayAddress;
+  // one the app had entered there itself and the owner took out, it isn't entered again
+  noAway?: string;
 }
 
 export interface Settings {
-  colors?: Partial<Record<ColorKey, string>>;
+  colors?: Partial<Record<ThingKey, string>>;
+  // the world of colors under them
+  palette?: Palette;
+  // how they're drawn besides, on the map and in its settings (lib/mapThings)
+  mapThings?: Partial<Record<ThingKey, ThingLook>>;
   // sizes are factors, 1 = default
-  icons?: {mower?: string; dock?: string; mowerSize?: number; dockSize?: number; mowerRealSize?: boolean};
+  // dockRealSize: without it a dock drawn as a station from above is at its real size, not smaller than the size set
+  icons?: {mower?: string; dock?: string; mowerSize?: number; dockSize?: number; mowerRealSize?: boolean; dockRealSize?: boolean};
   // map on the dashboard: only while driving (default) or always; hidden: what the status card leaves out (lib/dashboard);
-  // camera: a camera's picture on it, off unless switched on (it streams while the dashboard is open)
-  dashboard?: {map?: 'auto' | 'always'; hidden?: string[]; camera?: boolean};
+  // camera: a camera's picture on it, off unless switched on (it streams while the dashboard is open);
+  // model: the status card with the 3D model, temps3d: the temperatures shown at it. hidden3d: what the 3D view leaves out (lib/mower3d/parts), sun3d,
+  // weather3d and logo3d: the light, the weather and the maker's logo in both, on unless switched off;
+  // realMap: its map drawn realistic, off unless switched on
+  dashboard?: {map?: 'auto' | 'always'; hidden?: string[]; camera?: boolean; model?: boolean; temps3d?: string[]; hidden3d?: string[]; sun3d?: boolean; weather3d?: boolean; logo3d?: boolean; realMap?: boolean};
   // weather on the dashboard from open-meteo, off unless switched on (it sends the rough position there)
   weather?: boolean;
   // the strip of grass along the bottom, on unless switched off
@@ -81,6 +84,12 @@ export interface Settings {
   // stays with the rectangle instead, autoOutline is the model whose outline the app gave the MowBite Planner by itself
   keepRectangle?: boolean;
   autoOutline?: string;
+  // the note that the planner picks the passes and the lane spacing since an update was read (lib/plannerNews)
+  layoutNoted?: boolean;
+  // the offer of the dashboard in 3D was answered, or the model switched (lib/modelNews)
+  modelNoted?: boolean;
+  // the same for the realistic map
+  mapNoted?: boolean;
   // after every finished mow the container asks the MowBite Planner what the track left unmowed and mows that right
   // away when it's at least min m² (docker/scheduler.sh), off unless switched on
   // tz and pos: the time zone and the place for "not in the dark", for the container without a schedule saved
@@ -121,9 +130,17 @@ function load(): Settings {
   return current;
 }
 
-export function applyColors(colors: Settings['colors'] = {}) {
+// the css variables the map is drawn with
+export function applyLooks({colors, palette, mapThings}: Pick<Settings, 'colors' | 'palette' | 'mapThings'>) {
   const root = document.documentElement.style;
-  for (const c of COLORS) root.setProperty(`--c-${c.key}`, colors[c.key] ?? c.value);
+  const world = paletteOf(palette);
+  for (const c of COLORS) {
+    const its = world[c.key];
+    root.setProperty(`--c-${c.key}`, colorOf(thingOf(c.key, palette), colors));
+    // (an empty one takes it out)
+    root.setProperty(`--own-${c.key}`, colors?.[c.key] ?? its?.value ?? colors?.[gardenFrom(c) ?? c.key] ?? '');
+    for (const [name, value] of Object.entries(lookVars(c, mapThings?.[c.key], its?.opacity))) root.setProperty(`--${name}-${c.key}`, value);
+  }
 }
 
 // what this page changed of a part goes on top of what's kept there now, another tab's save meanwhile stays
@@ -141,7 +158,7 @@ function setLocal(next: Settings) {
       keepBefore();
     }
   } catch {}
-  applyColors(next.colors);
+  applyLooks(next);
   listeners.forEach((l) => l());
 }
 
@@ -332,10 +349,23 @@ const pushNow = () => {
   saveTimer = undefined;
   saving = sent(saving.then(() => pushAll(load())));
 };
-// the camera's picture on the dashboard on or off
-export function showDashCamera(on: boolean) {
+// what the dashboard's news offer (lib/modelNews) by its switch, and the note that it was answered
+export const NOTED = {model: 'modelNoted', realMap: 'mapNoted'} as const;
+// a change to what the dashboard and the 3D view show
+export function saveDashboard(change: NonNullable<Settings['dashboard']>) {
   const cur = settingsStore.snapshot();
-  saveSettings({...cur, dashboard: {...cur.dashboard, camera: on}});
+  const noted = Object.entries(NOTED).flatMap(([key, note]) => (key in change ? [[note, true]] : []));
+  saveSettings({...cur, dashboard: {...cur.dashboard, ...change}, ...Object.fromEntries(noted)});
+}
+// the areas' pictures are drawn somewhere: in the garden style, or on the dashboard's realistic map
+export const drawsPictures = ({mapStyle, dashboard}: Settings) => mapStyle === 'garden' || !!dashboard?.realMap;
+// a list of keys with this one in it or not
+export const listWith = (list: readonly string[] | undefined, key: string, has: boolean) => [...(list ?? []).filter((k) => k !== key), ...(has ? [key] : [])];
+// a value on the dashboard, and switching it. atModel: a temperature at the 3D model, off there until it's picked
+export const onDash = ({dashboard}: Settings, key: string, atModel: boolean) => (atModel ? !!dashboard?.temps3d?.includes(key) : !dashboard?.hidden?.includes(key));
+export function showOnDash(key: string, on: boolean, atModel: boolean) {
+  const {temps3d, hidden} = settingsStore.snapshot().dashboard ?? {};
+  saveDashboard(atModel ? {temps3d: listWith(temps3d, key, on)} : {hidden: listWith(hidden, key, !on)});
 }
 
 export function saveSettings(next: Settings) {
@@ -359,14 +389,21 @@ export const LOOK_KEYS = ['looks', 'lookVariants', 'lookSizes', 'lookTurns', 'lo
 export type LookKey = (typeof LOOK_KEYS)[number];
 
 // what belongs to one mower and its map: its sizes, its and its dock's icons, how its map is drawn and the pictures of
-// its areas, its leftovers (its container reads them)
-export const MOWER_KEYS = ['mower', 'icons', 'keepRectangle', 'autoOutline', 'leftovers', 'mapStyle', 'garden', ...LOOK_KEYS] as const;
-// a mower's part of an app's setting: where its aerial imagery is moved to, the values its dashboard leaves out and
-// whether it shows its camera
+// its areas, its leftovers (its container reads them), the notes about its planner, its 3D model and its realistic map read
+export const MOWER_KEYS = ['mower', 'icons', 'keepRectangle', 'autoOutline', 'layoutNoted', ...Object.values(NOTED), 'leftovers', 'mapStyle', 'garden', ...LOOK_KEYS] as const;
+// a mower's part of an app's setting: where its aerial imagery is moved to, the values its dashboard leaves out,
+// whether it shows its camera, and its 3D view
 const MOWER_PARTS = [
   ['imagery', 'offsets'],
   ['dashboard', 'hidden'],
   ['dashboard', 'camera'],
+  ['dashboard', 'model'],
+  ['dashboard', 'temps3d'],
+  ['dashboard', 'hidden3d'],
+  ['dashboard', 'sun3d'],
+  ['dashboard', 'weather3d'],
+  ['dashboard', 'logo3d'],
+  ['dashboard', 'realMap'],
 ] as const;
 
 // the settings of the app from a, the ones of a mower from b
@@ -429,10 +466,18 @@ export function dropLooks(ids: readonly string[]) {
   if (next !== now) saveSettings(next);
 }
 
-// inline in <head>: sets the color variables before anything is drawn, so saved colors don't flash. in the app they're the
-// mower's own (load), its bridge is there before this runs. (built when asked, mowers and settings import each other)
-export const colorBootScript = () => `try{var s=JSON.parse(localStorage.getItem('${STORAGE_KEY}')||'null');\
+// inline in <head>: sets the map's css variables (applyLooks) before anything is drawn, so saved ones don't flash. in the
+// app they're the mower's own (load), its bridge is there before this runs. (built when asked, mowers and settings import
+// each other)
+export const colorBootScript = () => `var c={},t={},q={},P=${JSON.stringify(Object.fromEntries(PALETTES.map((p) => [p.key, p.things])))},W=${JSON.stringify(WIDTHS)},S=${JSON.stringify(SIZES)},D=${JSON.stringify(DASHES)},\
+d=${JSON.stringify(COLORS.map((c) => ({key: c.key, value: c.value, from: c.from, garden: gardenFrom(c), width: c.width ?? 1, least: leastOpacity(c)})))};\
+try{var s=JSON.parse(localStorage.getItem('${STORAGE_KEY}')||'null');\
 if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){${APP_MOWER_SCRIPT}\
-s=JSON.parse(localStorage.getItem('${ownKey('')}'+m)||'null')||s}var c=(s&&s.colors)||{},d=${JSON.stringify(
-  Object.fromEntries(COLORS.map((c) => [c.key, c.value])),
-)};for(var k in d)document.documentElement.style.setProperty('--c-'+k,c[k]||d[k])}catch(e){}`;
+s=JSON.parse(localStorage.getItem('${ownKey('')}'+m)||'null')||s}c=(s&&s.colors)||{};t=(s&&s.mapThings)||{};q=P[s&&s.palette]||{}}catch(e){}\
+d.forEach(function(x){var r=document.documentElement.style,l=t[x.key]||{},p=D[l.dash],y=q[x.key]||{},o=typeof l.opacity=='number'?l.opacity:y.opacity,\
+v=function(n,z){if(z)r.setProperty('--'+n+'-'+x.key,z)};\
+v('c',c[x.key]||c[x.from]||y.value||(q[x.from]||{}).value||x.value);v('own',c[x.key]||y.value||c[x.garden]);\
+v('w',W[l.width]&&W[l.width]*x.width+'px');\
+v('d',p&&p.pattern.replace(/W/g,'var(--w-'+x.key+', '+x.width+'px)'));v('l',p&&p.cap);\
+v('s',S[l.size]&&'scale('+S[l.size]+')');\
+v('o',o!==undefined&&String(Math.min(1,Math.max(x.least,o))))});`;

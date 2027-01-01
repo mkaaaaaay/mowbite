@@ -1,18 +1,153 @@
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+/* the switch for all of it, a finger's height without the card growing by it. with its element: over the line's own in
+   whatever order the build joins the files */
+label.power {
+  min-height: var(--tap);
+  margin: -8px 0;
+  padding: 8px 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
 }
 
 .row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  font-size: 14px;
 }
 
-.row input {
+/* a button on its own in a column */
+.start {
+  align-self: flex-start;
+}
+
+/* the three steps to the messages through ntfy */
+.steps {
+  counter-reset: step;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.steps > li {
+  counter-increment: step;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 0 13px 38px;
+}
+
+.steps > li + li {
+  border-top: 1px solid var(--card-border);
+}
+
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 11px;
+  left: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+
+.steps h3,
+.folds h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* the way into ntfy's app, the main button of its step */
+.open {
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 15px;
+  text-align: center;
+}
+
+/* the topic or the server whole and to copy */
+.whole {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 11px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+}
+
+.whole code {
   flex: 1;
   min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.copy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.link {
+  overflow-wrap: anywhere;
+}
+
+/* what's seldom changed, a line each that opens up */
+.folds {
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+
+.fold + .fold {
+  border-top: 1px solid var(--card-border);
+}
+
+.fold > summary {
+  padding: 11px 0;
+}
+
+.fold > div {
+  gap: 10px;
+  margin-top: 0;
+  padding-bottom: 14px;
+}
+
+/* a field with what came of it, the server and the token together */
+.field,
+.access {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.access {
+  gap: 10px;
+}
+
+.label {
+  margin-bottom: -6px;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 
 .sub {
@@ -96,13 +231,3 @@
   font-size: 14px;
 }
 
-/* the topic in the app, folded: it's for other devices there */
-.more > summary {
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.more > * + * {
-  margin-top: 10px;
-}

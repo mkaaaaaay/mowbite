@@ -111,7 +111,7 @@ export const DEMO_PARAMS: Record<string, number | boolean> = {
   '/mower_logic/rain_mode': 2,
   '/mower_logic/rain_delay_minutes': 30,
   '/mower_logic/rain_check_seconds': 20,
-  '/mower_logic/automatic_mode': 0,
+  [PARAM.automaticMode]: 0,
   '/mower_logic/docking_distance': 2,
   '/mower_logic/docking_retry_count': 4,
   '/mower_logic/undock_distance': 1.4,
@@ -121,7 +121,7 @@ export const DEMO_PARAMS: Record<string, number | boolean> = {
   '/ll/services/gps/datum_long': 13.4035,
 };
 
-const sensor = (
+export const sensor = (
   id: string,
   name: string,
   what: string,

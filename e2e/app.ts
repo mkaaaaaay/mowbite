@@ -1,6 +1,8 @@
-import type {DemoPart} from '@/lib/demo/flags';
+import {DEMO_MOWER_ID, type DemoPart} from '@/lib/demo/flags';
 import type {World} from '@/lib/demo/world';
-import {expect, test as base, type Page} from '@playwright/test';
+import {isSoftware} from '@/lib/mower3d/context';
+import {expect, test as base, type Locator, type Page} from '@playwright/test';
+import {generate, parser, type Packet} from 'mqtt-packet';
 
 // With E2E_URL the tests go to a MowBite with a mower or a simulator, else to the built app with the demo mower
 export const SIM = !!process.env.E2E_URL;
@@ -37,16 +39,24 @@ const setFlag = ([name, value]: readonly [string, unknown]) => void ((window as 
 export const demoFlag = (page: Page, name: string, value: unknown) => page.addInitScript(setFlag, [name, value] as const);
 export const demoFlagNow = (page: Page, name: string, value: unknown) => page.evaluate(setFlag, [name, value] as const);
 
+// the note about the login, as said before
+export const noLoginNote = (page: Page) => page.addInitScript((id) => localStorage.setItem(`mowbite.loginNote.${id}`, 'true'), DEMO_MOWER_ID);
+
 // the demo mower as the app reaches it (lib/demo/client): what it has on a topic now, and a call to it like another phone
 // would make one
-type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'stick' | 'emergency' | 'refuseReset' | 'cameras' | 'set' | 'inspect'> & {drop: () => void};
+export type DemoMower = Pick<World, 'retained' | 'published' | 'ahead' | 'stick' | 'emergency' | 'refuseReset' | 'cameras' | 'set' | 'remote' | 'inspect'> & {drop: () => void; back: () => void};
 export const demoHas = async <T>(page: Page, topic: string): Promise<T> => {
   await page.waitForFunction(() => 'mowbiteDemo' in window);
   return page.evaluate((t) => JSON.parse((window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.retained(t)[0][1]), topic);
 };
 
-// the demo mower's state now
+// what the app says where something only works at home
+export const HOME_ONLY = "This only works while you're connected to the mower at home.";
+
+// the demo mower's emergency stop (0 or 1), its state now, and its parameters
+export const demoStopped = async (page: Page) => (await demoHas<{emergency: number}>(page, 'robot_state/json')).emergency;
 export const demoState = async (page: Page) => (await demoHas<{current_state: string}>(page, 'robot_state/json')).current_state;
+export const demoParams = (page: Page) => demoHas<Record<string, unknown>>(page, 'params/json');
 // it's out mowing when the demo opens: sent home, and the way there driven at once
 // the blade by hand in recording mode: on takes two taps, the second counts after a moment
 export async function bladeOn(page: Page, say: (text: string) => string = (text) => text) {
@@ -66,6 +76,13 @@ export async function demoDocked(page: Page) {
   });
   await expect.poll(() => demoState(page)).toBe('IDLE');
 }
+// the demo as a mower with MowBite OS and its host, as the platform named, idle on its station
+export async function demoPlatform(page: Page, platform: string, path: string, ...parts: DemoPart[]) {
+  await demoWith(page, 'Os', 'Host', ...parts);
+  await demoFlag(page, 'mowbiteDemoPlatform', platform);
+  await page.goto(path);
+  await demoDocked(page);
+}
 // an action as another phone would send it
 export const demoAction = (page: Page, action: string) =>
   page.evaluate((a) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.published('action', a), action);
@@ -75,8 +92,11 @@ export const demoEmergency = (page: Page, reasons?: string[]) =>
 // a reset turned down the way MowBite OS does it (EMERGENCY_RESET_REFUSED with these fields), null lets it go again
 export const demoRefuseReset = (page: Page, why: Record<string, unknown> | null) =>
   page.evaluate((w) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.refuseReset(w), why);
-// the connection to the demo mower lost, for good
+// one it turns down, as MowBite OS says it
+export const STILL_TILTED = {reason: 'STILL_TILTED', angle: 34.4, limit: 26, severity: 'warning', resume: 'user', message: 'still tilted by 34 deg'};
+// the connection to the demo mower lost, and back
 export const demoDrop = (page: Page) => page.evaluate(() => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.drop());
+export const demoBack = (page: Page) => page.evaluate(() => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.back());
 // what goes on around the demo mower (World.set), e.g. the receiver's accuracy
 export const demoAround = (page: Page, change: Parameters<World['set']>[0]) =>
   page.evaluate((c) => (window as unknown as {mowbiteDemo: DemoMower}).mowbiteDemo.set(c), change);
@@ -101,11 +121,41 @@ export const visibleAreas = (page: Page) => page.locator('polygon[data-area]:vis
 // (the visible one: on a phone the logo, also a link to the overview, isn't shown)
 export const tab = (page: Page, path: string) => page.locator(`nav a[href="${path === '/' ? '/' : `${path}/`}"]:visible`).first();
 
+// to a group of the settings within the app: loading a page anew starts the demo mower over, what was changed is gone
+export async function settings(page: Page, group: string) {
+  await tab(page, '/settings').click();
+  await expect(page.getByRole('heading', {level: 1, name: 'Settings'})).toBeVisible();
+  await page.evaluate((h) => (window.location.hash = h), group);
+  await expect(page.locator(`details#${group}`)).toHaveAttribute('open', '');
+}
+
 export async function openMap(page: Page) {
   await page.goto('/');
   await tab(page, '/map').click();
   await expect(page).toHaveURL(/\/map\/?$/);
   await expect(visibleAreas(page).first()).toBeVisible();
+}
+
+// the layers of the map open, and one of their groups in them
+export async function openLayers(page: Page, group?: string) {
+  const layers = page.getByRole('group', {name: 'Layers', exact: true});
+  if (!(await layers.isVisible())) await page.getByRole('button', {name: 'Layers'}).first().click();
+  if (!group) return layers;
+  const head = layers.getByRole('button', {name: group, exact: true}).and(page.locator('[aria-expanded]'));
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  return layers.getByRole('group', {name: group, exact: true});
+}
+
+// a step of the setup that passed stays open like after a touch, on a slow machine the next one opens before a test looks again
+export const stepsStay = (page: Page) =>
+  page.addInitScript(() => {
+    setInterval(() => document.querySelector('main[data-view]')?.dispatchEvent(new Event('pointerdown', {bubbles: true})), 200);
+  });
+
+// in the dock without a job, saving the map asks nothing about one then
+export async function demoNoJob(page: Page) {
+  await demoDocked(page);
+  await demoAction(page, 'mower_logic:idle/reset_job');
 }
 
 // a point on the map in the biggest mowing area, away from the buttons on the map and from what lies on the lawn (by its
@@ -141,6 +191,24 @@ export function lawnPoint(page: Page): Promise<{x: number; y: number}> {
   });
 }
 
+// a free spot on an area of this kind, the biggest one in view: its middle or a point of its outline
+export const areaPoint = (page: Page, kind: string, corner = false) =>
+  page.evaluate(([kind, corner]) => {
+    const free = (p: {x: number; y: number}) => document.elementFromPoint(p.x, p.y)?.closest('svg, [class*="sheet"]') != null;
+    const spots = [...document.querySelectorAll<SVGPolygonElement>('polygon[data-area]')]
+      .filter((p) => (p.getAttribute('class') ?? '').includes(`${kind}Area`) && p.getBoundingClientRect().width > 0)
+      .sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height)
+      .map((p) => {
+        const r = p.getBoundingClientRect();
+        const q = corner ? p.points[0] : null;
+        const at = q ? q.matrixTransform(p.getScreenCTM()!) : {x: r.left + r.width / 2, y: r.top + r.height / 2};
+        return {x: at.x, y: at.y};
+      });
+    const spot = spots.find(free);
+    if (!spot) throw new Error(`no ${kind} in view`);
+    return spot;
+  }, [kind, corner] as const);
+
 // the points of the area being edited on the screen, the ones a finger can reach first (not under a bar on the map),
 // nearest the middle of the map first
 export const handles = (page: Page) =>
@@ -161,6 +229,33 @@ export const handles = (page: Page) =>
 // the outline of the area being edited, to see whether it moved
 export const pickedOutline = (page: Page) =>
   page.evaluate(() => [...document.querySelectorAll('polygon')].find((p) => /selected\b|selected_/.test(p.getAttribute('class') ?? '') && p.getBoundingClientRect().width > 0)?.getAttribute('points') ?? '');
+
+// several fingers by their numbers (playwright's touchscreen has one and only taps): down at a spot, moved, up again
+export async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  const on = new Map<number, {x: number; y: number}>();
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', ids: number[]) =>
+    cdp.send('Input.dispatchTouchEvent', {type, touchPoints: ids.map((id) => ({...on.get(id)!, id, radiusX: 4, radiusY: 4}))});
+  return {
+    async down(id: number, at: {x: number; y: number}) {
+      on.set(id, at);
+      await send('touchStart', [...on.keys()]);
+    },
+    async move(id: number, to: {x: number; y: number}) {
+      on.set(id, to);
+      await send('touchMove', [...on.keys()]);
+    },
+    async up(id: number) {
+      // (the last one ends with none left, before that the one that goes is named)
+      await send('touchEnd', on.size > 1 ? [id] : []);
+      on.delete(id);
+    },
+  };
+}
+export async function middle(of: Locator) {
+  const b = (await of.boundingBox())!;
+  return {x: b.x + b.width / 2, y: b.y + b.height / 2};
+}
 
 // a finger: held at from for a moment, then moved to to and let go. playwright's touchscreen only taps
 export async function touchDrag(page: Page, from: {x: number; y: number}, to: {x: number; y: number}, {hold = 450, steps = 12, during}: {hold?: number; steps?: number; during?: () => Promise<void>} = {}) {
@@ -232,6 +327,37 @@ export async function recordStation(page: Page, said: string) {
   await expect.poll(() => demoState(page)).toBe('IDLE');
   await expect(page.getByText(said)).toBeVisible();
 }
+
+// the sizes of an NX as delivered
+export const NX = {width: 0.42, front: 0.43, rear: 0.16, blade: 0.18, bladeAhead: 0.185, bladeOffset: 0};
+
+// the 3D view: with the graphics chip, which a headless chrome leaves out otherwise (test.use)
+export const WITH_CHIP = {launchOptions: {args: ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu']}};
+export async function needsChip(page: Page) {
+  const chip = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2', {failIfMajorPerformanceCaveat: true});
+    return gl && String(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER));
+  });
+  test.skip(!chip || isSoftware(chip), 'needs a graphics chip');
+}
+export const view3d = (page: Page) => page.locator('[data-view3d]');
+export const model3d = (page: Page) => page.locator('[data-model3d]:visible');
+export const cube = (page: Page) => page.getByRole('button', {name: 'Open 3D view'});
+export async function open3d(page: Page) {
+  await cube(page).click();
+  await expect(view3d(page)).toHaveAttribute('data-view3d', 'ready');
+}
+
+// what doesn't fit into a part of the page: sticks out at its sides or is wider than its own box (a text button by more than
+// its patch, globals.css)
+export const cutOff = (part: Locator) =>
+  part.evaluate((box) => {
+    const {left, right} = box.getBoundingClientRect();
+    return [...box.querySelectorAll<HTMLElement>('*')]
+      .filter((e) => e.checkVisibility())
+      .filter((e) => e.getBoundingClientRect().left < left - 0.5 || e.getBoundingClientRect().right > right + 0.5 || (e.clientWidth > 0 && e.scrollWidth > e.clientWidth + (e.matches('[data-flat]') ? 8 : 0)))
+      .map((e) => `${e.tagName} ${e.textContent?.slice(0, 40)}`);
+  });
 
 // a page driven by hand (recording, mowing by hand) as it stands: where its buttons are (on the page, scrolled or not), what lies under the blade's note
 // and which button isn't on top at its own middle
@@ -326,3 +452,28 @@ export const layoutNow = (page: Page) =>
 // the buttons that are there both times and not where they were
 export const moved = (a: Record<string, number[]>, b: Record<string, number[]>) =>
   Object.fromEntries(Object.keys(a).filter((k) => k in b && String(a[k]) !== String(b[k])).map((k) => [k, [a[k], b[k]]]));
+
+// Stands in for the brokers in the test's network: what each has kept, by host and port, and what it answers to a call
+// ('rpc system.info'). any other address answers nothing
+export async function brokers(page: Page, at: Record<string, Record<string, unknown>>) {
+  await page.context().routeWebSocket(/.*/, (ws) => {
+    const kept = at[new URL(ws.url()).host];
+    if (!kept) return;
+    const p = parser();
+    const send = (packet: Packet) => ws.send(generate(packet));
+    p.on('packet', (packet: Packet) => {
+      if (packet.cmd === 'connect') send({cmd: 'connack', returnCode: 0, sessionPresent: false} as Packet);
+      if (packet.cmd === 'pingreq') send({cmd: 'pingresp'} as Packet);
+      if (packet.cmd === 'publish' && packet.topic === 'rpc/request') {
+        const {id, method} = JSON.parse(packet.payload.toString());
+        const result = kept[`rpc ${method}`];
+        if (result) send({cmd: 'publish', topic: 'rpc/response', payload: JSON.stringify({jsonrpc: '2.0', id, result}), qos: 0, retain: false, dup: false} as Packet);
+      }
+      if (packet.cmd !== 'subscribe') return;
+      send({cmd: 'suback', messageId: packet.messageId, granted: packet.subscriptions.map(() => 0)} as Packet);
+      for (const {topic} of packet.subscriptions)
+        if (kept[topic]) send({cmd: 'publish', topic, payload: JSON.stringify(kept[topic]), qos: 0, retain: true, dup: false} as Packet);
+    });
+    ws.onMessage((m) => void p.parse(typeof m === 'string' ? Buffer.from(m) : m));
+  });
+}

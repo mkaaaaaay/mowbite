@@ -1,0 +1,94 @@
+.disc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.name {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* one of two, side by side */
+.segment {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+}
+
+.segment button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.segment button b {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+.segment button[aria-pressed='true'],
+.segment button[aria-pressed='true'] b {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.segment button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.said {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--tint-accent);
+}
+
+.answers {
+  display: flex;
+  gap: 8px;
+}
+
+.answers button,
+.away {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tile);
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.away {
+  display: grid;
+  flex: none;
+  align-self: flex-start;
+  place-items: center;
+  text-decoration: none;
+}
+
+.answers button:disabled {
+  opacity: 0.5;
+}

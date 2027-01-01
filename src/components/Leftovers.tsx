@@ -100,6 +100,7 @@ export function LeftoversCard({
   const left = found?.areas.filter((a) => a.passes > 0) ?? [];
   const names = (areas: {id: string}[]) => areas.map((a) => name(a.id)).join(', ');
   const leftOut = found?.areas.filter((a) => a.reason === 'most_left') ?? [];
+  const mowed = found?.areas.filter((a) => a.mowedPct !== undefined) ?? [];
   const other = found?.areas.filter((a) => a.passes === 0 && a.message && !a.reason) ?? [];
   return (
     <div className={styles.leftovers}>
@@ -117,6 +118,9 @@ export function LeftoversCard({
                 n: found.passes,
                 areas: left.map((a) => `${name(a.id)} (${fmt(a.m2, a.m2 < 1 ? 2 : 1)} m²)`).join(', '),
               })}
+          {mowed.length > 0 && (
+            <small data-mowed>{tr('Mowed: {areas}.', {areas: mowed.map((a) => `${name(a.id)} ${fmt(a.mowedPct!, a.mowedPct! < 100 ? 1 : 0)} %`).join(', ')})}</small>
+          )}
           {leftOut.length > 0 && <small>{tr('Left out, hardly mowed last time: {areas}. A normal start mows them.', {areas: names(leftOut)})}</small>}
           {/* (the planner's own words why, in English) */}
           {other.length > 0 && (

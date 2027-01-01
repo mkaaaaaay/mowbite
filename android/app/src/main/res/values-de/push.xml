@@ -7,4 +7,12 @@
     <string name="push_channel_info">Info</string>
     <string name="push_channel_info_about">Fertig gemäht, Heimfahrt wegen Regen oder zum Laden, ein behobenes Problem</string>
     <string name="push_snooze_failed">Mäher nicht erreicht, schlummern geht nur aus dem Heimnetz</string>
+    <string name="alarm_report">Bericht zum Alarm</string>
+    <string name="alarm_report_of">Bericht zum Alarm: %1$s</string>
+    <string name="alarm_position">Position auf %1$s m genau, Stand %2$s</string>
+    <string name="alarm_picture">Bild von %1$s</string>
+    <string name="alarm_maps">Google Maps</string>
+    <string name="alarm_share">Teilen</string>
+    <string name="alarm_mower">Mäher</string>
+    <string name="alarm_share_text">%1$s, Stand %2$s, auf %3$s m genau</string>
 </resources>

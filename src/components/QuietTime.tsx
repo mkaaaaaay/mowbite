@@ -1,7 +1,7 @@
 'use client';
 
 import {tr} from '@/lib/i18n';
-import {quietProblem, type QuietStatus, type QuietTime} from '@/lib/quiet';
+import {hoursProblem, quietProblem, type Hours, type QuietStatus, type QuietTime} from '@/lib/quiet';
 import {quietOffText, quietShown, type QuietKind} from '@/lib/quietText';
 import {answerError} from '@/lib/rpcText';
 import {useState, useSyncExternalStore, type ReactNode} from 'react';
@@ -54,11 +54,23 @@ export function QuietRow({label, top, children}: {label: string; top?: boolean; 
   );
 }
 
-// a line of the card with buttons side by side, the one picked pressed
-export function QuietChoice<T extends string>({label, value, choices, onChange}: {label: string; value: T; choices: [T, string][]; onChange: (v: T) => void}) {
+// a line of the card with buttons side by side, the one picked pressed. tight: each as wide as its text, for many
+export function QuietChoice<T extends string | number>({
+  label,
+  value,
+  choices,
+  tight,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  choices: [T, string][];
+  tight?: boolean;
+  onChange: (v: T) => void;
+}) {
   return (
     <QuietRow label={label}>
-      <div className={local.seg} role="group" aria-label={label}>
+      <div className={tight ? `${local.seg} ${local.segTight}` : local.seg} role="group" aria-label={label}>
         {choices.map(([k, text]) => (
           <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}>
             {text}
@@ -75,6 +87,27 @@ export function Warn({children}: {children: ReactNode}) {
       <WarningIcon size={16} />
       <span>{children}</span>
     </p>
+  );
+}
+
+// from when to when, with what's wrong with it or that it goes over midnight
+export function HoursFields({hours, styles, onChange, onBlur}: {hours: Hours; styles: Record<string, string>; onChange: (changed: Partial<Hours>) => void; onBlur?: () => void}) {
+  const problem = hoursProblem(hours);
+  const field = (key: keyof Hours, label: string) => (
+    <label className={styles.field}>
+      {label}
+      <input type="time" value={hours[key]} aria-invalid={!!problem} onChange={(e) => onChange({[key]: e.target.value})} onBlur={onBlur} />
+    </label>
+  );
+  return (
+    <>
+      <div className={local.times}>
+        {field('from', tr('From'))}
+        {field('to', tr('To'))}
+      </div>
+      {problem && <p className={`${styles.error} ${local.flat}`}>{problem === 'same' ? tr('Start and end have to differ.') : tr('Enter both times.')}</p>}
+      {!problem && hours.to < hours.from && <p className={local.small}>{tr('Until {time} the next morning.', {time: hours.to})}</p>}
+    </>
   );
 }
 
@@ -130,12 +163,6 @@ export function QuietFields<Q extends QuietTime>({
       setBusy(false);
     }
   };
-  const time = (key: 'from' | 'to', label: string) => (
-    <label className={styles.field}>
-      {label}
-      <input type="time" value={draft[key]} aria-invalid={!!problem} onChange={(e) => set({[key]: e.target.value} as Partial<Q>)} />
-    </label>
-  );
   return (
     <section id={id} className={`${styles.card} ${local.quietTone}`} aria-labelledby={`${id}-title`}>
       <div className={local.qhead}>
@@ -162,7 +189,7 @@ export function QuietFields<Q extends QuietTime>({
         onChange={(mode) => set({mode} as Partial<Q>)}
       />
       {sameAs && sameAs.mode !== 'never' && otherHours(sameAs) && (
-        <button type="button" className={`${local.link} ${local.linkAccent}`} onClick={() => set({mode: sameAs.mode, from: sameAs.from, to: sameAs.to} as Partial<Q>)}>
+        <button type="button" className={`${local.link} ${local.linkAccent}`} data-flat="tall" onClick={() => set({mode: sameAs.mode, from: sameAs.from, to: sameAs.to} as Partial<Q>)}>
           {tr('Same times as the lights')}
         </button>
       )}
@@ -172,12 +199,7 @@ export function QuietFields<Q extends QuietTime>({
       {draft.mode === 'time' && (
         <QuietRow label={tr('Time')} top>
           <div className={local.qtext}>
-            <div className={local.times}>
-              {time('from', tr('From'))}
-              {time('to', tr('To'))}
-            </div>
-            {problem && <p className={`${styles.error} ${local.flat}`}>{problem === 'same' ? tr('Start and end have to differ.') : tr('Enter both times.')}</p>}
-            {!problem && draft.to < draft.from && <p className={local.small}>{tr('Until {time} the next morning.', {time: draft.to})}</p>}
+            <HoursFields hours={draft} styles={styles} onChange={(hours) => set(hours as Partial<Q>)} />
           </div>
         </QuietRow>
       )}
@@ -211,11 +233,11 @@ export function QuietFields<Q extends QuietTime>({
       {changed && (
         <div className={local.actions}>
           {!problem && (
-            <button type="button" className={local.save} disabled={busy} onClick={() => void submit()}>
+            <button type="button" className={local.save} data-primary disabled={busy} onClick={() => void submit()}>
               {tr('Save')}
             </button>
           )}
-          <button type="button" className={local.link} disabled={busy} onClick={() => set(status.quiet!)}>
+          <button type="button" className={local.link} data-flat="tall" disabled={busy} onClick={() => set(status.quiet!)}>
             {tr('Discard')}
           </button>
         </div>

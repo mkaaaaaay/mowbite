@@ -1,0 +1,425 @@
+.all {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.all:disabled {
+  opacity: 0.6;
+}
+
+/* how it stands, and its switch */
+.head {
+  --tone: var(--text-secondary);
+  --tint: var(--tile);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--tone);
+}
+
+.head[data-tone='good'] {
+  --tone: var(--success);
+  --tint: var(--tint-good);
+}
+
+.head[data-tone='warn'] {
+  --tone: var(--warning);
+  --tint: var(--tint-warn);
+}
+
+.head[data-tone='bad'] {
+  --tone: var(--error);
+  --tint: var(--tint-bad);
+}
+
+.head b {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+
+.round {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--tint);
+}
+
+/* what the mower does in an alarm */
+.signals {
+  display: grid;
+  gap: 8px;
+}
+
+.signals h4 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.signals > div:first-of-type {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* the dock and the garden, each a tile to tap */
+.places {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.place {
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 12px 11px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--tile);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.place i {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+  opacity: 0.6;
+}
+
+.place[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--tint-accent);
+  color: var(--foreground);
+}
+
+.place[aria-pressed='true'] > svg {
+  color: var(--accent);
+}
+
+.place[aria-pressed='true'] i {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+  opacity: 1;
+}
+
+.carry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* set off by hand: red, but quieter than an alarm */
+.raise {
+  composes: carry;
+  border-color: color-mix(in srgb, var(--error) 55%, transparent);
+  color: var(--error);
+}
+
+/* a question in the card */
+.ask {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--tile);
+  font-size: 14px;
+}
+
+.ask p {
+  margin: 0;
+}
+
+.ask button {
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ask .loud {
+  border-color: transparent;
+  background: var(--error);
+  color: #fff;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.carry small {
+  margin-left: auto;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.more {
+  padding: 0 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+
+.more details + details {
+  border-top: 1px solid var(--card-border);
+}
+
+/* a second line for long ones on a narrow phone */
+.more [role='group'] button {
+  white-space: normal;
+}
+
+.more h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.more summary {
+  padding: 11px 0;
+}
+
+.more details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-bottom: 14px;
+}
+
+.part {
+  display: grid;
+  gap: 14px;
+}
+
+.part + .part {
+  padding-top: 14px;
+  border-top: 1px solid var(--card-border);
+}
+
+.part h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.part h4 svg {
+  color: var(--accent);
+}
+
+.part > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.listen {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+}
+
+/* the code as it's made up */
+.code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.code i {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 34px;
+  border: 1.5px dashed var(--field-border);
+  border-radius: 8px;
+  font-size: 11px;
+  font-style: normal;
+}
+
+.code i[data-on] {
+  border: 1.5px solid var(--accent);
+  background: var(--tint-accent);
+}
+
+.code button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-left: auto;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.keys button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 74px;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.keys span {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  font-size: 20px;
+}
+
+.keys button:disabled {
+  opacity: 0.4;
+}
+
+/* who gets where it is */
+.channel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+}
+
+.way {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.way span {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+/* the button under the name where both don't fit */
+.way:has(> button) {
+  flex-wrap: wrap;
+}
+
+.way:has(> button) span {
+  min-width: min-content;
+}
+
+.way b {
+  font-weight: 600;
+}
+
+.way small,
+.line small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.way > svg:last-child {
+  color: var(--success);
+}
+
+.choice {
+  display: grid;
+  gap: 6px;
+}
+
+.token {
+  display: flex;
+  gap: 8px;
+}
+
+.token input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 16px;
+}
+
+.later {
+  opacity: 0.55;
+}
+
+.channel ol {
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--card-border);
+  border-radius: 0;
+}

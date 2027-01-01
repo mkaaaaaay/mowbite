@@ -1,0 +1,44 @@
+.where {
+  display: grid;
+  gap: 6px;
+}
+
+.latest {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  align-self: stretch;
+  color: var(--foreground);
+  text-decoration: none;
+}
+
+.go {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.go > :only-child {
+  grid-column: 1 / -1;
+}
+
+.go a,
+.go button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: var(--btn-3d);
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}

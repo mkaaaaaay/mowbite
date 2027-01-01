@@ -55,7 +55,8 @@ async function load(flags: Record<string, unknown>, rest = true) {
   }));
   const login = await import('../auth/login');
   const access = await import('../auth/access');
-  const {demoLogin, DEMO_PASSWORD, DEMO_MOWER_ID} = await import('./auth');
+  const {demoLogin, DEMO_PASSWORD} = await import('./auth');
+  const {DEMO_MOWER_ID} = await import('./flags');
   const notes: {type: string; [k: string]: unknown}[] = [];
   const called: [string, unknown][] = [];
   const world = {atRest: () => rest, note: (...e: {type: string}[]) => void notes.push(...e), call: (m: string, p: unknown) => (called.push([m, p]), {ok: true})};
@@ -306,6 +307,32 @@ describe('the demo mower with a login', () => {
     expect(await t.login.confirmed('host.ssh', {enabled: true})).toEqual({ok: true});
     expect(t.called).toEqual([['host.ssh', {enabled: true}]]);
     expect(await t.why(t.login.confirmed('light.get', {}))).toBe('INVALID');
+  });
+
+  it("takes the phone's key, the alarm's code and Telegram's token in the box, and holds all of it back outside", async () => {
+    const t = await signedIn();
+    for (const m of ['alarm.code.set', 'notify.telegram_begin', 'notify.telegram_remove']) {
+      expect(t.demo.refusal(m), m).toMatchObject({data: {reason: 'AUTH_CONFIRM_NEEDED'}});
+      expect(t.login.boxNeeded(m), m).toBe(true);
+    }
+    await t.login.confirm(t.DEMO_PASSWORD);
+    const address = 'https://up.example/a';
+    expect(await t.login.confirmed('notify.push_add', {address})).toMatchObject({pushes: [address], sealed: []});
+    expect(await t.why(t.login.confirmed('notify.push_add', {address, key: 'short'}))).toBe('INVALID');
+    expect(await t.login.confirmed('notify.push_add', {address, key: `${'A'.repeat(43)}=`})).toMatchObject({pushes: [address], sealed: [address]});
+    expect(await t.why(t.login.confirmed('notify.telegram_begin', {token: 'no token'}))).toBe('TELEGRAM_TOKEN');
+    expect(await t.login.confirmed('notify.telegram_begin', {token: `1234567:${'a'.repeat(35)}`})).toMatchObject({link: expect.stringMatching(/^https:\/\/t\.me\//)});
+    expect(await t.login.confirmed('notify.get', {})).toMatchObject({telegram: {chat: null, until: expect.any(Number)}});
+    const outside = JSON.parse(JSON.stringify(t.demo.methods['notify.get']({})));
+    expect(outside).toMatchObject({push_count: 1, has_telegram: true});
+    for (const k of ['sealed', 'telegram', 'pushes']) expect(outside).not.toHaveProperty(k);
+  });
+
+  it('with an older MowBite Host these are not in the box, the app holds them back', async () => {
+    const t = await signedIn('Test phone', {mowbiteDemoOldHost: true});
+    expect(t.login.boxMissing('alarm.code.set')).toBe(true);
+    expect(t.login.boxMissing('notify.telegram_begin')).toBe(true);
+    expect(t.login.boxNeeded('notify.push_add')).toBe(true);
   });
 
   it('a new password at the mower signs out every device and keeps Home Assistant', async () => {

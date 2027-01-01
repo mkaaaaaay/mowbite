@@ -1,0 +1,40 @@
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+}
+
+.back {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin-left: -10px;
+  color: var(--foreground);
+}
+
+.where {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.where b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.where span {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+/* the overview beside the step has the way back */
+@media (min-width: 900px) {
+  .back {
+    display: none;
+  }
+}

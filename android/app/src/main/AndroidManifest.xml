@@ -36,6 +36,12 @@
             </intent-filter>
         </service>
 
+        <!-- the picture of an alarm's report -->
+        <service
+            android:name=".AlarmPictureJob"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
         <!-- "Snooze 1 h" on a problem's message -->
         <receiver
             android:name=".SnoozeReceiver"
@@ -55,6 +61,8 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- a job that waits for the network (AlarmPictureJob) is refused without it from Android 14 on -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

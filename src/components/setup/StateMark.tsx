@@ -49,6 +49,15 @@ export function useMoved<T>(value: T): boolean {
   return moved;
 }
 
+// how long a step that just passed shows it before the next one opens
+export const PASSED_MS = 1500;
+
+// the step turned ok while it was shown, not when it was opened already passed
+export function usePassed(state: StepState): boolean {
+  const [first] = useState(state);
+  return state === 'ok' && first !== 'ok';
+}
+
 // the state as a round sign: tick, cross, arrow on, clock, lock; a ring while open, running or waiting
 export function StateMark({state, size}: {state: MarkState; size?: 'small' | 'big'}) {
   const sign = SIGNS[state];

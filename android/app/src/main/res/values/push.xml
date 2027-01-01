@@ -9,4 +9,12 @@
     <string name="push_channel_info">Info</string>
     <string name="push_channel_info_about">Done mowing, going home for rain or to charge, a problem that\'s over</string>
     <string name="push_snooze_failed">Couldn\'t reach the mower, snoozing only works from the home network</string>
+    <string name="alarm_report">Alarm report</string>
+    <string name="alarm_report_of">Alarm report: %1$s</string>
+    <string name="alarm_position">Position accurate to %1$s m, as of %2$s</string>
+    <string name="alarm_picture">Photo from %1$s</string>
+    <string name="alarm_maps">Google Maps</string>
+    <string name="alarm_share">Share</string>
+    <string name="alarm_mower">Mower</string>
+    <string name="alarm_share_text">%1$s, as of %2$s, accurate to %3$s m</string>
 </resources>

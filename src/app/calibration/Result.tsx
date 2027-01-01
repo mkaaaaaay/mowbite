@@ -212,7 +212,7 @@ export function ResultView({
         <button onClick={onDrop} disabled={busy}>
           {tr('Discard')}
         </button>
-        <button className={styles.primary} disabled={!n || busy} onClick={() => void take()}>
+        <button data-primary disabled={!n || busy} onClick={() => void take()}>
           {n === 1 ? tr('Apply 1 value') : tr('Apply {n} values', {n})}
         </button>
       </div>
@@ -273,7 +273,7 @@ export function Sent({
                     : tr('{n} values applied', {n: asked.length})
                   : line?.what === 'back'
                     ? tr('Values reverted')
-                    : line?.tone === 'poor'
+                    : line?.what === 'refused' || line?.what === 'error'
                       ? tr('Not applied')
                       : asked.length === 1
                         ? tr('Applying 1 value')
@@ -313,7 +313,7 @@ export function Sent({
             )}
           </p>
           {/* (with the values before the station would be recorded just as far off again) */}
-          <button className={[styles.primary, styles.pill].join(' ')} disabled={!written || !idle || !isLive(link)} onClick={onStation}>
+          <button className={styles.pill} data-primary disabled={!written || !idle || !isLive(link)} onClick={onStation}>
             <HomeIcon size={18} />
             {tr('Record it now')}
           </button>

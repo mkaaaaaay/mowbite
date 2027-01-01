@@ -7,17 +7,19 @@ import {Clock, useLeft} from './Clock';
 import styles from './StepQuestion.module.css';
 
 // The question of a running step while it waits (ask): one tap on a value is the answer, the time left beside it.
-// It comes into view by itself, the step only waits so long
-export function StepQuestion(props: {input: SetupInput; endsAt: number | null; lang: string; busy: boolean; onAnswer: (values: Record<string, unknown>) => void}) {
-  const {input, lang, busy} = props;
+// It comes into view by itself, the step only waits so long. staged: the 3D stage is over it, both are in view from the top or as
+// little under it as it takes
+export function StepQuestion(props: {input: SetupInput; staged: boolean; endsAt: number | null; lang: string; busy: boolean; onAnswer: (values: Record<string, unknown>) => void}) {
+  const {input, staged, lang, busy} = props;
   const w = words(input.texts, lang);
   const left = useLeft(props.endsAt);
   const [picked, setPicked] = useState<string | null>(null);
   const box = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    box.current?.scrollIntoView({block: 'center'});
+    if (staged) window.scrollTo({top: 0});
+    box.current?.scrollIntoView({block: staged ? 'nearest' : 'center'});
     tick();
-  }, []);
+  }, [staged]);
   return (
     <fieldset ref={box} className={styles.question} data-question={input.name}>
       <legend>{w.name || input.name}</legend>

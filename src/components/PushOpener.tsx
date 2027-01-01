@@ -2,7 +2,7 @@
 
 import {leaveFirst} from '@/lib/leaving';
 import {mowerByAddress, mowerList, selectMower, selectedMower} from '@/lib/mowers';
-import {pushPlugin, renewEndpoint} from '@/lib/push';
+import {pushPlugin, renewEndpoint, type PushNative} from '@/lib/push';
 import type {PluginListenerHandle} from '@capacitor/core';
 import {useRouter} from 'next/navigation';
 import {useEffect} from 'react';
@@ -30,12 +30,12 @@ export default function PushOpener() {
     const handles: PluginListenerHandle[] = [];
     // one after another, a mower isn't told two addresses at once
     let renewing = Promise.resolve();
-    const renew = (endpoint: string | null) => {
-      if (endpoint) renewing = renewing.then(() => renewEndpoint(endpoint)).catch(() => {});
+    const renew = (p: PushNative, endpoint: string | null) => {
+      if (endpoint) renewing = renewing.then(() => renewEndpoint(p, endpoint)).catch(() => {});
     };
     // back on the screen: a new address may have come meanwhile, or a mower out of reach before is there now
     const back = () => {
-      if (document.visibilityState === 'visible') void native.then(({native: p}) => p.status()).then((st) => renew(st.endpoint));
+      if (document.visibilityState === 'visible') void native.then(async ({native: p}) => renew(p, (await p.status()).endpoint));
     };
     void native.then(async ({native: p}) => {
       const opened = await p.addListener('opened', ({path, api}) => {
@@ -52,10 +52,10 @@ export default function PushOpener() {
         }
         router.push(inApp(path));
       });
-      const changed = await p.addListener('endpoint', ({url}) => renew(url));
+      const changed = await p.addListener('endpoint', ({url}) => renew(p, url));
       if (gone) return void [opened, changed].forEach((h) => void h.remove());
       handles.push(opened, changed);
-      renew((await p.status()).endpoint);
+      renew(p, (await p.status()).endpoint);
     });
     document.addEventListener('visibilitychange', back);
     return () => {

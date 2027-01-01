@@ -24,6 +24,58 @@ test.describe('mobile data', () => {
     await expect(card.locator('[data-cell-restart-fault]')).toBeVisible();
   });
 
+  test('says why when the mower can not read the modem, instead of an empty group', async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'unread');
+    await page.goto('/settings/#cellular');
+    await expect(page.locator('#cellular').getByRole('alert')).toHaveText("the modem's state can't be read");
+    await expect(page.locator('[data-cellular]')).toHaveCount(0);
+  });
+
+  test('says no profile is in use only once they are read, and not while online', async ({page}) => {
+    const warning = 'None of your profiles is in use';
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'fresh');
+    await page.goto('/settings/#cellular');
+    await expect(page.locator('[data-cellular="data"]')).toBeVisible();
+    await expect(page.locator('[data-esims="unread"]')).toContainText('Not read yet.');
+    await expect(page.locator('[data-esims]')).not.toContainText(warning);
+  });
+
+  test("doesn't warn with the maker's profile in use, also while searching for a network", async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'maker');
+    await page.goto('/settings/#cellular');
+    await expect(page.locator('[data-cellular="searching"]')).toBeVisible();
+    await expect(page.locator('[data-esims] [data-esim="0017"]')).toContainText('In use');
+    await expect(page.locator('[data-esims]')).not.toContainText('None of your profiles is in use');
+  });
+
+  test('warns when none of the profiles is in use', async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'unused');
+    await page.goto('/settings/#cellular');
+    await expect(page.locator('[data-esims="2"]')).toContainText("None of your profiles is in use, so the mower can't go online over mobile data.");
+  });
+
+  test("says what a kernel without the protection needs, not the mower's own message", async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', 'kernel');
+    await page.goto('/settings/#cellular');
+    const card = page.locator('[data-cellular="off"]');
+    await expect(card).toContainText("This mower's kernel doesn't have the protection needed for mobile data. Install the latest MowBite Kernel.");
+    await expect(card).not.toContainText('no firewall');
+  });
+
+  test('its link to the notifications opens them', async ({page}) => {
+    await demoWith(page, 'Host');
+    await demoFlag(page, 'mowbiteDemoCellular', true);
+    await page.goto('/settings/#cellular');
+    await page.getByRole('link', {name: 'Who gets an SMS is set under Notifications.'}).click();
+    await expect(page.locator('details#notify')).toHaveAttribute('open', '');
+    await expect(page.locator('details#notify')).toBeVisible();
+  });
+
   test('numbers for SMS, one added and removed with a second tap', async ({page}) => {
     await demoWith(page, 'Os', 'Login', 'Host');
     await demoFlag(page, 'mowbiteDemoCellular', true);
@@ -84,6 +136,8 @@ test.describe('mobile data', () => {
   });
 
   test('what may go over mobile data is switched on one by one, the limit of the month is told at 80 and 100 %', async ({page}) => {
+    // a run from before midnight has no course today
+    await page.clock.install({time: new Date().setHours(12, 0, 0, 0)});
     await demoWith(page, 'Host');
     await demoFlag(page, 'mowbiteDemoCellular', true);
     await page.goto('/settings/#cellular');

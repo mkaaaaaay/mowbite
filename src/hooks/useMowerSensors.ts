@@ -22,8 +22,8 @@ export interface SensorInfo {
   upper_critical_value: number;
 }
 
-// MowBite OS's own sensor ids for OpenMower's, which the app goes by
-const OPENMOWER_ID: Record<string, string> = {
+// MowBite OS's own sensor ids for those the app goes by: OpenMower's and the container's recorder's (sys_*)
+const APP_ID: Record<string, string> = {
   battery_voltage: 'om_v_battery',
   charge_voltage: 'om_v_charge',
   charge_current: 'om_charge_current',
@@ -34,12 +34,13 @@ const OPENMOWER_ID: Record<string, string> = {
   drive_left_temp: 'om_left_esc_temp',
   drive_right_temp: 'om_right_esc_temp',
   position_accuracy: 'om_gps_accuracy',
+  cpu_percent: 'sys_cpu',
 };
 // charge_state under its own id, in OpenMower's words
 const CHARGE_WORDS: Record<string, string> = {idle: 'Not Charging', charging: 'Fast Charge', done: 'Done'};
 
-// the id the app goes by: OpenMower's where it has one, else the mower's own
-export const sensorId = (id: string): string => OPENMOWER_ID[id] ?? id;
+// the id the app goes by, else the mower's own
+export const sensorId = (id: string): string => APP_ID[id] ?? id;
 export const sensorValue = (id: string, value: string): string => (id === 'charge_state' ? (CHARGE_WORDS[value] ?? value) : value);
 
 // sensor_infos/json as a list of sensors by the app's ids, anything else none
@@ -54,14 +55,21 @@ export function infosFrom(text: string): SensorInfo[] {
 const infoStore = topicStore<SensorInfo[]>(TOPIC.sensorInfos, [], (payload) => infosFrom(payload.toString()));
 // ms, when the last sensor value came (0: none yet, or no page asked for them)
 let sensorsAt = 0;
+// the same for each sensor
+const cameAt: Record<string, number> = {};
 const valueStore = topicStore<Record<string, string>>(TOPIC.sensorData, {}, (payload, prev, topic) => {
   const id = topic.match(/^sensors\/(.+)\/data$/)?.[1];
-  if (id) sensorsAt = Date.now();
+  if (id) cameAt[sensorId(id)] = sensorsAt = Date.now();
   return id ? {...prev, [sensorId(id)]: sensorValue(id, payload.toString())} : prev;
 });
 
 // the sensors come from OpenMower's monitoring, also while mower_logic isn't running
 export const lastSensorAt = () => sensorsAt;
+
+// a sensor this long behind the newest one has stopped, its value is old
+const SILENT_MS = 10_000;
+export const isSilent = (at: number | undefined, newest: number) => at !== undefined && newest - at > SILENT_MS;
+export const sensorSilent = (id: string) => isSilent(cameAt[id], sensorsAt);
 
 // which sensors the mower has, without their values
 export const useSensorInfos = () => useSyncExternalStore(infoStore.subscribe, infoStore.get, infoStore.initial);

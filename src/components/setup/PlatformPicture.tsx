@@ -2,19 +2,18 @@
 
 import {drawMower, mowerIcon} from '@/components/mapIcons';
 import {useRpcImage} from '@/hooks/useRpcImage';
+import {PLATFORM_ICONS} from '@/lib/mower3d/pick';
 import type {ImageRef} from '@/lib/rpcImage';
 import {setupImage} from '@/lib/setup';
 import {StepSymbol} from './StepSymbol';
 import styles from './StepFigure.module.css';
 
 // the drawing of a mower of the choice: its picture (url), the one MowBite OS gives (image, as a mask like the images of
-// the steps), else one of the app by its name, else the board's sign. the NX60i has none of its own in the app, the
-// NX100 stands in
-const DRAWN: Record<string, string> = {airseekers_tron: 'tron', yardforce_nx60i: 'nx100'};
+// the steps), else one of the app by its name, else the board's sign
 
 export function PlatformPicture({name, url, image, className}: {name: string; url?: string; image?: ImageRef | null; className?: string}) {
   const drawing = useRpcImage(image, setupImage).url;
-  const key = DRAWN[name];
+  const key = PLATFORM_ICONS[name];
   return (
     <span className={className} data-picture={url ? 'image' : drawing ? 'os' : (key ?? 'board')} aria-hidden="true">
       {url ? (

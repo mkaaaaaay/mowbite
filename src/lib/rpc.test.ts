@@ -99,6 +99,8 @@ describe('calls while offline', () => {
   let client: FakeClient;
   // the login of MowBite OS set: these calls go in the box of a confirmation
   let boxed: string[] = [];
+  // those its host doesn't take in the box yet
+  let missing: string[] = [];
   // this device's own branch, null without an access
   let branch: {request: string; response: string} | null = null;
   const confirmed = vi.fn(async (method: string) => ({boxed: method}));
@@ -106,7 +108,7 @@ describe('calls while offline', () => {
   const load = async () => {
     vi.resetModules();
     // confirmed already: the call goes in the box without asking for the password
-    vi.doMock('./auth/login', () => ({boxNeeded: (m: string) => boxed.includes(m), confirmed, confirmedUntil: () => 1, confirmNeeded: (m: string) => new Error(m), reason: () => null}));
+    vi.doMock('./auth/login', () => ({BOX_MISSING: 'BOX_MISSING', boxMissing: (m: string) => missing.includes(m), boxNeeded: (m: string) => boxed.includes(m), confirmed, confirmedUntil: () => 1, confirmNeeded: (m: string) => new Error(m), reason: () => null}));
     vi.doMock('./mqttClient', () => ({
       getMqttClient: () => client,
       withPrefix: (t: string) => t,
@@ -129,6 +131,7 @@ describe('calls while offline', () => {
     vi.doUnmock('./mqttClient');
     vi.doUnmock('./auth/login');
     boxed = [];
+    missing = [];
     branch = null;
     vi.useRealTimers();
   });
@@ -221,6 +224,27 @@ describe('calls while offline', () => {
     await expect(callRpc('ntrip.set', {password: 'x'})).resolves.toEqual({boxed: 'ntrip.set'});
     expect(JSON.stringify(client.published)).not.toContain('secret12');
     expect(confirmed).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends no secret in the clear when the login turns out to be set while the call waits for the connection', async () => {
+    const {callRpc} = await load();
+    const call = expect(callRpc('ntrip.set', {password: 'secret12'})).rejects.toThrow('ntrip.set');
+    await vi.advanceTimersByTimeAsync(6000);
+    boxed = ['ntrip.set'];
+    client.online();
+    await call;
+    expect(JSON.stringify(client.published)).not.toContain('secret12');
+  });
+
+  it("holds a call with a secret back where the host doesn't take it in the box yet, offline too", async () => {
+    const {callCommand, callRpc} = await load();
+    missing = ['alarm.code.set', 'notify.telegram_begin'];
+    client.online();
+    await expect(callCommand('alarm.code.set', {code: ['home', 'start', 'home', 'home']}, 1000)).rejects.toMatchObject({code: 'held', message: expect.stringContaining('BOX_MISSING')});
+    const waiting = expect(callRpc('notify.telegram_begin', {token: 'secret12'})).rejects.toMatchObject({code: 'held'});
+    client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[0].id, result: ['notify.telegram_begin']})));
+    await waiting;
+    expect(JSON.stringify(client.published)).not.toMatch(/secret12|home/);
   });
 
   it('waits for the connection, then sends and takes the answer', async () => {
@@ -399,17 +423,17 @@ describe('calls while offline', () => {
     client.online();
     const answer = (n: number, a: object) => client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[n].id, ...a})));
     const saved = callRpc('map.replace', [{}], 60000);
-    answer(0, {result: ['map.replace', 'planner.plan']});
+    answer(0, {result: ['map.replace', 'mowing.plan']});
     await vi.advanceTimersByTimeAsync(0);
-    const plan = callRpc('planner.plan', [{}], 60000);
+    const plan = callRpc('mowing.plan', [{}], 60000);
     await vi.advanceTimersByTimeAsync(0);
-    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'planner.plan']);
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'mowing.plan']);
     // gone the same second, two tries to connect fail before one gets through
     client.offline();
     client.emit('close');
     client.emit('close');
     client.online();
-    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'planner.plan', 'map.replace']);
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'map.replace', 'mowing.plan', 'map.replace']);
     expect(client.published[3].id).toBe(client.published[1].id);
     answer(3, {result: 'saved'});
     expect(await saved).toBe('saved');
@@ -419,6 +443,34 @@ describe('calls while offline', () => {
     expect(client.published).toHaveLength(4);
     answer(2, {result: 'plan'});
     expect(await plan).toBe('plan');
+  });
+
+  it("asks the planner again for its settings and a plan when the connection dropped before the answer", async () => {
+    const {callRpc} = await load();
+    const {callLog} = await import('./callLog');
+    client.online();
+    const answer = (n: number, a: object) => client.emit('message', 'rpc/response', Buffer.from(JSON.stringify({id: client.published[n].id, ...a})));
+    const settings = callRpc('planner.settings', {}, 60000);
+    answer(0, {result: ['planner.settings', 'planner.plan']});
+    await vi.advanceTimersByTimeAsync(0);
+    const plan = callRpc('planner.plan', {area_id: 'a'}, 90000);
+    await vi.advanceTimersByTimeAsync(2000);
+    client.offline();
+    await vi.advanceTimersByTimeAsync(1000);
+    client.online();
+    expect(client.published.map((m) => m.method)).toEqual(['rpc.methods', 'planner.settings', 'planner.plan', 'planner.settings', 'planner.plan']);
+    await vi.advanceTimersByTimeAsync(500);
+    answer(3, {result: 'settings'});
+    answer(4, {error: {code: -32602, message: 'nothing to mow'}});
+    expect(await settings).toBe('settings');
+    await expect(plan).rejects.toMatchObject({code: -32602});
+    // what a support package says about them: how long and how often, not what was asked
+    expect(callLog()).toMatchObject([
+      {method: 'rpc.methods', sent: 1, took: 0, end: 'ok'},
+      {method: 'planner.settings', sent: 2, took: 3500, end: 'ok'},
+      {method: 'planner.plan', sent: 2, took: 3500, end: '-32602'},
+    ]);
+    expect(JSON.stringify(callLog())).not.toContain('area_id');
   });
 
   it("doesn't send the planner's settings again after a drop, another phone may have changed them meanwhile", async () => {
@@ -487,6 +539,19 @@ describe('calls while offline', () => {
     await failed;
     client.online();
     expect(client.published).toHaveLength(1);
+  });
+
+  it("doesn't send a param set as a command again after a drop, the mower may do something else by then", async () => {
+    const {callCommand} = await load();
+    client.online();
+    const pause = callCommand('params.set', {params: {'/mower_logic/manual_pause_mowing': true}}, 5000);
+    const failed = expect(pause).rejects.toMatchObject({code: 'timeout'});
+    client.offline();
+    client.emit('close');
+    client.online();
+    await vi.advanceTimersByTimeAsync(5000);
+    await failed;
+    expect(client.published.map((m) => m.method)).toEqual(['params.set']);
   });
 
   it('sends a command only while connected, never again by itself, and still takes an answer that came late', async () => {

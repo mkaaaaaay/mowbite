@@ -13,6 +13,9 @@ export function fromBase64(base64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+// what a base64 data url holds
+export const base64Of = (dataUrl: string) => dataUrl.slice(dataUrl.indexOf(',') + 1);
+
 // base64url without padding, as MowBite OS's login sends bytes; anything else is refused
 export const toB64url = (bytes: Uint8Array) => toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export function fromB64url(text: string): Uint8Array<ArrayBuffer> {

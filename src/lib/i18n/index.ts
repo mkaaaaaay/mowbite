@@ -7,7 +7,9 @@ import de from './de';
 export type Lang = 'en' | 'de';
 export type LangChoice = 'auto' | Lang;
 
-const DICTS: Record<Lang, Record<string, string>> = {en: {}, de};
+// english words with another one in german by where they stand: their key says where
+const EN = {'source: not set': 'not set', 'view: Mowing': 'Mowing', 'view: Show': 'Show', 'badge: New': 'New'};
+const DICTS: Record<Lang, Record<string, string>> = {en: EN, de};
 const KEY = 'lang';
 const listeners = new Set<() => void>();
 

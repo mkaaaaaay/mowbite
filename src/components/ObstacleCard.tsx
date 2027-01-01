@@ -3,6 +3,7 @@
 import {forget} from '@/hooks/useObstacles';
 import {useRpcImage} from '@/hooks/useRpcImage';
 import {useSure} from '@/hooks/useSure';
+import {base64Of} from '@/lib/base64';
 import {tr} from '@/lib/i18n';
 import {clearObstacles, obstacleLine, obstacleName, obstaclePhoto, type Obstacle} from '@/lib/obstacles';
 import {answerError} from '@/lib/rpcText';
@@ -43,7 +44,7 @@ export function ObstacleDetails({obstacle: o, onDeleted, beside = false}: {obsta
 
   // the photo as the mower keeps it, a jpeg in the downloads or, in the app, where the user says (saveFile)
   const save = (url: string) =>
-    savePieces(`mowbite-obstacle-${o.id}.jpg`, 'image/jpeg', (put) => put(url.slice(url.indexOf(',') + 1))).catch((e) => setError(answerError(e)));
+    savePieces(`mowbite-obstacle-${o.id}.jpg`, 'image/jpeg', (put) => put(base64Of(url))).catch((e) => setError(answerError(e)));
 
   const remove = async () => {
     setBusy(true);

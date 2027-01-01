@@ -4,9 +4,11 @@ import {fmt, tr} from '@/lib/i18n';
 import {isPin, PIN_SIDE} from '@/lib/mowerBody';
 import {sameContent, sameMap} from '@/lib/sameMap';
 import type {KeptLooks} from '@/lib/settings';
+import {generateId} from '@/lib/splitPolygon';
 
 export type Area = MowerMap['areas'][number];
 export type AreaProperties = Area['properties'];
+export const areaName = (a: Area) => a.properties.name || tr('unnamed');
 // change the selected area's properties, undoable = one undo step for this change
 export type UpdateArea = (patch: Partial<AreaProperties>, undoable?: boolean) => void;
 
@@ -131,7 +133,7 @@ const MERGED_SETTINGS: [keyof AreaProperties, string, unknown][] = [
 // what merging other into area loses, said before it's done: the merged one takes area's type and settings. null when
 // the type and these settings are the same
 export function mergeLoss(area: Area, other: Area): string | null {
-  const words = {name: other.properties.name || tr('unnamed'), into: area.properties.name || tr('this one'), type: typeLabel(area.properties.type)};
+  const words = {name: areaName(other), into: area.properties.name || tr('this one'), type: typeLabel(area.properties.type)};
   if ((area.properties.type ?? 'draft') === (other.properties.type ?? 'draft')) {
     const odd = MERGED_SETTINGS.filter(([k, , dflt]) => (area.properties[k] ?? dflt) !== (other.properties[k] ?? dflt)).map(([, label]) => tr(label));
     return odd.length
@@ -143,12 +145,26 @@ export function mergeLoss(area: Area, other: Area): string | null {
     : tr('{name} is of another type ({from}). Merged into {into}, it takes that type ({type}).', {...words, from: typeLabel(other.properties.type)});
 }
 
+// an area cut into these outlines: the first one keeps the name and the id (schedules and pauses pick areas by it), the
+// others get the next numbers no area of the map has
+export function piecesOf(area: Area, outlines: Point[][], areas: readonly Area[]): Area[] {
+  const {name} = area.properties;
+  const taken = new Set(areas.map((a) => a.properties.name));
+  let n = 2;
+  const next = () => {
+    while (taken.has(`${name} ${n}`)) n++;
+    return `${name} ${n++}`;
+  };
+  return outlines.map((outline, i) => (i ? {...area, id: generateId(), outline, properties: {...area.properties, name: name && next()}} : {...area, outline}));
+}
+
 export const DEG = Math.PI / 180;
 
 // what saving or finishing decorating asks first: without a connection or a current state it isn't known whether the
-// mower is out (offline), the mower out (busy), a job it interrupted that the save ends (ends), else nothing
-export function saveQuestion(idle: boolean, live: boolean, ends: boolean): 'offline' | 'busy' | 'ends' | null {
-  return !live ? 'offline' : !idle ? 'busy' : ends ? 'ends' : null;
+// mower is out (offline), the mower out (busy), a job it interrupted that the save ends (ends), one that may be paused and
+// goes by the old map whatever's saved (keeps, lib/openmower keepsPausedJob), else nothing
+export function saveQuestion(idle: boolean, live: boolean, ends: boolean, keeps = false): 'offline' | 'busy' | 'ends' | 'keeps' | null {
+  return !live ? 'offline' : !idle ? 'busy' : ends ? 'ends' : keeps ? 'keeps' : null;
 }
 
 // a range end into -180..180: 180 stays (0 to 180 is half a turn, any way at all), beyond that it wraps round

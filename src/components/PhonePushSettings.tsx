@@ -1,14 +1,14 @@
 'use client';
 
-import {NEWER_LOGIN, reason} from '@/lib/auth/login';
+import {phoneError, usePhonePush} from '@/hooks/usePhonePush';
 import {tr, useLang} from '@/lib/i18n';
-import {apiBase} from '@/lib/mowers';
 import {useMowbiteOs} from '@/lib/mowerOs';
-import {addPush, removePush, saveNotify, signedUp, testPush, type NotifyConfig} from '@/lib/notify';
-import {NTFY, pushPlugin, rememberEndpoint, waitForEndpoint, withPush, type PushChannel, type PushStatus} from '@/lib/push';
+import {signedUp, testPush, type NotifyConfig} from '@/lib/notify';
+import {NTFY, signOff, withPush, type PushChannel} from '@/lib/push';
 import {containerHas, useUpdates} from '@/lib/updates';
-import {useCallback, useEffect, useState} from 'react';
+import {useState} from 'react';
 import local from './NotifySettings.module.css';
+import {SwitchLine} from './Switch';
 import {UpdateCommand, versionNote} from './Updates';
 
 // In the Android app: this mower's messages on this phone as MowBite's own (lib/push.ts), with its icon, sorted into
@@ -24,18 +24,6 @@ const CHANNELS: {key: PushChannel; label: string}[] = [
   {key: 'info', label: 'Info'},
 ];
 
-// the login's own word: the sheet for the password closed, or a login newer than this app
-const loginSaid = (e: unknown) => (reason(e) === 'AUTH_CONFIRM_NEEDED' || reason(e) === NEWER_LOGIN ? (e as Error).message : null);
-// why signing up didn't work, as the connector says it
-const failure = (why: string) =>
-  why === 'timeout'
-    ? tr("The delivering app didn't answer. Open it once, then try again.")
-    : why === 'NETWORK'
-      ? tr("The delivering app couldn't reach its server. Is the phone online?")
-      : why === 'ACTION_REQUIRED'
-        ? tr('The delivering app needs something from you first, open it.')
-        : tr('Signing up with the delivering app failed ({why}).', {why});
-
 export function PhonePushSettings({
   saved,
   reload,
@@ -44,37 +32,24 @@ export function PhonePushSettings({
 }: {
   saved: NotifyConfig;
   // the mower's settings asked for again, with the phones signed up
-  reload: () => Promise<unknown>;
+  reload: () => Promise<NotifyConfig | null | undefined>;
   // with the login set: the password, then the phones it held back
   unlock: () => Promise<unknown>;
   styles: Styles;
 }) {
   useLang();
-  const [status, setStatus] = useState<PushStatus | null>(null);
+  const {status, chosen: known, refresh, enable: signUpPhone} = usePhonePush();
   const [pick, setPick] = useState<string | null>(null);
   const [state, setState] = useState<{busy?: boolean; error?: string; done?: string}>({});
   const u = useUpdates();
   const os = useMowbiteOs();
-
-  const refresh = useCallback(() => {
-    void withPush((p) => p.status())
-      ?.then(setStatus)
-      .catch(() => setStatus(null));
-  }, []);
-  useEffect(() => {
-    refresh();
-    // back from the store or from Android's settings: what changed there
-    const back = () => document.visibilityState === 'visible' && refresh();
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
-  }, [refresh]);
 
   const count = saved.hidden?.pushes ?? saved.pushes.length;
   const head = (
     <>
       <h3 className={local.sub}>{tr('On this phone, as MowBite messages')}</h3>
       <p className={styles.dim}>{tr("With MowBite's icon, sorted into problems, reminders and info, a tap opens MowBite. Away from home too.")}</p>
-      {count > 0 && <p className={styles.dim}>{count === 1 ? tr('1 phone signed up') : tr('{n} phones signed up', {n: count})}</p>}
+      {count > 0 && <p className={styles.dim}>{count === 1 ? tr('1 phone registered') : tr('{n} phones registered', {n: count})}</p>}
     </>
   );
   if (!os) {
@@ -92,49 +67,28 @@ export function PhonePushSettings({
   }
   if (!status) return null;
 
-  const api = apiBase();
   const on = !!status.endpoint && signedUp(saved.pushes, status.endpoint);
   const list = status.distributors;
-  const chosen = pick ?? status.distributor ?? (list.length === 1 ? list[0].id : null);
+  const chosen = pick ?? known;
   const chosenName = list.find((d) => d.id === (status.distributor ?? chosen))?.name;
 
   const enable = async () => {
     setState({busy: true});
-    try {
-      const {native: p} = (await pushPlugin())!;
-      let permission = status.permission;
-      if (permission !== 'granted') permission = (await p.requestNotifications()).permission;
-      if (permission !== 'granted') {
-        refresh();
-        return setState({error: tr("Notifications are off for MowBite. Allow them in Android's settings, then turn this on again.")});
-      }
-      if (!chosen) return setState({error: tr('Pick the app that delivers them.')});
-      await p.register({distributor: chosen});
-      const endpoint = await waitForEndpoint(p);
-      // never saved on the mower, it would tell about nothing: the settings as they are shown, the problems
-      if (!saved.stored) await saveNotify(saved);
-      await addPush(endpoint);
-      rememberEndpoint(api, endpoint);
-      await reload();
-      refresh();
-      setState({done: tr('Signed up. Send a test to see if it arrives.')});
-    } catch (e) {
-      refresh();
-      const why = e instanceof Error ? e.message : String(e);
-      setState({error: loginSaid(e) ?? (/^(timeout|NETWORK|ACTION_REQUIRED|INTERNAL_ERROR|VAPID_REQUIRED)$/.test(why) ? failure(why) : tr('The mower did not answer.'))});
-    }
+    const error = await signUpPhone(chosen, reload);
+    setState(error ? {error} : {done: tr('Registered. Send a test to see if it arrives.')});
   };
 
   const disable = async () => {
-    if (!status.endpoint) return;
+    const {endpoint} = status;
+    if (!endpoint) return;
     setState({busy: true});
     try {
-      await removePush(status.endpoint);
-      rememberEndpoint(api, null);
+      await withPush((p) => signOff(p, endpoint));
       await reload();
+      refresh();
       setState({done: tr("Signed off. This mower doesn't send to this phone any more.")});
     } catch (e) {
-      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
+      setState({error: phoneError(e)});
     }
   };
 
@@ -148,10 +102,10 @@ export function PhonePushSettings({
           ? {done: tr('Sent. It should be on the phone in a moment.')}
           : r === 'failed'
             ? {error: tr("The mower couldn't reach the delivering server. Can the mower reach the internet?")}
-            : {error: tr('This phone is no longer signed up with the mower. Turn the messages off and on again here.')},
+            : {error: tr('This phone is no longer registered with the mower. Turn the messages off and on again here.')},
       );
     } catch (e) {
-      setState({error: loginSaid(e) ?? tr('The mower did not answer.')});
+      setState({error: phoneError(e)});
     }
   };
 
@@ -176,7 +130,7 @@ export function PhonePushSettings({
         // the login holds back which phones: whether this one is among them only after the password
         <>
           <p>
-            <b>{tr('Not known yet')}</b> · {tr("You only see whether this phone is signed up once you've entered the password.")}
+            <b>{tr('Not known yet')}</b> · {tr("You only see whether this phone is registered once you've entered the password.")}
           </p>
           <div className={local.actions}>
             <button className={styles.pillButton} onClick={() => void unlock()}>
@@ -195,15 +149,9 @@ export function PhonePushSettings({
               ))}
             </div>
           )}
-          <label className={styles.check}>
-            <input
-              type="checkbox"
-              checked={on}
-              disabled={state.busy || (!on && !saved.enabled)}
-              onChange={(e) => void (e.target.checked ? enable() : disable())}
-            />
+          <SwitchLine checked={on} disabled={state.busy || (!on && !saved.enabled)} onChange={(next) => void (next ? enable() : disable())}>
             {tr('Messages from this mower on this phone')}
-          </label>
+          </SwitchLine>
           {!saved.enabled && <p className={styles.dim}>{tr('Push messages are turned off above.')}</p>}
           {on && chosenName && <p className={styles.dim}>{tr('Delivered by {app}.', {app: chosenName})}</p>}
           {/* ntfy shows a lasting notification while it waits for messages, android wants one for that */}

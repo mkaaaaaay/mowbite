@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 
 const stored = new Map<string, string>();
 vi.stubGlobal('localStorage', {
@@ -39,7 +39,7 @@ describe('a new address from the distributor', () => {
     stored.set('pushEndpoint', JSON.stringify({'http://a:8082': OLD}));
     const p = await open();
     sent.length = 0;
-    await p.renewEndpoint(NEW);
+    await p.renewEndpoint({} as never, NEW);
     expect(sent.filter((s) => s.startsWith('POST'))).toEqual([
       `POST http://a:8082/cgi-bin/notify?push-remove ${OLD}`,
       `POST http://a:8082/cgi-bin/notify?push-add ${NEW}`,
@@ -55,9 +55,74 @@ describe('a new address from the distributor', () => {
     const p = await open();
     const before = await (await p.demoFetch('/cgi-bin/notify')).text();
     sent.length = 0;
-    await p.renewEndpoint(NEW);
+    await p.renewEndpoint({} as never, NEW);
     expect(sent).toEqual([]);
     expect(await (await p.demoFetch('/cgi-bin/notify')).text()).toBe(before);
     expect(p.sentEndpoint('http://a:8082')).toBe(OLD);
+  });
+});
+
+describe('a phone signed up with a mower that sends reports of an alarm', () => {
+  const api = 'http://a:8082';
+  // the plugin as the page sees it: the keys made, and which the mower is said to have
+  const phone = (fails = false) => {
+    const said: string[] = [];
+    const p = {
+      newAlarmKey: async () => {
+        if (fails) throw new Error('the keystore took no key');
+        said.push('made');
+        return {id: 'k1', key: `${'A'.repeat(43)}=`};
+      },
+      alarmKeyTaken: async ({mower, id}: {mower: string; id: string}) => void said.push(`taken ${mower} ${id}`),
+      forgetAlarmKeys: async ({mower}: {mower: string}) => void said.push(`forgot ${mower}`),
+    };
+    return {p: p as never, said};
+  };
+  const onOs = async (reports: boolean, turnsDown = false) => {
+    const calls: unknown[][] = [];
+    vi.resetModules();
+    vi.doMock('./notify', () => ({
+      notifyOnOs: async () => true,
+      reportsOnOs: async () => reports,
+      addPush: async (...a: unknown[]) => {
+        calls.push(a);
+        if (turnsDown) throw new Error('no answer');
+      },
+      removePush: async () => {},
+    }));
+    return {...(await import('./push')), calls};
+  };
+  afterEach(() => vi.doUnmock('./notify'));
+
+  it('gives it a key of its own, the ones before it go once the mower has it', async () => {
+    stored.clear();
+    const {signUp, signOff, sentEndpoint, calls} = await onOs(true);
+    const {p, said} = phone();
+    await signUp(p, NEW, api);
+    expect(calls).toEqual([[NEW, api, `${'A'.repeat(43)}=`]]);
+    expect(said).toEqual(['made', `taken ${api} k1`]);
+    expect(sentEndpoint(api)).toBe(NEW);
+    expect([...stored.values()].join()).not.toContain('AAAA');
+    await signOff(p, NEW, api);
+    expect(said.at(-1)).toBe(`forgot ${api}`);
+  });
+
+  it('keeps the keys before it when the mower did not answer', async () => {
+    stored.clear();
+    const {signUp, sentEndpoint} = await onOs(true, true);
+    const {p, said} = phone();
+    await expect(signUp(p, NEW, api)).rejects.toThrow('no answer');
+    expect(said).toEqual(['made']);
+    expect(sentEndpoint(api)).toBeNull();
+  });
+
+  it('still signs up without a key: an older mower, or a keystore that takes none', async () => {
+    for (const [reports, fails] of [[false, false], [true, true]]) {
+      const {signUp, calls} = await onOs(reports);
+      const {p, said} = phone(fails);
+      await signUp(p, NEW, api);
+      expect(calls).toEqual([[NEW, api, undefined]]);
+      expect(said).toEqual([]);
+    }
   });
 });

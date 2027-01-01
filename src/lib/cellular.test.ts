@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {apnOk, confirmationOk, dataText, limitOk, parseLpa, profileNameOk, signalQuality} from './cellular';
+import {apnOk, confirmationOk, dataText, limitOk, noProfileInUse, parseLpa, profileNameOk, signalQuality, type Cellular, type EsimProfile} from './cellular';
 
 describe('cellular', () => {
   it('rates the signal by rsrp, else by rssi', () => {
@@ -9,6 +9,15 @@ describe('cellular', () => {
     expect(signalQuality({rssi: -85, rsrp: null, rsrq: null})).toBe('fair');
     expect(signalQuality({rssi: null, rsrp: null, rsrq: null})).toBe(null);
     expect(signalQuality(null)).toBe(null);
+  });
+
+  it('says no profile is in use only once they are read, wanted and not online', () => {
+    const c = {mode: 'no_wifi', state: 'searching', message: null, esim_ready: false} as Cellular;
+    const profiles = (...on: boolean[]) => on.map((enabled, i) => ({iccid: `${i}`, enabled}) as EsimProfile);
+    expect(noProfileInUse(c, profiles(false, false))).toBe(true);
+    for (const list of [undefined, null, [], profiles(false, true)]) expect(noProfileInUse(c, list)).toBe(false);
+    expect(noProfileInUse({...c, mode: 'off'}, profiles(false))).toBe(false);
+    expect(noProfileInUse({...c, state: 'data'}, profiles(false))).toBe(false);
   });
 
   it('gives the data in MB, with a decimal under 10 MB, in GB from 1000 MB', () => {

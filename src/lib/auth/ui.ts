@@ -3,10 +3,10 @@ import {tr} from '../i18n';
 import {brokerKey} from '../mqttClient';
 import {demoOn} from '../demo/flags';
 import {isDemo} from '../mowers';
-import {isApp} from '../native';
+import {deviceOs, isApp} from '../native';
 import {accessStore, refusedBy} from './access';
 import {RpcError} from '../rpc';
-import {authStatus, authView, BROKER_OPEN, mowerNow, NotTheMower, reason, startAuthStatus, statusUnclear, type AuthStatus, type AuthView, type Device} from './login';
+import {authStatus, authView, boxMissing, BROKER_OPEN, mowerNow, NotTheMower, reason, startAuthStatus, statusUnclear, type AuthStatus, type AuthView, type Device} from './login';
 import type {FlowKind} from './steps';
 
 const subscribeStatus = (l: () => void) => {
@@ -21,6 +21,8 @@ export function useAuth(): {status: AuthStatus | null; view: AuthView; refused: 
   useSyncExternalStore(accessStore.subscribe, accessStore.version, () => 0);
   return {status, view: authView(status), refused: !!status && refusedBy(brokerKey(), status.mower_id)};
 }
+// whether a call with a secret is held back, the mower's MowBite Host doesn't take it under the password yet
+export const useBoxMissing = (method: string) => useSyncExternalStore(subscribeStatus, () => boxMissing(method), () => false);
 
 // the mower's clock, ticking each second while a page shows a time left
 export function useMowerNow(): number {
@@ -70,7 +72,7 @@ export const anyUnseen = (list: Device[]) => list.some((d) => !seen(d));
 // a name for this device in the mower's list, from what the browser says it is
 export function suggestedName(): string {
   const ua = navigator.userAgent;
-  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : '';
+  const os = deviceOs();
   if (isApp()) return os ? tr('MowBite on {os}', {os}) : 'MowBite';
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
   if (browser && os) return tr('{browser} on {os}', {browser, os});

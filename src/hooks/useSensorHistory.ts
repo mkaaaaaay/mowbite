@@ -112,6 +112,17 @@ async function loadDay() {
     // not now or not served, the next round asks again
   }
 }
+// how hard the mower is shaken: of each step the highest counts, a jolt is over in no time
+export const ACCEL_ID = 'accel';
+
+// a value that came at now added to the live samples, one every EVERY_MS. the same list where it doesn't count
+export function addLive(list: Sample[], v: number, now: number, highest: boolean): Sample[] {
+  const last = list.at(-1);
+  if (last && now - last.t < EVERY_MS) return highest && v > (last.hi ?? last.v) ? [...list.slice(0, -1), {...last, hi: v}] : list;
+  const kept = last && now - list[0].t > KEEP_MS ? list.filter((s) => now - s.t <= KEEP_MS) : list;
+  return [...kept, {t: now, v}];
+}
+
 let started = false;
 let dayAt = 0;
 let dayTimer: ReturnType<typeof setInterval> | null = null;
@@ -127,11 +138,10 @@ export function startSensorHistory() {
     const v = Number(payload.toString());
     if (!Number.isFinite(v)) return;
     const id = sensorId(m[1]);
-    const now = Date.now();
     const list = live[id] ?? [];
-    if (list.length && now - list[list.length - 1].t < EVERY_MS) return;
-    const kept = list.length && now - list[0].t > KEEP_MS ? list.filter((s) => now - s.t <= KEEP_MS) : list;
-    live = {...live, [id]: [...kept, {t: now, v}]};
+    const next = addLive(list, v, Date.now(), id === ACCEL_ID);
+    if (next === list) return;
+    live = {...live, [id]: next};
     merge(id);
   });
 }

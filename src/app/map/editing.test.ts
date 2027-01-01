@@ -2,7 +2,7 @@ import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {PIN_SIDE, pinAt} from '@/lib/mowerBody';
 import {angleInRange} from '@/lib/mowStripes';
 import {describe, expect, it} from 'vitest';
-import {DEG, decorRedo, decorUndo, drawnEdge, edgeChoice, endsJob, activeObstacle, goneLooks, isExternal, jobLeft, markDrawn, mergeLoss, mowerMap, normDeg, obstacleLost, onlyPinsChanged, saveQuestion, overrideError, PIN_TILES, pinSquare, pinsFrom, pinTiles, withEdge} from './editing';
+import {DEG, decorRedo, decorUndo, drawnEdge, edgeChoice, endsJob, activeObstacle, goneLooks, isExternal, jobLeft, markDrawn, mergeLoss, mowerMap, normDeg, obstacleLost, onlyPinsChanged, saveQuestion, overrideError, PIN_TILES, piecesOf, pinSquare, pinsFrom, pinTiles, withEdge} from './editing';
 
 describe('overrideError', () => {
   it('takes empty (global value) and values within the mower limits', () => {
@@ -198,6 +198,12 @@ describe('saveQuestion', () => {
     expect(saveQuestion(true, false, false)).toBe('offline');
     expect(saveQuestion(false, false, true)).toBe('offline');
   });
+  it("asks on an OpenMower that can't drop a paused job, after what's more certain", () => {
+    expect(saveQuestion(true, true, false, true)).toBe('keeps');
+    expect(saveQuestion(true, true, true, true)).toBe('ends');
+    expect(saveQuestion(false, true, false, true)).toBe('busy');
+    expect(saveQuestion(true, false, false, true)).toBe('offline');
+  });
 });
 
 describe('an obstacle given up', () => {
@@ -230,6 +236,25 @@ describe('an obstacle given up', () => {
   it('names another type merged in, nothing for the same type', () => {
     expect(mergeLoss(area('mow'), area('nav'))).toMatch(/nav is of another type/);
     expect(mergeLoss(area('mow'), area('mow'))).toBeNull();
+  });
+});
+
+describe('an area cut into pieces', () => {
+  const piece = pinSquare(0, 0);
+  const lawn = (id: string, name?: string): MapArea => ({id, properties: {type: 'mow', name, angle: 1}, outline: pinSquare(5, 5)});
+  const names = (areas: MapArea[]) => areas.map((a) => a.properties.name);
+
+  it('keeps the name and the id with the first one, the others get numbers no area has yet', () => {
+    const [front, back] = [lawn('f', 'Front'), lawn('b', 'Back')];
+    const once = piecesOf(front, [piece, piece], [front, back]);
+    expect(names(once)).toEqual(['Front', 'Front 2']);
+    expect(once.map((a) => [a.id === 'f', a.properties.angle, a.outline])).toEqual([[true, 1, piece], [false, 1, piece]]);
+    expect(names(piecesOf(once[0], [piece, piece], [...once, back]))).toEqual(['Front', 'Front 3']);
+    expect(names(piecesOf(front, [piece, piece, piece], [front, lawn('x', 'Front 3')]))).toEqual(['Front', 'Front 2', 'Front 4']);
+  });
+
+  it('gives the pieces of one without a name none', () => {
+    expect(names(piecesOf(lawn('f'), [piece, piece], []))).toEqual([undefined, undefined]);
   });
 });
 
@@ -286,4 +311,3 @@ describe('isExternal', () => {
     expect(isExternal(m('a'), null, null)).toBe(false);
   });
 });
-

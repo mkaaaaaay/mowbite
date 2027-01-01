@@ -57,4 +57,16 @@ describe('images kept in memory', () => {
     expect(asked.names.length - before).toBe(1);
     expect(await fetches('d')).toBe(0);
   });
+
+  it('without a checksum beforehand go by the one that comes with the pieces, kept by name', async () => {
+    const photo = () => rpcImage('alarm.photos.image', {name: 'p', bytes: 1}, 'image/jpeg', 100, 100);
+    current.sha = 'another';
+    await expect(photo()).rejects.toThrow('damaged');
+    // (the mower's answer here has an empty one)
+    current.sha = '';
+    await expect(photo()).resolves.toMatch(/^data:image\/jpeg;base64,/);
+    const before = asked.names.length;
+    await photo();
+    expect(asked.names.length).toBe(before);
+  });
 });

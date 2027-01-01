@@ -22,6 +22,8 @@ ACTION_HOME=mower_logic:mowing/abort_mowing
 ACTION_RESET_JOB=mower_logic:idle/reset_job
 # offered only while the mowing is paused by hand
 ACTION_CONTINUE=mower_logic:mowing/continue
+# the blade of mowing by hand (recording mode) off, enabled while it's on
+ACTION_BLADE_OFF=mower_logic:area_recording/stop_manual_mowing
 TOPIC_RPC_REQUEST=rpc/request
 TOPIC_RPC_RESPONSE=rpc/response
 # the methods the mower has. MowBite OS also has system.info (its name: mowbite-os) and its own schedule (schedule.get)
@@ -33,6 +35,8 @@ RPC_LOGS=logs.recent
 # the ros parameters as the mower has them, and setting some while it runs (newer OpenMower only, not stored there)
 TOPIC_PARAMS=params/json
 RPC_SET_PARAMS=params.set
+# its version (retained), sent as it connects: as it starts, a moment before its parameters
+TOPIC_VERSION=version/json
 PARAM_MOW_ANGLE_OFFSET=/mower_logic/mow_angle_offset
 # semi-automatic mode's pause: a job still open doesn't carry on by itself
 PARAM_MANUAL_PAUSE=/mower_logic/manual_pause_mowing
@@ -52,4 +56,8 @@ TOPIC_HOLD=mowbite/hold
 TOPIC_SCHEDULE_NEXT=mowbite/schedule/next
 # whether the next start would go as things are now ({"ok":true|false,"reason":null|<word of the log>}, gone without one)
 TOPIC_SCHEDULE_READY=mowbite/schedule/ready
+# mowing by hand: every second the app that switched the blade on, with the id of that (never retained), and the id
+# whose blade was switched off without it ({"id":"<id>"}, retained), see bladewatch.awk
+TOPIC_BLADE_KEEP=mowbite/blade/keep
+TOPIC_BLADE_OFF=mowbite/blade/off
 set +a

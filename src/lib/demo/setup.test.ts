@@ -9,7 +9,7 @@ import {createWorld} from './world';
 // what the OS's interface says of the checks, the roles and the parts of the steps
 type Catalog = Record<string, {texts: Texts}>;
 const api = JSON.parse(readFileSync(join(__dirname, '../os-api.schema.json'), 'utf8')) as {
-  'x-setup': {checks: Record<string, {texts: Texts; values: Catalog}>; roles: Catalog; modes: Catalog; wheel_parts: Catalog; blade_parts: Catalog};
+  'x-setup': {go_on: {texts: Texts; values: Catalog; last: {texts: Texts}}; checks: Record<string, {texts: Texts; values: Catalog}>; conditions: Catalog; points: Catalog; roles: Catalog; modes: Catalog; wheel_parts: Catalog; blade_parts: Catalog};
 };
 const MEASURE = [
   'fw_link',
@@ -42,7 +42,7 @@ type Run = {
 };
 
 // the demo's setup program with these switches on window, an emergency stop the test presses and the events it said
-function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}) {
+function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}, calibration = false) {
   const window = {...flags};
   vi.stubGlobal('window', window);
   let pressed = false;
@@ -53,7 +53,7 @@ function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}
     () => (pressed = false),
     false,
     () => {},
-    false,
+    calibration,
     {state: () => 'IDLE', drivers: () => true, driversOn: () => {}, ...host},
   );
   const get = () => d.methods[RPC.setupGet]({}) as Setup;
@@ -78,6 +78,7 @@ function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}
       const s = step(id)!;
       if (s.motion) d.methods[RPC.setupKeep]({step: id});
       if (s.inputs.some((x) => x.ask && x.name === 'wheel')) call(RPC.setupAnswer, {step: id, values: {wheel: 'right'}});
+      if (s.inputs.some((x) => x.ask && x.name === 'go_on')) call(RPC.setupAnswer, {step: id, values: {go_on: 'yes'}});
       pressed = !pressed;
       vi.advanceTimersByTime(200);
     }
@@ -95,7 +96,8 @@ function demo(flags: Record<string, unknown> = {}, host: Partial<SetupHost> = {}
     return start('fw_release');
   };
   const exported = () => d.methods[RPC.setupFirmwareExport]({}) as Record<string, unknown> & {runs: Run[]};
-  return {d, window, events, get, step, call, start, refusal, through, measureRun, exported};
+  const press = () => (pressed = true);
+  return {d, window, events, get, step, call, start, press, refusal, through, measureRun, exported};
 }
 
 afterEach(() => {
@@ -164,6 +166,83 @@ describe("the demo's measurement of firmware", () => {
       for (const [part, texts] of Object.entries(parts(id))) expect(texts.en?.name, part).toBe(catalog[part].texts.en?.name);
     const rates = steps[0].values.slice(0, 6);
     expect(rates.map((v) => v.texts.en?.name)).toEqual(['sensor_info', 'speed', 'motors', 'version', 'battery', 'bms'].map((m) => `${checks.link.values.rate.texts.en?.name} ${m}`));
+  });
+
+  it('says the input is on until it is let go of, and goes on after a press only once asked', () => {
+    vi.useFakeTimers();
+    const t = demo({mowbiteDemoFirmware: 'none'});
+    const {go_on} = api['x-setup'];
+    // (a run up to there)
+    t.start('fw_link');
+    vi.advanceTimersByTime(1500);
+    for (const id of MEASURE.slice(0, MEASURE.indexOf('fw_stop_moving'))) {
+      t.start(id);
+      expect(t.through(id)?.state, id).toBe('ok');
+    }
+    const s = () => t.step('fw_stop_moving')!;
+    const pass = (ms: number) => {
+      for (let i = 0; i < ms; i += 200) {
+        t.d.methods[RPC.setupKeep]({step: 'fw_stop_moving'});
+        vi.advanceTimersByTime(200);
+      }
+    };
+    const asked = () => s().inputs.find((x) => x.ask);
+    t.start('fw_stop_moving');
+    const seen = [];
+    for (let i = 0; i < 9; i++) {
+      pass(400);
+      expect([s().blocked, asked()]).toEqual([[], undefined]);
+      t.press();
+      pass(400);
+      expect(s().blocked.map((b) => b.reason)).toEqual(['INPUT_ACTIVE']);
+      expect(s().parts[i % 3].state).toBe('waiting');
+      pass(1200);
+      expect(s().blocked).toEqual([]);
+      expect(s().parts[i % 3].state).toBe('ok');
+      expect(asked()!.name).toBe('go_on');
+      expect(asked()!.values!.map((v) => [v.id, v.texts.de!.name])).toEqual(['yes', 'no'].map((id) => [id, go_on.values[id].texts.de!.name]));
+      seen.push(asked()!.texts.de!.help);
+      t.call(RPC.setupAnswer, {step: 'fw_stop_moving', values: {go_on: 'yes'}});
+      // the short move ends a round
+      if (i % 3 === 2 && i < 8) pass(1400);
+    }
+    expect(seen).toEqual([...Array(8).fill(go_on.texts.de!.help), go_on.last.texts.de!.help]);
+    expect(s().state).toBe('running');
+    pass(1400);
+    expect(s().state).toBe('ok');
+
+    t.start('fw_stop_moving');
+    pass(400);
+    t.press();
+    pass(1600);
+    t.call(RPC.setupAnswer, {step: 'fw_stop_moving', values: {go_on: 'no'}});
+    expect(s()).toMatchObject({state: 'open', result: {ok: false, reason: 'STOPPED'}});
+  });
+
+  it('lets no check of an input or the motion sensor be skipped, as MowBite OS', () => {
+    for (const mower of [{}, {mowbiteDemoPlatform: 'airseekers_tron'}, {mowbiteDemoInputs: true, mowbiteDemoImu: true}, {mowbiteDemoInputs: true, mowbiteDemoPlatform: 'airseekers_tron'}]) {
+      const checked = demo(mower, {}, true).get().steps.filter((s) => s.check === 'input' || s.check === 'imu');
+      expect(checked.length).toBeGreaterThan(1);
+      expect(checked.filter((s) => s.skippable).map((s) => s.id)).toEqual([]);
+    }
+  });
+
+  it("says every other step in the catalog's words too, but for those of the step list's own", () => {
+    const own = ['hardware', 'stop', 'wheels', 'fix', 'outdoors', 'correction', 'area'];
+    const {checks, conditions, points, roles} = api['x-setup'];
+    const steps = demo({}, {}, true).get().steps.filter((x) => !x.firmware);
+    expect(own.filter((id) => !steps.some((s) => s.id === id))).toEqual([]);
+    const same = steps.filter((s) => !own.includes(s.id));
+    expect(same.map((s) => s.id)).toEqual(expect.arrayContaining(['summary', 'ntrip', 'calibration']));
+    for (const s of same) expect(s.texts, s.id).toEqual((roles[s.id] ?? conditions[s.id] ?? checks[s.check]).texts);
+    // the wheels with the Tron's note after the catalog's help
+    const wheels = steps.find((s) => s.id === 'wheels')!;
+    for (const l of ['en', 'de']) {
+      const {help, ...rest} = checks.wheels.texts[l]!;
+      expect(wheels.texts[l]).toMatchObject(rest);
+      expect(wheels.texts[l]!.help!.startsWith(`${help} `), l).toBe(true);
+    }
+    expect(wheels.confirm.find((c) => c.id === 'raised')!.texts).toEqual(points.raised.texts);
   });
 
   it('locks each step behind those of the run before it, names them and turns the start down', () => {
@@ -249,7 +328,7 @@ describe("the demo's measurement of firmware", () => {
 
   it('asks for another run in a row after one that failed for real', () => {
     vi.useFakeTimers();
-    const t = demo({mowbiteDemoFirmware: 'none', mowbiteDemoFirmwareFail: 'fw_link'});
+    const t = demo({mowbiteDemoFirmware: 'none', mowbiteDemoSetupFail: 'fw_link'});
     t.start('fw_link');
     vi.advanceTimersByTime(1500);
     t.start('fw_link');
@@ -278,7 +357,7 @@ describe("the demo's measurement of firmware", () => {
     vi.advanceTimersByTime(1500);
     const written = t.get().firmware?.written;
     // forced, the steps show again on the measured firmware
-    Object.assign(t.window, {mowbiteDemoFirmware: 'force', mowbiteDemoFirmwareFail: 'fw_stop'});
+    Object.assign(t.window, {mowbiteDemoFirmware: 'force', mowbiteDemoSetupFail: 'fw_stop'});
     t.start('fw_link');
     t.through('fw_link');
     t.start('fw_stop');
@@ -327,6 +406,29 @@ describe("the demo's measurement of firmware", () => {
   });
 });
 
+describe("the demo's safety inputs", () => {
+  it('show the time of a part and its line while it is held, a new start has none of it', () => {
+    vi.useFakeTimers();
+    const d = demo({mowbiteDemoSetup: true, mowbiteDemoInputs: true});
+    const seen = () => [d.step('bumper')!.values.map((v) => v.value), d.step('bumper')!.lines.map((l) => l.active)];
+    const none = [[null, null], [false, false]];
+    d.start('bumper');
+    expect(seen()).toEqual(none);
+    d.press();
+    vi.advanceTimersByTime(400);
+    expect(seen()).toEqual([[40, null], [true, false]]);
+    vi.advanceTimersByTime(1500);
+    expect(d.step('bumper')!.parts.map((p) => p.state)).toEqual(['ok', 'waiting']);
+    d.press();
+    vi.advanceTimersByTime(400);
+    expect(seen()).toEqual([[40, 40], [false, true]]);
+    vi.advanceTimersByTime(1500);
+    expect(d.step('bumper')!.state).toBe('ok');
+    d.start('bumper');
+    expect(seen()).toEqual(none);
+  });
+});
+
 describe("the demo's step hardware", () => {
   it('switches the drivers on with a restart, only in IDLE', () => {
     vi.useFakeTimers();
@@ -369,5 +471,24 @@ describe("the demo's step hardware", () => {
     expect(JSON.parse(got[TOPIC.rpcResponse]).result.restart_pending).toBe(true);
     await vi.advanceTimersByTimeAsync(1500);
     expect([host().hardware, hardware()]).toEqual([true, 'ok']);
+  });
+});
+
+describe('the trial of the setup', () => {
+  // the demo mower through these states, on the contacts at the end or not
+  const drive = (states: string[], docked = true) => {
+    let state = 'IDLE';
+    const t = demo({mowbiteDemoTrial: true}, {state: () => state, docked: () => docked});
+    for (const s of states) {
+      state = s;
+      t.d.stateChanged();
+    }
+    return ['dock_test', 'mow'].map((id) => t.step(id)?.state);
+  };
+  it('is ticked by a drive out of the dock and back onto the contacts', () => {
+    expect(drive(['UNDOCKING', 'MOWING', 'DOCKING', 'IDLE'])).toEqual(['ok', 'ok']);
+    expect(drive(['UNDOCKING', 'DOCKING', 'IDLE'])).toEqual(['ok', 'open']);
+    expect(drive(['DOCKING', 'IDLE'])).toEqual(['open', 'open']);
+    expect(drive(['UNDOCKING', 'MOWING', 'DOCKING', 'IDLE'], false)).toEqual(['open', 'open']);
   });
 });

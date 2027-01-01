@@ -29,7 +29,7 @@ export function RosLogAround({t}: {t: number}) {
 
   return (
     <>
-      <button className={styles.link} onClick={toggle}>
+      <button className={styles.link} data-flat onClick={toggle}>
         {om ? (open ? tr('Hide ROS log') : tr('ROS log')) : open ? tr('Hide mower log') : tr('Mower log')}
       </button>
       {open && (

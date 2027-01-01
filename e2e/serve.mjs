@@ -24,6 +24,11 @@ const TYPES = {
 createServer(async (req, res) => {
   // (an absolute path normalized can't climb out of out/)
   const path = normalize(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
+  // (chrome asks for it by itself while next swaps the page's own icon)
+  if (path === '/favicon.ico') {
+    res.writeHead(204).end();
+    return;
+  }
   let file = join(root, path);
   if (!(file + sep).startsWith(root)) {
     res.writeHead(403).end();
