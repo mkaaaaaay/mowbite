@@ -2,6 +2,7 @@
 
 import {MergePanel, RestorePanel, SimplifyPanel, SnapPanel, SplitPanel, SubtractPanel} from '@/app/map/Panels';
 import DecorPanel from '@/app/map/DecorPanel';
+import FrameAsk from '@/app/map/FrameAsk';
 import EditorToolbar from '@/app/map/EditorToolbar';
 import OrderBox from '@/app/map/OrderBox';
 import {SimPlayer, SimulationView} from '@/app/map/PlanSimulation';
@@ -9,8 +10,11 @@ import {AREA_TYPES, DEG, pinSquare} from '@/app/map/editing';
 import {AngleCompass, AngleOnMap, AngleSlider, AngleStep} from '@/app/map/MowSettings';
 import mapPage from '@/app/map/page.module.css';
 import {BackIcon, MagnetIcon, MergeIcon, ScissorsIcon, SimplifyIcon, SubtractIcon, TrashIcon} from '@/components/icons';
+import SelectField from '@/components/SelectField';
 import MapBackups from '@/components/MapBackups';
-import {LIFE} from '@/components/MapLookSettings';
+import {lifeOf} from '@/components/gardenLife';
+import MapLayers from '@/components/MapLayers';
+import {LifeChecks, StyleChoice} from '@/components/MapLookSettings';
 import look from '@/components/MapLookSettings.module.css';
 import MapView from '@/components/MapView';
 import mapView from '@/components/MapView.module.css';
@@ -216,7 +220,7 @@ function Stage({t, map, selected, picking, pending, preview, view, extra, under,
   // more for the map: the plan's lanes and loops, the mowing order, a mower's body for the real edges, a spot to zoom to
   view?: Pick<
     React.ComponentProps<typeof MapView>,
-    'stripes' | 'loops' | 'orderLabels' | 'bodyOverride' | 'focus' | 'focusSpan' | 'mapStyle' | 'snap' | 'decor' | 'sim' | 'leftPieces' | 'marginPlaces'
+    'stripes' | 'loops' | 'orderLabels' | 'bodyOverride' | 'focus' | 'focusSpan' | 'mapStyle' | 'snap' | 'decor' | 'sim' | 'leftPieces' | 'marginPlaces' | 'overlay'
   >;
   extra?: (toStage: (p: Point) => [number, number]) => React.ReactNode;
   under: React.ReactNode;
@@ -404,13 +408,13 @@ function AreaCard({a}: {a: MapArea}) {
       </span>
       <div className={mapPage.areaHead}>
         <input className={mapPage.nameInput} value={a.properties.name ?? ''} readOnly tabIndex={-1} />
-        <select className={mapPage.typeSelect} value={a.properties.type} onChange={noop} tabIndex={-1}>
+        <SelectField title={tr('Area type')} className={mapPage.typeSelect} value={a.properties.type} onChange={noop} tabIndex={-1}>
           {AREA_TYPES.map((x) => (
             <option key={x.value} value={x.value}>
               {tr(x.label)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </div>
       <div className={mapPage.areaMeta}>
         <label className={mapPage.toggle}>
@@ -904,7 +908,7 @@ function AngleSettings({deg}: {deg: number}) {
   return (
     <details className={mapPage.fold} open>
       <summary>{tr('Mowing settings')}</summary>
-      <div className={mapPage.foldBody}>
+      <div>
         <div className={mapPage.mowSettings}>
           <p className={mapPage.dim}>{tr('Only for this area, saved with the map ("Save map").')}</p>
           <div className={mapPage.areaDirection}>
@@ -987,7 +991,7 @@ function Order() {
 
 // 10: where the lawn really ends, close up at a corner: the line is where the middle drove, dashed where the body
 // reached, green between them
-const NX = MOWER_MODELS.find((m) => m.key === 'yf-nx')!;
+const NX = MOWER_MODELS.find((m) => m.key === 'yf-nx-series')!;
 const NX_BODY = sizesBody({...NX.sizes, outline: NX.outline})!;
 // what the map says from when on
 const EDGE_SAYS: [number, string][] = [
@@ -1104,7 +1108,7 @@ function Simulate() {
               <small>{tr('Mowing direction, plan and more for this area')}</small>
             </span>
           </summary>
-          <div className={mapPage.foldBody}>
+          <div>
             <SimulationView
               model="realistic"
               locked={driving}
@@ -1136,30 +1140,51 @@ function Simulate() {
   );
 }
 
-// 12: the map's style: the layers on the map, then Garden, the lawn in stripes, ways and obstacles as pictures. what can
+// 12: the layers of the map, a group of them opened
+const LAYERS_FRAME = {current: null};
+const LAYERS_OFFERED = {body: true, swath: true, planParts: false, planMopUp: false, planRest: false, planner: false};
+
+function Layers() {
+  const t = useLoop(9, 0.6);
+  return (
+    <Stage
+      t={t}
+      map={GARDEN}
+      selected={null}
+      view={{mapStyle: 'plain'}}
+      under={
+        t >= 0.17 ? (
+          <div className={styles.stageLayers}>
+            <MapLayers offers={LAYERS_OFFERED} sources={[]} onSource={noop} frame={LAYERS_FRAME} sheet={false} shown={t >= 0.42 ? 'areas' : null} thing={null} onThing={noop} here={null} onHere={noop} onClose={noop} onSettings={noop} />
+          </div>
+        ) : (
+          <Hint />
+        )
+      }
+      hand={{
+        moves: [
+          [0, 'off'],
+          [0.12, {aria: tr('Layers')}],
+          [0.2, {aria: tr('Layers')}],
+          [0.38, {button: tr('Areas')}],
+          [0.8, {button: tr('Areas')}],
+        ],
+        press: tap(0.15, 0.4),
+        taps: [0.15, 0.4],
+        show: [0.06, 0.86],
+      }}
+    />
+  );
+}
+
+// 13: the map's style: the layers on the map, then Garden, the lawn in stripes, ways and obstacles as pictures. what can
 // come alive in the garden is switched on under it, each on its own
 function StyleSettings({garden}: {garden: boolean}) {
   return (
     <section className={look.section}>
-      <h3>{tr('Map style')}</h3>
-      <div className={look.segment}>
-        <button className={garden ? undefined : look.segmentOn} onClick={noop} tabIndex={-1}>
-          {tr('Plain')}
-        </button>
-        <button className={garden ? look.segmentOn : undefined} onClick={noop} tabIndex={-1}>
-          {tr('Garden')}
-        </button>
-      </div>
-      {garden && (
-        <div className={look.lifeChecks}>
-          {LIFE.map(([part, label]) => (
-            <label key={part}>
-              <input type="checkbox" checked={false} onChange={noop} tabIndex={-1} />
-              {tr(label)}
-            </label>
-          ))}
-        </div>
-      )}
+      <h3>{tr('Style')}</h3>
+      <StyleChoice garden={garden} onChange={noop} />
+      {garden && <LifeChecks life={lifeOf()} onChange={noop} />}
     </section>
   );
 }
@@ -1191,7 +1216,7 @@ function Style() {
   );
 }
 
-// 13: decorating: a gnome picked in the row under the map and set with a tap on the map, picked right away (the lamps
+// 14: decorating: a gnome picked in the row under the map and set with a tap on the map, picked right away (the lamps
 // by the path have their rings), then held a moment and taken to another spot
 const pinOf = (id: string, name: string, at: Point): MapArea => area(id, name, 'decor', pinSquare(at.x, at.y), {pin: true});
 const LAMPS = [pinOf('lampe1', 'Garden lamp', pt(7.4, 11)), pinOf('lampe2', 'Garden lamp', pt(10.6, 11))];
@@ -1215,7 +1240,7 @@ function Decorate() {
       under={
         <DecorPanel
           areas={map.areas}
-          pin={map.areas.find((a) => a.id === 'zwerg') ?? null}
+          picked={map.areas.find((a) => a.id === 'zwerg') ?? null}
           armed={armed ? {look: 'gnome', copy: false} : null}
           canUndo={set}
           canRedo={false}
@@ -1255,7 +1280,7 @@ function Decorate() {
   );
 }
 
-// 14: save: the old map goes into the backups first, its preview can bring it back
+// 15: save: the old map goes into the backups first, its preview can bring it back
 const BACKUP = {id: 'b1', t: Math.round(Date.now() / 1000) - 120, name: 'before saving', auto: true, areas: GARDEN.areas.length, size: 1};
 
 // the backups as the map page shows them, opened
@@ -1335,4 +1360,52 @@ function Save() {
   );
 }
 
-export const EDITOR_ART = [Select, Types, Switches, Points, Snap, Split, Merge, Subtract, Lay, Reduce, Direction, Order, Edges, Simulate, Style, Decorate, Save];
+// how an area came about: the answer shows where it would lie (dashed), saving moves it there
+const TURNED = BORDER.outline.map((p) => pt(p.x + 0.7, p.y - 0.5));
+// (kept, so the map is only drawn anew when it changes)
+const ORIGIN_VIEW = {focus: pt(-0.8, 5), focusSpan: 9};
+const ORIGIN_MOVED = {...ORIGIN_VIEW, overlay: [{points: TURNED, color: 'blue' as const, closed: true}]};
+
+function Origin() {
+  const t = useLoop(10, 0.45);
+  const picked = t >= 0.32;
+  const saved = t >= 0.62;
+  const map = cached(`origin ${saved}`, () => withBorder(saved ? TURNED : BORDER.outline));
+  const answer = tr('Recorded with MowBite OS');
+  return (
+    <Stage
+      t={t}
+      map={map}
+      selected={BORDER.id}
+      view={picked && !saved ? ORIGIN_MOVED : ORIGIN_VIEW}
+      under={
+        saved ? (
+          <AreaCard a={map.areas[5]} />
+        ) : (
+          <FrameAsk
+            part={{id: BORDER.id, name: BORDER.properties.name ?? '', dock: false, frame: {points: TURNED}}}
+            choice={picked ? 'driven' : null}
+            idle
+            unsaved={false}
+            onChoice={noop}
+            onSelect={noop}
+          />
+        )
+      }
+      hand={{
+        moves: [
+          [0, 'off'],
+          [0.24, {label: answer}],
+          [0.4, {label: answer}],
+          [0.54, {button: tr('Save')}],
+          [0.7, {button: tr('Save')}],
+        ],
+        press: tap(0.3, 0.6),
+        taps: [0.3, 0.6],
+        show: [0.06, 0.68],
+      }}
+    />
+  );
+}
+
+export const EDITOR_ART = [Select, Types, Switches, Points, Snap, Split, Merge, Subtract, Lay, Reduce, Direction, Order, Edges, Simulate, Layers, Style, Decorate, Origin, Save];

@@ -1,42 +1,9 @@
 .step {
   container-type: inline-size;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 16px;
-}
-
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--tap);
-}
-
-.back {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: var(--tap);
-  height: var(--tap);
-  margin-left: -10px;
-  color: var(--foreground);
-}
-
-.where {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  line-height: 1.25;
-}
-
-.where b {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.where span {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
 }
 
 .body,
@@ -72,7 +39,8 @@
   letter-spacing: -0.01em;
 }
 
-.lead p {
+.lead p,
+.after {
   margin: 0;
   color: var(--text-secondary);
   font-size: 15px;
@@ -278,8 +246,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 -16px;
-  padding: 12px 16px;
+  margin: auto -16px 0;
+  padding: 12px calc(16px + var(--stop-room, 0px)) 12px 16px;
   background: linear-gradient(to top, var(--background) 70%, transparent);
 }
 
@@ -297,14 +265,44 @@
   text-decoration: none;
 }
 
+/* the room over a keyboard is for the field typed in and what shows it */
+[data-typing] ~ .step .dock {
+  position: static;
+}
+
+/* a button of what stands in the step, one among the others */
+.slot {
+  display: contents;
+}
+
+/* with a text over the buttons the page doesn't show through it */
+@media (max-width: 899px) {
+  .dock:has(> .said) {
+    background: linear-gradient(to top, var(--background) calc(100% - 12px), transparent);
+  }
+}
+
+/* what a button in the dock asks or was answered, over them */
+.said {
+  flex: 1 0 100%;
+  order: -2;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-s);
+  line-height: 1.4;
+}
+
+.said.warns {
+  color: var(--soft-warn);
+}
+
 .button[data-primary] {
   flex-basis: 100%;
   order: -1;
 }
 
 @media (min-width: 900px) {
-  /* the overview beside the step has the way back and on */
-  .back,
+  /* the overview beside the step has the way on */
   .button[data-next] {
     display: none;
   }
@@ -331,7 +329,8 @@
     align-items: start;
   }
 
-  .asked {
+  .asked,
+  .content:only-child {
     grid-column: 1 / -1;
   }
 }

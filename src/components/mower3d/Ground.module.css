@@ -1,0 +1,18 @@
+/* dark round a part of the model that glows, in every design. its content stays over it */
+.ground {
+  isolation: isolate;
+}
+
+.ground::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(120% 70% at 50% 62%, #2b3350 0, #171c2b 55%, #0d1119 100%);
+  opacity: 0;
+  transition: opacity var(--glow-fade);
+}
+
+.ground[data-glow]::before {
+  opacity: 1;
+}

@@ -1,12 +1,12 @@
 import type {Page} from '@playwright/test';
-import {demoDocked, demoFlag, demoFlagNow, demoWith, expect, SIM, tab, test} from './app';
+import {demoDocked, demoDrop, demoFlag, demoFlagNow, demoHas, demoWith, expect, SIM, tab, test} from './app';
 
 // the demo's emergency stop, as a press of a button on the mower
 const press = (page: Page, reason: string) => page.evaluate((r) => (window as unknown as {mowbiteDemo: {emergency: (r: string[]) => void}}).mowbiteDemo.emergency([r]), reason);
 const step = (page: Page, id: string) => page.locator(`[data-step="${id}"]`);
 // within the app: a new load starts the demo over. the phone shows the overview on its own, the desktop beside the step
 const overview = async (page: Page) => {
-  const back = page.getByRole('link', {name: 'Overview'});
+  const back = page.getByRole('link', {name: 'Overview', exact: true});
   if (!(await back.isVisible())) return;
   await back.click();
   // the stages open by the chosen step until the overview is there
@@ -46,7 +46,7 @@ const go = async (page: Page, id: string, says: string[], start: string) => {
 };
 const goWheels = (page: Page) => go(page, 'wheels', ['The wheels turn in the air'], 'Let the wheels turn');
 const goGround = (page: Page) =>
-  go(page, 'ground', ['The mower drives', "the map borders don't apply", 'a lawn without obstacles'], 'Let the mower drive');
+  go(page, 'ground', ['The mower drives', "the map borders don't apply", 'clear the lawn of obstacles'], 'Let the mower drive');
 // on the ground straight on and the turn by themselves, then STOP and the bumper pressed
 const groundPassed = async (page: Page) => {
   const g = step(page, 'ground');
@@ -64,6 +64,29 @@ const wheelsPassed = async (page: Page) => {
   await goWheels(page);
   await step(page, 'wheels').getByRole('button', {name: 'Right wheel'}).click({timeout: 15000});
   await expect(step(page, 'wheels')).toHaveAttribute('data-state', 'ok');
+};
+
+// the blade released by its first start and the restart, then three parts by themselves, STOP, lifting and the bumper
+const bladePassed = async (page: Page) => {
+  const b = step(page, 'blade');
+  const waiting = b.locator('li[data-state="waiting"]');
+  await to(page, 'Blade', 'Blade');
+  await expect(b.locator('[data-releases]')).toContainText('the blade is released and MowBite OS restarts');
+  await go(page, 'blade', ['The wheels stay still', 'The blade turns'], 'Release the blade');
+  await expect(b.getByText('MowBite OS is restarting')).toBeVisible();
+  await expect(b.getByText('Then tap Start again.')).toBeVisible();
+  await expect(b.getByText('MowBite OS is restarting')).toHaveCount(0);
+  await expect(b.locator('[data-releases]')).toHaveCount(0);
+  await expect(b).toHaveAttribute('data-state', 'open');
+  await go(page, 'blade', ['The blade turns'], 'Let the blade turn');
+  await expect(waiting).toContainText('Press STOP', {timeout: 10000});
+  await press(page, 'STOP');
+  await expect(waiting).toContainText('Lift');
+  await press(page, 'LIFT');
+  await expect(waiting).toContainText('Bumper');
+  await press(page, 'COLLISION');
+  await expect(b).toHaveAttribute('data-state', 'ok');
+  await expect(b.locator('[data-ok="true"]')).toHaveCount(7);
 };
 
 // MowBite OS's setup program: only on a mower that lists it, its steps as the OS gives them
@@ -181,6 +204,13 @@ test.describe('setup', () => {
     await step(page, 'correction').getByLabel('Correction service over the network (NTRIP)').check();
     await step(page, 'correction').getByRole('button', {name: 'Save'}).click();
     await expect(step(page, 'correction')).toHaveAttribute('data-state', 'ok');
+    // (saved, its button is only there for another choice)
+    const save = step(page, 'correction').getByRole('button', {name: 'Save'});
+    await expect(save).toHaveCount(0);
+    await step(page, 'correction').getByRole('radio').last().check();
+    await expect(save).toBeEnabled();
+    await step(page, 'correction').getByRole('radio').first().check();
+    await expect(save).toHaveCount(0);
 
     // skipped with a reason of the user's own, and the way to the screen it asks for
     await page.goto('/setup/?step=ntrip');
@@ -225,6 +255,32 @@ test.describe('setup', () => {
     await goWheels(page);
     await expect(step(page, 'wheels')).toContainText("Not sent, the mower hasn't reported for a while.");
     await expect(step(page, 'wheels')).not.toHaveAttribute('data-state', 'running');
+  });
+
+  test("an emergency stop left standing is reset at any step, not only at those it holds back", async ({page}) => {
+    await demoWith(page, 'Setup');
+    await page.goto('/setup/?step=ntrip');
+    const ntrip = step(page, 'ntrip');
+    await expect(ntrip).toBeVisible();
+    await expect(ntrip.getByRole('alert')).toHaveCount(0);
+    await press(page, 'LIFT');
+    await expect(ntrip.getByRole('alert')).toContainText('The emergency stop is still on.');
+    await expect(ntrip.getByRole('link', {name: 'Enter the correction service'})).toBeVisible();
+    await ntrip.getByRole('button', {name: 'Reset emergency stop'}).click();
+    await expect(ntrip.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('the buttons of a step stay at the bottom on a phone, over the whole width', async ({page, isMobile}) => {
+    test.skip(!isMobile, 'the buttons lie in the card there');
+    await demoWith(page, 'Os', 'Setup');
+    await page.goto('/setup/?step=board');
+    await step(page, 'board').getByRole('button', {name: 'Start'}).click();
+    const cancel = (await step(page, 'board').getByRole('button', {name: 'Cancel'}).boundingBox())!;
+    expect(page.viewportSize()!.width - cancel.x - cancel.width).toBeLessThanOrEqual(17);
+    // a step with little to say
+    await page.goto('/setup/?step=correction');
+    const skip = (await step(page, 'correction').getByRole('button', {name: 'Skip'}).boundingBox())!;
+    expect(Math.abs(skip.y - cancel.y)).toBeLessThanOrEqual(2);
   });
 
   test('starts over: asked before, every result goes back', async ({page}) => {
@@ -280,7 +336,65 @@ test.describe('setup', () => {
     await expect(step(page, 'wheels')).not.toHaveAttribute('data-state', 'running', {timeout: 4000});
   });
 
-  test('turns the wheels jacked up while the page follows, asks which wheel, a wrong one closes the lock', async ({page}) => {
+  test('the app keeps the screen on while the wheels turn, not before and not after', async ({page}) => {
+    await demoWith(page, 'Setup');
+    await page.goto('/setup/?step=wheels');
+    await expect(step(page, 'wheels').locator('[data-blocked="SAFETY_INPUTS"]')).toBeVisible();
+    // from here on the page takes itself for the app: its plugin for the screen counts what it's asked for
+    await page.evaluate(() => {
+      const w = window as unknown as {asked: number; androidBridge: object; Capacitor: object};
+      w.asked = 0;
+      w.androidBridge = {postMessage() {}};
+      w.Capacitor = {
+        isNativePlatform: () => true,
+        PluginHeaders: [{name: 'MowbiteScreen', methods: [{name: 'stayOn', rtype: 'promise'}]}],
+        nativePromise: async (plugin: string, method: string) => void (w.asked += Number(`${plugin}.${method}` === 'MowbiteScreen.stayOn')),
+      };
+    });
+    const asked = () => page.evaluate(() => (window as unknown as {asked: number}).asked);
+    // (longer than the time between two of them)
+    const none = async () => {
+      const before = await asked();
+      await page.waitForTimeout(2500);
+      return (await asked()) - before;
+    };
+    await inputsPassed(page);
+    expect(await asked()).toBe(0);
+    await goWheels(page);
+    await expect.poll(asked, {timeout: 8000}).toBeGreaterThan(1);
+    await step(page, 'wheels').getByRole('button', {name: 'Cancel'}).click();
+    await expect(step(page, 'wheels')).not.toHaveAttribute('data-state', 'running');
+    expect(await none()).toBe(0);
+    // nor without the mower's answers, the step on the page still running
+    await goWheels(page);
+    await expect.poll(asked, {timeout: 8000}).toBeGreaterThan(3);
+    await demoDrop(page);
+    await expect.poll(none, {timeout: 9000}).toBe(0);
+    await expect(step(page, 'wheels')).toHaveAttribute('data-state', 'running');
+  });
+
+  test('left by its tab or by the arrow at the title a running step is no longer kept alive, the wheels stop', async ({page, isMobile}) => {
+    await demoWith(page, 'Setup');
+    await page.goto('/setup/?step=wheels');
+    await expect(step(page, 'wheels').locator('[data-blocked="SAFETY_INPUTS"]')).toBeVisible();
+    await inputsPassed(page);
+    const state = async () => (await demoHas<{steps: {id: string; state: string}[]}>(page, 'setup/json')).steps.find((s) => s.id === 'wheels')?.state;
+    const arrow = page.getByRole('link', {name: 'Back', exact: true});
+    // the phone shows the step without the title, its own arrow leads to the overview
+    if (isMobile) await expect(arrow).toHaveCount(0);
+    for (const way of isMobile ? [tab(page, '/settings')] : [tab(page, '/settings'), arrow]) {
+      await goWheels(page);
+      await expect.poll(state).toBe('running');
+      await way.click();
+      await expect(page).toHaveURL(/\/settings\/$/);
+      await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      await expect.poll(state, {timeout: 5000}).toBe('failed');
+      await page.goBack();
+      await expect(step(page, 'wheels')).toContainText('The app stopped following the step');
+    }
+  });
+
+  test('turns the wheels propped up while the page follows, asks which wheel, a wrong one closes the lock', async ({page}) => {
     await demoWith(page, 'Setup');
     await page.goto('/setup/?step=wheels');
     await expect(step(page, 'wheels').locator('[data-blocked="SAFETY_INPUTS"]')).toContainText('STOP button, lifting and bumper');
@@ -289,13 +403,24 @@ test.describe('setup', () => {
     await inputsPassed(page);
     await expect(step(page, 'wheels').getByText('Which wheel turns?')).toHaveCount(0);
 
+    // an emergency stop while the points are ticked is said in the sheet and keeps its start off
+    await step(page, 'wheels').getByRole('button', {name: 'Start'}).click();
+    const sheet = page.getByRole('dialog');
+    for (const box of await sheet.getByRole('checkbox').all()) await box.check();
+    await expect(sheet.getByRole('button', {name: 'Let the wheels turn'})).toBeEnabled();
+    await press(page, 'STOP');
+    await expect(sheet.locator('[data-blocked="EMERGENCY"]')).toContainText(/emergency stop/i);
+    await expect(sheet.getByRole('button', {name: 'Let the wheels turn'})).toBeDisabled();
+    await sheet.getByRole('button', {name: 'Cancel'}).click();
+    await step(page, 'wheels').getByRole('button', {name: 'Reset emergency stop'}).click();
+
     // what turns and the points to tick, then part by part until the question: on top with the time left, a tap answers
     await goWheels(page);
     await expect(step(page, 'wheels')).toHaveAttribute('data-state', 'running');
     const asks = step(page, 'wheels').locator('[data-question="wheel"]');
     await expect(asks).toContainText('Which wheel turns?', {timeout: 15000});
     await expect(asks).toBeInViewport();
-    await expect(asks.getByRole('img', {name: /0:\d\d left/})).toBeVisible();
+    await expect(asks.getByRole('img', {name: /\d:\d\d left/})).toBeVisible();
     await expect(asks.getByRole('button')).toHaveText(['Left wheel', 'Right wheel', 'Both', 'None']);
     await expect(step(page, 'wheels').getByRole('button', {name: 'Save'})).toHaveCount(0);
     expect((await asks.boundingBox())!.y).toBeLessThan((await step(page, 'wheels').locator('h2').boundingBox())!.y);
@@ -320,13 +445,19 @@ test.describe('setup', () => {
     await expect(step(page, 'wheels')).toContainText('The app stopped following the step', {timeout: 5000});
   });
 
-  test('drives on the ground after the steps jacked up, STOP and the bumper by hand, a yes to nothing seen fails it', async ({page}) => {
+  test('drives on the ground after the steps propped up, STOP and the bumper by hand, a yes to nothing seen fails it', async ({page}) => {
     await demoWith(page, 'Setup');
     const g = step(page, 'ground');
     await page.goto('/setup/?step=ground');
-    await expect(g.locator('[data-blocked="SAFETY_AIR"]')).toContainText('steps with the mower jacked up have to pass first');
+    await expect(g.locator('[data-blocked="SAFETY_AIR"]')).toContainText('Every other safety check has to pass first, including the blade check');
+    // said above the parts, on the phone they reach down to the start
+    await expect(g.locator('[data-blocked="SAFETY_AIR"]')).toBeInViewport();
+    expect((await g.locator('[data-blocked="SAFETY_AIR"]').boundingBox())!.y).toBeLessThan((await g.locator('li[data-state]').first().boundingBox())!.y);
     await inputsPassed(page);
     await wheelsPassed(page);
+    await to(page, 'Driving on the ground', 'Driving on the ground');
+    await expect(g.locator('[data-blocked="SAFETY_AIR"]')).toContainText('Blade');
+    await bladePassed(page);
 
     // every value within its bounds
     await groundPassed(page);
@@ -336,7 +467,7 @@ test.describe('setup', () => {
     await goGround(page);
     const asks = g.locator('[data-question="pressed"]');
     await expect(asks).toContainText('Did you do it?', {timeout: 20000});
-    await expect(asks.getByRole('img', {name: /0:\d\d left/})).toBeVisible();
+    await expect(asks.getByRole('img', {name: /\d:\d\d left/})).toBeVisible();
     await asks.getByRole('button', {name: 'Yes, I did'}).click();
     await expect(g).toHaveAttribute('data-state', 'failed');
     await expect(asks).toHaveCount(0);
@@ -348,7 +479,6 @@ test.describe('setup', () => {
     await demoWith(page, 'Setup');
     const b = step(page, 'blade');
     const sum = step(page, 'summary');
-    const waiting = b.locator('li[data-state="waiting"]');
     // the release names the safety steps not passed yet, each a way to it
     await page.goto('/setup/?step=summary');
     const due = sum.locator('[data-blocked="SAFETY_STEPS"]');
@@ -363,27 +493,8 @@ test.describe('setup', () => {
     await expect(b.locator('[data-blocked="SAFETY_INPUTS"]').getByRole('link', {name: 'STOP button'})).toBeVisible();
     await inputsPassed(page);
     await wheelsPassed(page);
+    await bladePassed(page);
     await groundPassed(page);
-
-    // the first start only releases the blade, MowBite OS restarts, the step stays open for a start of the user's
-    await to(page, 'Blade', 'Blade');
-    await expect(b.locator('[data-releases]')).toContainText('the blade is released and MowBite OS restarts');
-    await go(page, 'blade', ['The wheels stay still', 'The blade turns'], 'Release the blade');
-    await expect(b.getByText('MowBite OS is restarting')).toBeVisible();
-    await expect(b.getByText('MowBite OS is restarting')).toHaveCount(0);
-    await expect(b.locator('[data-releases]')).toHaveCount(0);
-    await expect(b).toHaveAttribute('data-state', 'open');
-
-    // three parts by themselves, then STOP, lifting and the bumper while it turns
-    await go(page, 'blade', ['The blade turns'], 'Let the blade turn');
-    await expect(waiting).toContainText('Press STOP', {timeout: 10000});
-    await press(page, 'STOP');
-    await expect(waiting).toContainText('Lift');
-    await press(page, 'LIFT');
-    await expect(waiting).toContainText('Bumper');
-    await press(page, 'COLLISION');
-    await expect(b).toHaveAttribute('data-state', 'ok');
-    await expect(b.locator('[data-ok="true"]')).toHaveCount(7);
     await overview(page);
     await expect(page.getByText('Safety measurement missing')).toBeVisible();
 
@@ -494,6 +605,8 @@ test.describe('setup: hardware and firmware', () => {
   // the steps of the measurement by their place in its stage: two of them share a name
   const MEASURE = ['fw_link', 'fw_stop', 'fw_lift', 'fw_bumper', 'fw_latch', 'fw_wheels', 'fw_stop_moving', 'fw_no_command', 'fw_silence', 'fw_setpoint', 'fw_driver_end', 'fw_blade'];
   const toMeasure = async (page: Page, id: string) => {
+    // a touch keeps the step that just passed open, the next one would open by itself on a slow machine meanwhile
+    await page.locator('main[data-view]').dispatchEvent('pointerdown');
     await openStage(page, 'Measure firmware');
     await page.locator('li:has(> button[aria-expanded="true"]) ol button').nth([...MEASURE, 'fw_release'].indexOf(id)).click();
     await expect(step(page, id)).toBeVisible();
@@ -564,6 +677,7 @@ test.describe('setup: hardware and firmware', () => {
     await expect(h.locator('[data-restarts]')).toContainText('MowBite OS restarts for it.');
     await h.getByRole('button', {name: 'Start'}).click();
     await expect(h.getByText('MowBite OS is restarting')).toBeVisible();
+    await expect(h.getByText('The setup continues by itself afterward')).toBeVisible();
     await expect(h.getByRole('button', {name: 'Cancel'})).toHaveCount(0);
     await expect(h).toHaveAttribute('data-state', 'ok');
     await expect(h.locator('[data-restarts]')).toHaveCount(0);
@@ -585,6 +699,31 @@ test.describe('setup: hardware and firmware', () => {
     await expect(link.locator('[data-firmware="older"]')).toContainText('The firmware is older than every known one. Update it through the manufacturer first.');
     await expect(link.locator('[data-blocked="FIRMWARE_OLDER"]')).toBeVisible();
     await expect(link.getByRole('button', {name: 'Start'})).toBeDisabled();
+  });
+
+  test("no second start while MowBite OS restarts, the firmware's own emergency isn't asked to be reset meanwhile", async ({page}) => {
+    await demoWith(page, 'Setup', 'Os');
+    await demoFlag(page, 'mowbiteDemoFirmware', 'none');
+    await page.goto('/setup/?step=fw_link');
+    const link = step(page, 'fw_link');
+    const reset = link.getByRole('button', {name: 'Reset emergency stop'});
+    const restarts = link.getByText('MowBite OS is restarting');
+    const startAgain = async () => {
+      await link.getByRole('button', {name: 'Start'}).click();
+      const sheet = page.getByRole('dialog');
+      for (const box of await sheet.getByRole('checkbox').all()) await box.check();
+      await sheet.getByRole('button', {name: 'Start'}).click();
+    };
+    await page.waitForFunction(() => 'mowbiteDemo' in window);
+    await press(page, 'FIRMWARE_INCOMPATIBLE');
+    await expect(reset).toBeVisible();
+    await startAgain();
+    await expect(restarts).toBeVisible();
+    await expect(link.getByRole('button', {name: 'Start'})).toBeDisabled({timeout: 500});
+    await expect(reset).toHaveCount(0, {timeout: 500});
+    await expect(link.getByText('Then tap Start again.')).toBeVisible();
+    await expect(restarts).toHaveCount(0);
+    await expect(link.getByRole('button', {name: 'Start'})).toBeEnabled();
   });
 
   test('a run that fails, the result shared as a file and a report without the device, then one more run in a row', async ({page}) => {

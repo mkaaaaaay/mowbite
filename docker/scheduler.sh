@@ -101,13 +101,38 @@ paused_today() { paused_on "$(TZ="$tz" date +%F)"; }
 # the run going on is the one begun at $1 (run.state): the next plan or a start by hand begin another
 run_is() { read -r _b _ 2>/dev/null < "$RUN" && [ "$_b" = "$1" ]; }
 
+# the areas as the mower gets to them and the job's end. OpenMower before 1.3.0 sends no events (its version doesn't
+# name them): there from its state, the area by its number among the mowing areas. a lower one than before is a new job
+area_events() {
+  if mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_VERSION" -C 1 -W 5 2>/dev/null | grep -q '"events"'; then
+    timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_EVENTS"
+    return
+  fi
+  timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_ROBOT_STATE" | awk '
+    BEGIN { was = last = -1 }
+    {
+      n = -1
+      if (/"current_state": *"(MOWING|PAUSED)"/ && match($0, /"current_area": *[0-9]+/)) {
+        n = substr($0, RSTART, RLENGTH)
+        sub(/.*: */, "", n)
+        n += 0
+      }
+      if (n == was) next
+      was = n
+      if (n < 0) next
+      print n < last ? "{\"type\":\"JOB_RESET\"}" : "{\"type\":\"AREA\",\"area_index\":" n "}"
+      fflush()
+      last = n
+    }'
+}
+
 # during a run this script started ($2: when it began): skip every area the plan doesn't pick ($1: all or a list) and the
 # ones paused for today (read again at every area, a pause set while it runs counts too), until the job is done (also
 # across breaks for charging and a restart of OpenMower) or another run begins. a run sent home at its end time keeps
 # its job open, without stopping then this would go on skipping the areas of the next plan or of a start by hand
 SKIP_FOR=${SKIP_FOR:-86400}
 skip_others() {
-  timeout "$SKIP_FOR" mosquitto_sub -h "$host" -p "$PORT" -t "${MOWER_MQTT_PREFIX}$TOPIC_EVENTS" | while read -r e; do
+  area_events | while read -r e; do
     run_is "$2" || break
     type=$(field "$e" type)
     case "$type" in
@@ -125,6 +150,8 @@ skip_others() {
         # sent while it does would hit the next area instead
         areas=$(map_now)
         [ -n "$areas" ] || areas=$(map_now)
+        i=$(field "$e" area_index)
+        [ -z "$i" ] || a=$(printf '%s\n' "$areas" | grep '"type":"mow"' | sed -n "$((i + 1))s/^\"id\":\"\([^\"]*\)\".*/\1/p")
         props=$(printf '%s\n' "$areas" | grep "^\"id\":\"$a\"," | head -n1)
         # skipped when the plan doesn't pick it (all or a list) or it's paused for today
         keep=1
@@ -363,12 +390,15 @@ start_skipped() {
 
 # why a plan's start isn't tried again after a failed undocking ($1: when its run began, $2: 1 when it may start in the
 # dark), false when it is: someone started it meanwhile (another run then), the schedule switched off, the run's stop
-# time come, the mower not there, in an emergency, not idle, off the charge contacts (out of the dock), the updater about
-# to restart OpenMower, or what keeps a first start from going: the clock, a pause, rain, the dark, the battery, the
-# weather
+# time come, its start time taken out or moved, its plan changed since ($planned: as it started), the mower not there, in
+# an emergency, not idle, off the charge contacts (out of the dock), the updater about to restart OpenMower, or what keeps
+# a first start from going: the clock, a pause, none of its areas left, rain, the dark, the battery, the weather
 no_retry() {
   run_is "$1" || { echo started; return; }
   [ "$(conf enabled)" = 1 ] || { echo off; return; }
+  p=$(plan_at "$dday" "$dtime")
+  [ -n "$p" ] || { echo gone; return; }
+  [ "$p" = "$planned" ] || { echo changed; return; }
   stop=$(cut -d' ' -f2 "$RUN" 2>/dev/null)
   case "$stop" in '' | -) ;; *) [ "$(date +%s)" -lt "$stop" ] || { echo end; return; } ;; esac
   s=$(robot_state)
@@ -378,7 +408,10 @@ no_retry() {
   docked || { echo undocked; return; }
   held && { echo hold; return; }
   clock_ok || { echo clock; return; }
-  [ "$(paused_today)" = all ] && { echo paused; return; }
+  p=$(paused_today)
+  [ "$p" = all ] && { echo paused; return; }
+  w=$(area_why "$areas" "$p")
+  [ -n "$w" ] && { echo "$w"; return; }
   [ "$(conf skiprain)" = 1 ] && [ "$(field "$s" rain_detected)" != 0 ] && { echo rain; return; }
   [ "$2" != 1 ] && is_dark "$(minutes)" && { echo dark; return; }
   bat=$(battery "$s")
@@ -460,6 +493,12 @@ area_left() {
     done
     exit 1
   }
+}
+
+# why the run ($1, $2 as above) has none left: paused, or no_area. nothing when it has one
+area_why() {
+  if [ "$1" = all ] && [ -z "$2" ] || area_left "$1" "$2"; then return 0; fi
+  if [ -n "$2" ] && area_left "$1" ""; then echo paused; else echo no_area; fi
 }
 
 # rain right now or in the next hour(s) at the garden (open-meteo, position rounded to ~1 km). 2 when it can't be told
@@ -567,10 +606,8 @@ ready_for() {
   rpaused=$(paused_on "$(TZ="$tz" date -d "@$1" +%F)")
   [ "$rpaused" = all ] && { echo skip_paused; return; }
   host=$(find_broker)
-  if { [ -n "$rpaused" ] || [ "$2" != all ]; } && [ -n "$host" ] && ! area_left "$2" "$rpaused"; then
-    if [ -n "$rpaused" ] && area_left "$2" ""; then echo skip_paused; else echo skip_no_area; fi
-    return
-  fi
+  why=$([ -n "$host" ] && area_why "$2" "$rpaused")
+  [ -n "$why" ] && { echo "skip_$why"; return; }
   rs=$([ -n "$host" ] && robot_state)
   if ! clock_ok; then echo skip_clock
   elif [ -z "$rs" ]; then echo skip_offline
@@ -1028,13 +1065,16 @@ while :; do
       echo "$until $dday $dtime $ddate ${endat:--}" > "$WAITING"
     fi
   else
+    # (switched off: a start that waited doesn't go once it's on again, after a restart of the container neither)
     until=0
+    [ ! -f "$WAITING" ] || rm -f "$WAITING"
   fi
 
   if [ "$until" -gt 0 ]; then
     # the plan and the pause as they are now, changed while it waits for the battery: a start time taken out or
     # moved isn't started any more
     cur=$(plan_at "$dday" "$dtime")
+    planned=$cur
     # shellcheck disable=SC2086
     [ -n "$cur" ] && set -- $cur && areas=$1 end=$2 dark=$3 sunset=$4 fresh=$5 angle=$6
     paused=$(paused_today)
@@ -1053,9 +1093,8 @@ while :; do
     elif [ "$paused" = all ]; then
       slog skip_paused; until=0
     # a plan for some areas: one of them still has to be in the map, mowed and not paused
-    elif { [ -n "$paused" ] || [ "$areas" != all ]; } && [ -n "$host" ] && ! area_left "$areas" "$paused"; then
-      if [ -n "$paused" ] && area_left "$areas" ""; then slog skip_paused; else slog skip_no_area; fi
-      until=0
+    elif why=$([ -n "$host" ] && area_why "$areas" "$paused"); [ -n "$why" ]; then
+      slog "skip_$why"; until=0
     elif [ -z "$s" ]; then
       [ "$(date +%s)" -gt "$until" ] && { slog skip_offline; until=0; }
     elif [ "$(field "$s" emergency)" != 0 ]; then
@@ -1131,8 +1170,11 @@ while :; do
       if held; then
         [ -n "$hwaited" ] || { slog waiting_hold; hwaited=1; }
       # (the mower may have been sent out meanwhile: the line of that run isn't touched then)
-      elif NOT_READY=$(not_ready); [ -n "$NOT_READY" ]; then
+      elif NOT_READY=$(not_ready); [ "$NOT_READY" = offline ]; then
+        : # (waits like above, it's said once it's too late)
+      elif [ -n "$NOT_READY" ]; then
         start_skipped 3
+        until=0
       else
         began=$(date +%s)
         # the end time of the start, not the next one from now (it may have waited for the battery). kept before the

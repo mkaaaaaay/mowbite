@@ -1,10 +1,11 @@
 'use client';
 
 import type {MapArea, Point} from '@/hooks/useMowerMap';
-import {containsPoint, polygonArea} from '@/lib/geometry';
+import {containsPoint, markIn, middleOf, polygonArea} from '@/lib/geometry';
 import {tr} from '@/lib/i18n';
-import {isPin, pinAt, realInsides, standing, type MowerBody} from '@/lib/mowerBody';
+import {hasPicture, isPin, pinAt, realInsides, type MowerBody} from '@/lib/mowerBody';
 import {autoMowAngle} from '@/lib/mowStripes';
+import type {LookKey, Settings} from '@/lib/settings';
 import {memo, useEffect, useId} from 'react';
 import {createPortal} from 'react-dom';
 import {BY_NAME, GROUPS, PICTURE_KEYS, PICTURES, random, type Box} from './gardenPictures';
@@ -405,6 +406,8 @@ export interface ThingsOwn {
   angleAbsolute?: boolean;
 }
 
+export const ownOf = (s: Pick<Settings, Exclude<LookKey, 'looks'>>): ThingsOwn => ({variants: s.lookVariants, sizes: s.lookSizes, turns: s.lookTurns, closed: s.lookClosed, grounds: s.lookGrounds});
+
 const thingsCache = new WeakMap<object, {looks?: object; own: ThingsOwn; body: object | null; key: string; out: GardenThings}>();
 
 // the things a cantilever parasol stands by, it reaches over them
@@ -413,18 +416,17 @@ const SEATS = ['table', 'furniture', 'lounge', 'lounger', 'bench', 'pingPong', '
 // which way a thing that faces a way does by itself: towards the nearest table or seats within 6 m (a pin's too), else
 // towards the middle of the lawn it stands in. degrees in the svg (at: map to svg), 0 without either
 export function facing(a: MapArea, areas: MapArea[], looks: Record<string, string> | undefined, at: (p: Point) => Point): number {
-  const mid = (o: Point[]) => ({x: o.reduce((s, p) => s + p.x, 0) / o.length, y: o.reduce((s, p) => s + p.y, 0) / o.length});
-  const from = mid(a.outline);
+  const from = middleOf(a.outline);
   let near: {d: number; to: Point} | null = null;
   for (const b of areas) {
-    if (b === a || b.outline.length < 3 || (!standing(b) && !isPin(b) && b.properties.type !== 'nav')) continue;
+    if (b === a || b.outline.length < 3 || (!hasPicture(b) && !isPin(b))) continue;
     if (!SEATS.includes(areaLook(b, looks))) continue;
-    const to = mid(b.outline);
+    const to = middleOf(b.outline);
     const d = Math.hypot(to.x - from.x, to.y - from.y);
     if (d < 6 && (!near || d < near.d)) near = {d, to};
   }
   const lawn = near ? null : areas.find((b) => b.properties.type === 'mow' && b.outline.length > 2 && containsPoint(b.outline, from.x, from.y));
-  const to = near?.to ?? (lawn ? mid(lawn.outline) : null);
+  const to = near?.to ?? (lawn ? middleOf(lawn.outline) : null);
   if (!to) return 0;
   const [p, q] = [at(from), at(to)];
   return (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
@@ -493,7 +495,7 @@ export function gardenThings(
         placeCache.set(a, placed);
       }
       handOut(a, look, placed);
-    } else if ((standing(a) || type === 'nav') && a.outline.length > 2) {
+    } else if (hasPicture(a) && a.outline.length > 2) {
       const look = areaLook(a, looks);
       out.looks.set(a.id, look);
       if (!isThing(look)) continue;
@@ -525,8 +527,7 @@ export function pinTapped(areas: MapArea[], things: Map<string, GardenThing> | n
   let best: {id: string; d: number; r: number} | null = null;
   for (const a of areas) {
     if (!isPin(a) || !a.outline.length) continue;
-    const pl = things?.get(a.id)?.places[0];
-    const mid = pl ? {x: pl.cx, y: pl.cy} : at(pinAt(a));
+    const {pl, ...mid} = ringAt(a, things, at);
     const r = pl && !pl.over ? Math.max(pl.w, pl.h) / 2 : 0;
     const d = Math.hypot(mid.x - p.x, mid.y - p.y);
     if (d > Math.max(reach, r)) continue;
@@ -534,6 +535,30 @@ export function pinTapped(areas: MapArea[], things: Map<string, GardenThing> | n
     if (!best || d < best.d - 1e-9 || (Math.abs(d - best.d) <= 1e-9 && r < best.r)) best = {id: a.id, d, r};
   }
   return best && {id: best.id, d: best.d};
+}
+
+// where the ring of an area's or a pin's picture goes while decorating (svg units, at: map to svg): the middle of what's
+// drawn there once, else of the area. pl: what's drawn there
+export function ringAt(a: MapArea, things: Map<string, GardenThing> | null, at: (p: Point) => Point): {x: number; y: number; pl?: Place} {
+  const thing = things?.get(a.id);
+  const pl = thing && !thing.fill && (isPin(a) || thing.places.length === 1) ? thing.places[0] : undefined;
+  return pl ? {x: pl.cx, y: pl.cy, pl} : at(isPin(a) ? pinAt(a) : markIn(a.outline));
+}
+
+// what a tap at p hits while decorating: a pin (pinTapped) or an area with a picture, the smallest it's inside of (areas:
+// big ones first), else the one with its ring nearest and within reach. of both the one with its middle nearer
+export function pictureTapped(areas: MapArea[], look: GardenThings | null, at: (p: Point) => Point, p: Point, reach: number): {id: string; d: number; pin: boolean} | null {
+  let area: {id: string; d: number; inside: boolean} | null = null;
+  for (const a of areas) {
+    if (isPin(a) || !look?.looks.has(a.id)) continue;
+    const mid = ringAt(a, look.things, at);
+    const d = Math.hypot(mid.x - p.x, mid.y - p.y);
+    const inside = containsPoint(a.outline.map(at), p.x, p.y);
+    if (inside || (!area?.inside && d <= Math.min(reach, area?.d ?? reach))) area = {id: a.id, d, inside};
+  }
+  const pin = pinTapped(areas, look?.things ?? null, at, p, reach);
+  if (pin && (!area || pin.d <= area.d)) return {...pin, pin: true};
+  return area && {id: area.id, d: area.d, pin: false};
 }
 
 // what an area is filled with, {uid}{this} of GardenDefs: a lawn its stripes, one not mowed meadow, a way or an obstacle
@@ -604,21 +629,23 @@ export function LookPicker({
             ✕
           </button>
         </div>
-        {auto !== null && (
-          <section className={styles.section}>
-            <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
-            <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
-          </section>
-        )}
-        {GROUPS.map((g) => {
-          const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
-          return shown.length ? (
-            <section key={g.key} className={styles.section}>
-              <h3>{tr(g.label)}</h3>
-              <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+        <div className={styles.panelBody}>
+          {auto !== null && (
+            <section className={styles.section}>
+              <div className={styles.icons}>{choice(undefined, auto, tr('Auto ({what})', {what: tr(PICTURES[auto].label)}))}</div>
+              <p className={styles.dim}>{tr('Auto goes by the name of the area.')}</p>
             </section>
-          ) : null;
-        })}
+          )}
+          {GROUPS.map((g) => {
+            const shown = keys.filter((k) => PICTURES[k]?.group === g.key);
+            return shown.length ? (
+              <section key={g.key} className={styles.section}>
+                <h3>{tr(g.label)}</h3>
+                <div className={styles.icons}>{shown.map((k) => choice(k, k, tr(PICTURES[k].label)))}</div>
+              </section>
+            ) : null;
+          })}
+        </div>
       </div>
       <RemoteStop />
     </div>,

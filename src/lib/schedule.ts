@@ -263,6 +263,17 @@ export function fromOs(r: OsSchedule): Schedule {
   };
 }
 
+const planToOs = (p: Plan): OsPlan => ({
+  days: [...p.days].sort(),
+  time: p.time,
+  areas: p.areas,
+  ...(p.end ? {end: p.end} : {}),
+  dark: p.dark ? 1 : 0,
+  sunset: p.sunset ? 1 : 0,
+  fresh: p.fresh ? 1 : 0,
+  ...(p.angle !== undefined ? {angle_offset_deg: Math.round(p.angle)} : {}),
+});
+
 export function toOs(s: Schedule): OsSchedule['schedule'] {
   return {
     enabled: s.enabled ? 1 : 0,
@@ -273,58 +284,59 @@ export function toOs(s: Schedule): OsSchedule['schedule'] {
     skip_cold: s.skipCold ? 1 : 0,
     min_temp: s.minTemp,
     tz: s.tz ?? posixTz(),
-    plans: s.plans
-      .filter((p) => p.days.length)
-      .map((p) => ({
-        days: [...p.days].sort(),
-        time: p.time,
-        areas: p.areas,
-        ...(p.end ? {end: p.end} : {}),
-        dark: p.dark ? 1 : 0,
-        sunset: p.sunset ? 1 : 0,
-        fresh: p.fresh ? 1 : 0,
-        ...(p.angle !== undefined ? {angle_offset_deg: Math.round(p.angle)} : {}),
-      })),
+    plans: s.plans.filter((p) => p.days.length).map(planToOs),
     pause: s.pause && (s.pause.areas === 'all' || s.pause.areas.length) ? s.pause : null,
   };
 }
 
-// null: no schedule on the mower (neither MowBite OS's nor the container's)
-// again: not the answer from a moment ago (the page back from the background). undefined: the mower didn't answer and
-// nothing came before
+// the schedule as the mower has it now, null: none there (neither MowBite OS's nor the container's). fails when it gives
+// no answer
+export async function askSchedule(): Promise<Schedule | null> {
+  const os = await onOs();
+  if (os === null) throw new Error('schedule no answer');
+  if (os) {
+    const r = await callRpc<OsSchedule>(RPC.scheduleGet);
+    const got = fromOs(r);
+    answered.set(got, () => (osVersion = r.version));
+    return (lastSchedule = got);
+  }
+  const res = await mowerFetch(endpoint(), {cache: 'no-store'});
+  if (res.status >= 500) throw new Error(`schedule ${res.status}`);
+  if (!res.ok || !res.headers.get('content-type')?.includes('text/plain')) return (lastSchedule = null);
+  const got = parseSchedule(await res.text());
+  const v = res.headers.get('x-schedule-version');
+  if (v !== null) answered.set(got, () => (fileVersion = v));
+  return (lastSchedule = got);
+}
+
+// the same for a page to show, without an answer the last one that came. undefined: none came yet
+// again: not the answer from a moment ago (the page back from the background)
 export function loadSchedule(again = false): Promise<Schedule | null | undefined> {
   if (again) forget('schedule');
-  return fresh('schedule', async () => {
-    const os = await onOs();
-    if (os === null) return lastSchedule ?? undefined;
-    if (os) {
-      try {
-        const r = await callRpc<OsSchedule>(RPC.scheduleGet);
-        const got = fromOs(r);
-        answered.set(got, () => (osVersion = r.version));
-        return (lastSchedule = got);
-      } catch {
-        return lastSchedule ?? undefined;
-      }
-    }
-    let res: Response;
-    try {
-      res = await mowerFetch(endpoint(), {cache: 'no-store'});
-    } catch {
-      return lastSchedule ?? undefined;
-    }
-    if (res.status >= 500) return lastSchedule ?? undefined;
-    if (!res.ok || !res.headers.get('content-type')?.includes('text/plain')) return (lastSchedule = null);
-    const got = parseSchedule(await res.text());
-    const v = res.headers.get('x-schedule-version');
-    if (v !== null) answered.set(got, () => (fileVersion = v));
-    return (lastSchedule = got);
-  });
+  return fresh('schedule', () => askSchedule().catch(() => lastSchedule ?? undefined));
 }
 
 // the same as far as the mower keeps it: a page keeps showing its own then (a plan's open question stays)
 const kept = (s: Schedule) => JSON.stringify([toOs(s), s.handStop ?? null, s.more ?? [], s.plans.filter((p) => p.days.length).map((p) => p.more ?? [])]);
 export const sameSchedule = (a: Schedule, b: Schedule) => kept(a) === kept(b);
+
+// a start time taken out: its place in the list, and how many like it there were
+export interface Removed {
+  plan: Plan;
+  at: number;
+  like: number;
+}
+const countLike = (s: Schedule, plan: Plan) => {
+  const words = (p: Plan) => JSON.stringify([planToOs(p), p.more ?? []]);
+  return s.plans.filter((p) => words(p) === words(plan)).length;
+};
+export const removePlan = (s: Schedule, at: number): {schedule: Schedule; removed: Removed} => ({
+  schedule: {...s, plans: s.plans.filter((_, i) => i !== at)},
+  removed: {plan: s.plans[at], at, like: countLike(s, s.plans[at])},
+});
+// the schedule with it back and everything else as it is, the same one when it's there already
+export const restorePlan = (s: Schedule, {plan, at, like}: Removed): Schedule =>
+  countLike(s, plan) < like ? {...s, plans: [...s.plans.slice(0, at), plan, ...s.plans.slice(at)]} : s;
 
 // saveSchedule for a page: once the last change is through, or failed, done is called, so it shows what the mower has
 export function scheduleSaver(done: () => void) {
@@ -387,22 +399,22 @@ export const SCHEDULE_LOG_TEXT: Record<string, string> = {
   angle_failed: "The mower didn't accept the mowing direction ({detail}°), it mows as it was set",
   waiting_battery: 'Waiting for the battery ({detail} %)',
   waiting_hold: 'Waiting, an update is running',
-  skip_hold: 'Not started, an update was still running after two hours',
-  skip_battery: 'Not started, battery only at {detail} % after two hours',
-  skip_rain: "Not started, the mower's rain sensor was wet",
-  skip_forecast: 'Not started, rain was forecast',
-  skip_cold: 'Not started, too cold ({detail} °C)',
-  skip_busy: 'Not started, the mower was busy',
-  skip_emergency: 'Not started, emergency stop was active',
-  skip_offline: "Not started, the mower wasn't reachable",
-  skip_dark: 'Not started, it was dark (hedgehogs)',
+  skip_hold: 'Not started: an update was still running after two hours',
+  skip_battery: 'Not started: battery only at {detail} % after two hours',
+  skip_rain: "Not started: the mower's rain sensor was wet",
+  skip_forecast: 'Not started: rain was forecast',
+  skip_cold: 'Not started: too cold ({detail} °C)',
+  skip_busy: 'Not started: the mower was busy',
+  skip_emergency: 'Not started: emergency stop was active',
+  skip_offline: "Not started: the mower wasn't reachable",
+  skip_dark: 'Not started: it was dark (hedgehogs)',
   stopped_end: 'Sent home, end time reached',
   stopped_dark: 'Sent home at sunset (hedgehogs)',
   stopped_again: 'Sent home again, it carried on by itself after charging',
-  skip_paused: 'Not started, paused for today',
-  skip_end: 'Not started, the end time came before the battery was charged',
-  skip_gone: 'Not started, the start time was changed or removed while it waited',
-  skip_no_area: 'Not started, none of the chosen areas is mowed anymore',
+  skip_paused: 'Not started: paused for today',
+  skip_end: 'Not started: the end time came before the battery was charged',
+  skip_gone: 'Not started: the start time was changed or removed while it waited',
+  skip_no_area: 'Not started: none of the selected areas are set to be mowed anymore',
   paused_area: 'Skipped an area paused for today',
   skipped_area: "Skipped an area that wasn't picked",
   unknown_area: "An area not on the map (an older mow?), left out",
@@ -414,11 +426,11 @@ export const SCHEDULE_LOG_TEXT: Record<string, string> = {
   undock_failed: 'Undocking failed{reason}, starts again in {more} minutes',
   start_retry: 'Started again (attempt {detail} of {more})',
   stopped_hand: 'Sent home, end time for starts by hand reached',
-  skip_clock: "Not started, the mower's clock wasn't confirmed",
+  skip_clock: "Not started: the mower's clock wasn't confirmed",
   clock_unsynced: "The clock isn't synced anymore, the last sync was less than 3 days ago and still counts",
-  skip_missed: 'Not started, the start time passed while the mower was off or its clock jumped',
-  skip_no_position: 'Not started, no position for the sun times',
-  skip_not_docked: "Not started, the mower wasn't in the dock",
+  skip_missed: 'Not started: the start time passed while the mower was off or its clock jumped',
+  skip_no_position: 'Not started: no position for the sun times',
+  skip_not_docked: "Not started: the mower wasn't in the dock",
   // MowBite OS's own words
   stopped_paused: 'Sent home, the areas left are paused',
   stopped_rain: 'Sent home because of rain',
@@ -430,9 +442,9 @@ export const clockText = (why: string) => reasonText({id: '', t: 0, type: 'MOWIN
 
 // MowBite OS: start_failed says why in its detail, an event's type when the run ended before it mowed
 const START_FAILED: Record<string, string> = {
-  storage: "Not started, the mower couldn't store the start",
-  service: "Not started, the mower's logic didn't accept the start",
-  timeout: "Not started, the mower didn't get going",
+  storage: "Not started: the mower couldn't store the start",
+  service: "Not started: the mower's logic didn't accept the start",
+  timeout: "Not started: the mower didn't get going",
 };
 
 
@@ -444,22 +456,25 @@ const WEATHER_UNKNOWN: Record<string, string> = {
 
 // retry_skip says why a start isn't tried again after a failed undocking
 const RETRY_SKIP: Record<string, string> = {
-  started: 'Not started again, the mower was started in the meantime',
-  off: 'Not started again, the schedule was turned off',
-  end: 'Not started again, the end time had come',
-  offline: "Not started again, the mower wasn't reachable",
-  emergency: 'Not started again, emergency stop was active',
-  busy: 'Not started again, the mower was busy',
-  undocked: 'Not started again, the mower was no longer in the dock',
-  hold: 'Not started again, an update was running',
-  clock: "Not started again, the mower's clock wasn't confirmed",
-  paused: 'Not started again, paused for today',
-  rain: "Not started again, the mower's rain sensor was wet",
-  dark: 'Not started again, it was dark (hedgehogs)',
-  battery: 'Not started again, battery only at {more} %',
-  forecast: 'Not started again, rain was forecast',
-  cold: 'Not started again, too cold ({more} °C)',
-  storage: "Not started again, the start couldn't be stored",
+  started: 'Not started again: the mower was started in the meantime',
+  off: 'Not started again: the schedule was turned off',
+  end: 'Not started again: the end time had come',
+  gone: 'Not started again: the start time was changed or removed',
+  changed: 'Not started again: the schedule was changed',
+  no_area: 'Not started again: none of the selected areas are set to be mowed anymore',
+  offline: "Not started again: the mower wasn't reachable",
+  emergency: 'Not started again: emergency stop was active',
+  busy: 'Not started again: the mower was busy',
+  undocked: 'Not started again: the mower was no longer in the dock',
+  hold: 'Not started again: an update was running',
+  clock: "Not started again: the mower's clock wasn't confirmed",
+  paused: 'Not started again: paused for today',
+  rain: "Not started again: the mower's rain sensor was wet",
+  dark: 'Not started again: it was dark (hedgehogs)',
+  battery: 'Not started again: battery only at {more} %',
+  forecast: 'Not started again: rain was forecast',
+  cold: 'Not started again: too cold ({more} °C)',
+  storage: "Not started again: the start couldn't be stored",
 };
 
 // leftovers_skip says why in its detail (battery and cold with their value after it), else the state the mower was in
@@ -531,7 +546,7 @@ export function scheduleLogText(l: LogEntry): string {
   if (l.what === 'started_by_hand') return l.detail ? 'Started by hand, goes home at {detail}' : 'Started by hand';
   // a plan's start after its last try, the leftovers' after the first
   if (l.what === 'start_failed' && l.detail === 'undock')
-    return l.at ? 'Not started, undocking failed again{reason}' : 'Not started, undocking failed{reason}';
+    return l.at ? 'Not started: undocking failed again{reason}' : 'Not started: undocking failed{reason}';
   return SCHEDULE_LOG_TEXT[l.what] ?? l.what;
 }
 
@@ -694,7 +709,7 @@ export const readyText = (r: Ready) =>
 // too old
 const STARTED_BY: Record<string, string> = {
   started: 'Started by the schedule',
-  start_retry: 'Started again by the schedule, undocking had failed',
+  start_retry: 'Started again by the schedule: undocking had failed',
   leftovers_started: 'Started by MowBite for the leftovers',
   started_by_hand: 'Started by hand',
 };

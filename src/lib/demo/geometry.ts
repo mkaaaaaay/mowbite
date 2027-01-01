@@ -1,12 +1,13 @@
-import type {Geometry} from '../mowerBody';
+import type {BladeSize, Geometry} from '../mowerBody';
 import {CALIBRATED_KEYS, RPC} from '../openmower';
-import {demoFlags} from './flags';
+import {demoFlags, demoOn} from './flags';
 import type {ShapePart} from '../robotShape';
 import {TRON_SHAPE, TRON_WHEELS} from '../tronShape';
 
 // The sizes of a mower with MowBite OS for the click tests (robot.geometry.*), like mowbite_logic answers them, with the
 // Tron's platform values. The demo is an OpenMower and keeps none, a test switches them on before the page loads
-// (window.mowbiteDemoGeometry). window.mowbiteDemoCalibFixed: the platform's calibration_fixed, none without it
+// (window.mowbiteDemoGeometry). window.mowbiteDemoCalibFixed: the platform's calibration_fixed, none without it.
+// window.mowbiteDemoDiscs: its two blade discs to choose from (blade_sizes), none without it
 
 type Key = {value: number | number[][] | ShapePart[]; type?: string; unit?: string; min?: number; max?: number; settable?: boolean};
 const PLATFORM: Record<string, Key> = {
@@ -31,6 +32,11 @@ const PLATFORM: Record<string, Key> = {
   dock_footprint: {value: [[0.95, 0.28], [0.3, 0.28], [0.3, -0.28], [0.95, -0.28]], settable: false},
 };
 
+const DISCS: BladeSize[] = [
+  {id: 'small', value: 0.22},
+  {id: 'large', value: PLATFORM.mower_width.value as number},
+];
+
 // a refusal with the OS's code and data (the demo passes them on)
 const refuse = (reason: string, message: string, data: object = {}) => Object.assign(new Error(message), {code: -32602, data: {reason, message, ...data}});
 
@@ -39,7 +45,13 @@ export const platformSizes = (): Record<string, number> =>
   Object.fromEntries(Object.entries(PLATFORM).flatMap(([k, p]) => (typeof p.value === 'number' ? [[k, p.value]] : [])));
 
 // methods: robot.geometry.*; values: the number sizes as they count now
-export function demoGeometry(): {methods: Record<string, (params: unknown) => unknown>; values: () => Record<string, number>; fixed: () => string[]} {
+// jobOpen: a mow is open, the blade's width stays then. changed: the sizes have another version
+export function demoGeometry(jobOpen: () => boolean = () => false, changed: () => void = () => {}): {
+  methods: Record<string, (params: unknown) => unknown>;
+  values: () => Record<string, number>;
+  fixed: () => string[];
+  confirmed: (key: string) => boolean;
+} {
   let entries: Record<string, number | number[][]> = {};
   // when the user set or confirmed a key (unix s), the setup program asks for each
   const confirmed: Record<string, number> = {};
@@ -50,6 +62,7 @@ export function demoGeometry(): {methods: Record<string, (params: unknown) => un
   const get = (): Geometry => ({
     platform: 'airseekers_tron',
     version,
+    blade_sizes: demoOn('Discs') ? DISCS : [],
     calibration_fixed: {value: fixed ?? fixedDefault, default: fixedDefault, stored: fixed !== null},
     settings: Object.fromEntries(
       Object.entries(PLATFORM).map(([k, p]) => [
@@ -81,6 +94,7 @@ export function demoGeometry(): {methods: Record<string, (params: unknown) => un
       if (fixing !== undefined && (!Array.isArray(fixing) || fixing.some((k) => !CALIBRATED_KEYS.includes(k))))
         throw refuse('INVALID_VALUE', 'calibration_fixed names calibrated keys only', {key: 'calibration_fixed'});
       const fixedNext = reset.includes('calibration_fixed') ? null : fixing !== undefined ? CALIBRATED_KEYS.filter((k) => (fixing as string[]).includes(k)) : fixed;
+      if (jobOpen() && ('mower_width' in settings || reset.includes('mower_width'))) throw refuse('JOB_OPEN', 'A mow is open', {key: 'mower_width'});
       const next = {...entries};
       for (const k of reset) if (k !== 'calibration_fixed') delete next[k];
       for (const [k, value] of Object.entries(settings)) {
@@ -101,13 +115,15 @@ export function demoGeometry(): {methods: Record<string, (params: unknown) => un
       const asked = [...confirm, ...Object.keys(settings)].filter((k) => PLATFORM[k]?.settable !== false && PLATFORM[k] && !confirmed[k]);
       // another list counts as a change of the sizes
       const listChanged = JSON.stringify(fixedNext ?? fixedDefault) !== JSON.stringify(fixed ?? fixedDefault);
-      if (JSON.stringify(next) !== JSON.stringify(entries) || asked.length || listChanged) version++;
+      const differs = JSON.stringify(next) !== JSON.stringify(entries) || asked.length > 0 || listChanged;
+      if (differs) version++;
       for (const k of asked) confirmed[k] = Math.floor(Date.now() / 1000);
       entries = next;
       fixed = fixedNext;
+      if (differs) changed();
       return get();
     },
   };
   const values = () => ({...platformSizes(), ...Object.fromEntries(Object.entries(entries).flatMap(([k, v]) => (typeof v === 'number' ? [[k, v]] : [])))});
-  return {methods, values, fixed: () => fixed ?? fixedDefault};
+  return {methods, values, fixed: () => fixed ?? fixedDefault, confirmed: (key) => !!confirmed[key]};
 }

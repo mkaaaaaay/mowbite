@@ -42,7 +42,7 @@ vi.mock('./rpc', () => ({
 const events = vi.hoisted(() => [] as ((payload: string) => void)[]);
 vi.mock('./mqttClient', async (real) => ({
   ...(await real<typeof import('./mqttClient')>()),
-  getMqttClient: () => ({once() {}, off() {}}),
+  getMqttClient: () => ({on() {}, once() {}, off() {}}),
   onTopic: (_: string, f: (payload: string) => void) => {
     events.push(f);
     return () => {};

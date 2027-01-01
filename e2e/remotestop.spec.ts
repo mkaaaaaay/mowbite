@@ -8,10 +8,12 @@ import {
   demoDrop,
   demoEmergency,
   demoFlag,
+  demoFlagNow,
   demoHas,
   demoState,
   demoWith,
   expect,
+  openLayers,
   openMap,
   SIM,
   tab,
@@ -47,6 +49,31 @@ test.describe('the STOP button', () => {
     expect(await emergency(page)).toBe(0);
   });
 
+  test('in the setup only where the mower mows, there again on the next page and over the sign-in', async ({page}) => {
+    await demoWith(page, 'Os', 'Setup', 'Trial', 'DockTest');
+    for (const id of ['dock_test', 'mow']) {
+      await page.goto(`/setup/?step=${id}`);
+      await expect(page.locator(`[data-step="${id}"]`)).toBeVisible();
+      await expect(stop(page)).toBeVisible();
+    }
+    await page.goto('/setup/');
+    await expect(page.getByRole('heading', {level: 1, name: 'Setup'})).toBeVisible();
+    await expect(stop(page)).toHaveCount(0);
+    await page.goto('/setup/?step=board');
+    const board = page.locator('[data-step="board"]');
+    await board.getByRole('button', {name: 'Start'}).click();
+    await expect(board.getByRole('button', {name: 'Cancel'})).toBeVisible();
+    await expect(stop(page)).toHaveCount(0);
+    await tab(page, '/schedule').click();
+    await expect(stop(page)).toBeVisible();
+    // signed out: the step's own button is under the sign-in
+    await demoWith(page, 'Login');
+    await demoFlag(page, 'mowbiteDemoLogin', 'set');
+    await page.goto('/setup/?step=board');
+    await expect(page.getByRole('heading', {name: 'Sign in'})).toBeVisible();
+    await stop(page).click({trial: true});
+  });
+
   test('is gone while the mower stands calmly, back once it drives, in an emergency and without the connection', async ({page}) => {
     await demoWith(page, 'Os');
     await page.goto('/');
@@ -59,6 +86,19 @@ test.describe('the STOP button', () => {
     await expect(stop(page)).toHaveCount(0);
     await demoEmergency(page);
     await expect(stop(page)).toBeVisible();
+  });
+
+  test('is there while a drive is announced, though the mower still stands idle', async ({page}) => {
+    await demoWith(page, 'Os');
+    await page.goto('/');
+    await demoDocked(page);
+    await expect(stop(page)).toHaveCount(0);
+    await demoFlagNow(page, 'mowbiteDemoAnnounced', {by: 'schedule', command: 'mowing.start', seconds_left: 10});
+    await expect(stop(page)).toBeVisible();
+    expect(await demoState(page)).toBe('IDLE');
+    await stop(page).click();
+    await expect(page.getByText('Mower stopped, the emergency stop is on.')).toBeVisible();
+    expect(await emergency(page)).toBe(1);
   });
 
   test('stays when the connection to a resting mower is lost', async ({page}) => {
@@ -163,6 +203,23 @@ test.describe('the STOP over a layer', () => {
     await expect(page.getByText(said)).toBeVisible();
   });
 
+  test('over a sheet longer than the screen, clear of its buttons before it is scrolled', async ({page, isMobile}) => {
+    test.skip(!isMobile, 'a phone');
+    await page.setViewportSize({width: 390, height: 520});
+    await demoWith(page, 'Os');
+    await page.goto('/activity/');
+    await page.getByRole('button', {name: 'Support package'}).first().click();
+    const sheet = page.getByRole('dialog', {name: 'Support package'});
+    await expect(sheet.locator('[data-save]')).toBeEnabled();
+    await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const room = await sheet.evaluate((el) => {
+      const stop = el.parentElement!.querySelector('[data-remote-stop] > button')!.getBoundingClientRect();
+      return {scrolls: el.scrollHeight > el.clientHeight, above: stop.top - (el.getBoundingClientRect().top + el.clientTop + el.clientHeight)};
+    });
+    expect(room.scrolls).toBe(true);
+    expect(room.above).toBeGreaterThanOrEqual(0);
+  });
+
   test('over the question where a file goes in the app', async ({page}) => {
     await demoWith(page, 'Os');
     await page.goto('/activity/');
@@ -191,9 +248,9 @@ test.describe('the STOP over a layer', () => {
   test('over the map panel', async ({page}) => {
     await demoWith(page, 'Os');
     await openMap(page);
-    await page.getByRole('button', {name: 'Layers'}).first().click();
+    await openLayers(page);
     await page.getByRole('button', {name: 'map settings'}).click();
-    await stopOver(page, around(page.getByRole('dialog', {name: 'Map'})), 'map');
+    await stopOver(page, around(page.getByRole('dialog', {name: 'Map settings'})), 'map');
   });
 
   test('over a question before saving', async ({page}) => {
@@ -201,7 +258,7 @@ test.describe('the STOP over a layer', () => {
     await openMap(page);
     await expect(page.locator('#fold-plannerAll')).toBeAttached();
     await unfoldAll(page);
-    await page.getByRole('checkbox', {name: 'Collision check'}).click();
+    await page.getByRole('switch', {name: 'Collision check'}).click();
     const fit = page.getByRole('alertdialog', {name: 'Turn the collision check off?'});
     await stopOver(page, around(fit), 'ask');
     await fit.getByRole('button', {name: 'Turn off'}).click();
@@ -224,7 +281,7 @@ test.describe('the STOP over a layer', () => {
     await demoFlag(page, 'mowbiteDemoPlatform', 'airseekers_tron');
     await page.goto('/');
     await demoDocked(page);
-    await demoFlag(page, 'mowbiteDemoHandLease', 3600);
+    await demoFlagNow(page, 'mowbiteDemoHandLease', 3600);
     await demoCall(page, 'manual_mowing.start', {});
     await expect.poll(() => demoState(page)).toBe('MANUAL_MOWING');
     await demoDrive(page, [[-0.5, 0, 2]]);
@@ -269,6 +326,8 @@ test.describe('the STOP over a layer', () => {
     const sheet = page.getByRole('dialog', {name: 'The mower moves in a moment'});
     await expect(sheet).toBeVisible();
     await expect(around(sheet).getByRole('button', {name: 'STOP', exact: true})).toHaveCount(0);
+    // the next check of a page that's seen closes the sheet, up to two seconds after the emergency stop
+    await page.evaluate(() => Object.defineProperty(document, 'visibilityState', {get: () => 'hidden'}));
     await demoEmergency(page);
     await stopOver(page, around(sheet), 'calibration');
   });

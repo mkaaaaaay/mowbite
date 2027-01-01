@@ -12,4 +12,11 @@ describe('Sparkline', () => {
     expect(lines(false)).toBe(2);
     expect(lines(true)).toBe(1);
   });
+
+  it('draws what lies between the lowest and the highest only when asked to, over no gap either', () => {
+    const steps = samples.map((s) => ({...s, lo: s.v - 5, hi: s.v + 5}));
+    const areas = (band: boolean) => renderToStaticMarkup(createElement(Sparkline, {samples: steps, bare: true, band})).match(/<polygon points="([^"]+)"/g) ?? [];
+    expect(areas(false)).toHaveLength(0);
+    expect(areas(true).map((p) => p.split(' ').length - 1)).toEqual([6, 4]);
+  });
 });

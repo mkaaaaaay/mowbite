@@ -11,6 +11,13 @@
   padding: 0 16px;
 }
 
+/* restarting and switching off beside each other */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* the question before the USB mode over the card's width */
 .box > div {
   align-self: stretch;
@@ -32,7 +39,30 @@
   accent-color: var(--accent);
 }
 
-/* on the dashboard, its text as large as the banners there */
-.banner {
-  font-size: 14px;
+/* what is restarted, one of two */
+.options {
+  display: grid;
+  gap: 8px;
+}
+
+.option {
+  composes: tick;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--card-border);
+}
+
+.option:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--tint-accent);
+}
+
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.option b,
+.option small {
+  display: block;
 }

@@ -42,3 +42,10 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* in a step of the setup */
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}

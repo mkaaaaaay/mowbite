@@ -45,7 +45,7 @@ describe('stats', () => {
   });
 
   it('counts the blade hours since a part was done', () => {
-    expect(partUse(stats, stats.parts[0])).toEqual({seconds: 28800, fraction: 0.1, due: false});
+    expect(partUse(stats, stats.parts[0])).toEqual({key: stats.parts[0].key, used: 8, most: 80, fraction: 0.1, due: false});
     expect(partUse(stats, stats.parts[1]).due).toBe(true);
   });
 

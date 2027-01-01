@@ -1,0 +1,158 @@
+{
+ "large": {
+  "materials": ["hood", "black", "dark", "shell", "gloss", "trim", "plate", "bracket", "pale", "contact", "rim", "rubber", "caster", "steel", "pan", "disc", "blade", "stop", "white", "red", "logo"],
+  "parts": {
+   "body": {
+    "points": 49672,
+    "corners": 226122,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "right": {
+    "points": 5214,
+    "corners": 17484,
+    "from": 998636,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1625, 0.098, 1]
+   },
+   "left": {
+    "points": 5214,
+    "corners": 17484,
+    "from": 1090964,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.1625, 0.098, 1]
+   },
+   "frontLeft": {
+    "points": 931,
+    "corners": 4920,
+    "from": 1183292,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.311, 0.1115, 0.041, 1]
+   },
+   "frontRight": {
+    "points": 928,
+    "corners": 4920,
+    "from": 1203380,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.311, -0.1115, 0.041, 1]
+   },
+   "blade": {
+    "points": 1381,
+    "corners": 5640,
+    "from": 1223428,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.178, 0, 0.04, 1]
+   },
+   "stop": {
+    "points": 2199,
+    "corners": 8361,
+    "from": 1249908,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo": {
+    "points": 140,
+    "corners": 378,
+    "from": 1290828,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   }
+  }
+ },
+ "small": {
+  "materials": ["hood", "black", "dark", "shell", "gloss", "trim", "plate", "bracket", "pale", "contact", "rim", "rubber", "caster", "steel", "pan", "disc", "blade", "stop", "white", "red", "logo"],
+  "parts": {
+   "body": {
+    "points": 14940,
+    "corners": 63870,
+    "from": 0,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "right": {
+    "points": 1816,
+    "corners": 4494,
+    "from": 292080,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -0.1625, 0.098, 1]
+   },
+   "left": {
+    "points": 1815,
+    "corners": 4494,
+    "from": 321044,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.1625, 0.098, 1]
+   },
+   "frontLeft": {
+    "points": 332,
+    "corners": 1470,
+    "from": 350004,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.311, 0.1115, 0.041, 1]
+   },
+   "frontRight": {
+    "points": 331,
+    "corners": 1470,
+    "from": 356596,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.311, -0.1115, 0.041, 1]
+   },
+   "blade": {
+    "points": 375,
+    "corners": 1152,
+    "from": 363184,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.178, 0, 0.04, 1]
+   },
+   "stop": {
+    "points": 842,
+    "corners": 2814,
+    "from": 369620,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   },
+   "logo": {
+    "points": 140,
+    "corners": 378,
+    "from": 384516,
+    "place": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+   }
+  }
+ },
+ "trail": 0.025,
+ "only": {
+
+ },
+ "looks": {
+  "stock": {
+   "hood": {"color": [0.82, 0.088, 0.005], "rough": 0.78},
+   "black": {"color": [0.012, 0.013, 0.015], "rough": 0.38},
+   "dark": {"color": [0.01, 0.01, 0.011], "rough": 0.6},
+   "shell": {"color": [0.011, 0.0115, 0.0125], "rough": 0.92},
+   "gloss": {"color": [0.0095, 0.0098, 0.0104], "rough": 0.62},
+   "trim": {"color": [0.011, 0.0112, 0.0118], "rough": 0.95},
+   "plate": {"color": [0.011, 0.0112, 0.0118], "rough": 0.85},
+   "bracket": {"color": [0.1, 0.1, 0.105], "rough": 0.4},
+   "pale": {"color": [0.86, 0.86, 0.84], "rough": 0.45},
+   "contact": {"color": [0.4, 0.4, 0.39], "rough": 0.3, "kind": "metal"},
+   "rim": {"color": [0.33, 0.335, 0.345], "rough": 0.75},
+   "rubber": {"color": [0.014, 0.014, 0.015], "rough": 0.72},
+   "caster": {"color": [0.018, 0.018, 0.019], "rough": 0.6},
+   "steel": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "pan": {"color": [0.012, 0.0125, 0.013], "rough": 0.92},
+   "disc": {"color": [0.024, 0.025, 0.027], "rough": 0.35},
+   "blade": {"color": [0.62, 0.62, 0.6], "rough": 0.32, "kind": "metal"},
+   "stop": {"color": [0.44, 0.012, 0.016], "rough": 0.32},
+   "white": {"color": [0.82, 0.82, 0.82], "rough": 0.5},
+   "red": {"color": [0.42, 0.01, 0.012], "rough": 0.4},
+   "logo": {"color": [0.6, 0.6, 0.59], "rough": 0.42},
+   "stationPlate": {"color": [0.026, 0.0262, 0.027], "rough": 0.4},
+   "cable": {"color": [0.012, 0.012, 0.013], "rough": 0.55},
+   "clampRed": {"color": [0.55, 0.015, 0.012], "rough": 0.4},
+   "stationTower": {"color": [0.0175, 0.018, 0.019], "rough": 0.22},
+   "stationGap": {"color": [0.006, 0.006, 0.0065], "rough": 0.6},
+   "clampGray": {"color": [0.1, 0.105, 0.11], "rough": 0.4},
+   "contactPin": {"color": [0.66, 0.67, 0.69], "rough": 0.3, "kind": "metal"},
+   "stationPanel": {"color": [0.021, 0.0215, 0.0225], "rough": 0.38},
+   "stationLight": {"color": [0.8, 0.8, 0.8], "rough": 0.45},
+   "stationKey": {"color": [0.035, 0.3, 0.7], "rough": 0.4}
+  }
+ },
+ "station": {
+  "materials": ["stationPlate", "cable", "clampRed", "stationTower", "stationGap", "clampGray", "contactPin", "stationPanel", "stationLight", "stationKey"],
+  "parts": {
+   "box": {
+    "points": 6955,
+    "corners": 23931,
+    "from": 0,
+    "place": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.354, 0.0, 0, 1.0]
+   }
+  }
+ }
+}

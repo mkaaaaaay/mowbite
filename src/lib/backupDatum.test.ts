@@ -37,7 +37,7 @@ describe('the datum with a backup or a file', () => {
 
   it('comes back with a backup, not as part of its map', async () => {
     net.stored = JSON.stringify(withDatum(map, here));
-    const b = await loadBackup('1');
+    const b = await loadBackup({id: '1'});
     expect(b.datum).toEqual(here);
     expect(b.map).not.toHaveProperty('datum');
     expect(b.map.areas[0].outline).toHaveLength(3);
@@ -45,7 +45,7 @@ describe('the datum with a backup or a file', () => {
 
   it('is missing from an older backup or file', async () => {
     net.stored = JSON.stringify(map);
-    expect((await loadBackup('1')).datum).toBeUndefined();
+    expect((await loadBackup({id: '1'})).datum).toBeUndefined();
     expect(parseMapFile(JSON.stringify(map)).datum).toBeUndefined();
   });
 

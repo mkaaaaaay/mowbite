@@ -106,6 +106,12 @@ describe('support package filter', () => {
 });
 
 describe('final check', () => {
+  it("doesn't take the path controller's gains for a place, a position after its name still is one", () => {
+    const gains = '{"/move_base_flex/FTCPlanner/ki_lat": 0.06153, "/move_base_flex/FTCPlanner/kp_lon": 1.2345, "lat_error": 0.0512}';
+    expect(finalCheck([{name: 'settings.json', text: gains}], {values: [], datum: []})).toEqual([]);
+    expect(finalCheck([{name: 'settings.json', text: '{"home_lat": 52.1234}'}], {values: [], datum: []})).toEqual([{part: 'settings.json', kind: 'place'}]);
+  });
+
   it('stops a value that got past the filters, naming the part and kind, not the value', () => {
     const k = known();
     expect(finalCheck([{name: 'log.txt', text: `fine\nsneaked ${C.ssid.toUpperCase()}\n`}], k)).toEqual([{part: 'log.txt', kind: 'ssid'}]);
@@ -127,7 +133,7 @@ describe('field lists are complete', () => {
   const missing = (keys: string[], spec: object) => keys.filter((k) => !(k in spec));
 
   it('system.cgi', () => {
-    const keys = [...src('system.sh').matchAll(/(?:print|echo) "(\w+)[ "]/g)].map((m) => m[1]);
+    const keys = [...(src('system.sh') + src('cpu.awk')).matchAll(/(?:print|echo) "(\w+)[ "]/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(5);
     expect(missing(keys, LINES.system)).toEqual([]);
   });

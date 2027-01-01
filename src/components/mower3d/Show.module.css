@@ -1,0 +1,68 @@
+.show,
+.show canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.show canvas {
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.show[data-model3d='ready'] canvas {
+  opacity: 1;
+}
+
+.angle {
+  position: absolute;
+  left: 20px;
+  bottom: 14px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -1.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.got {
+  position: absolute;
+  left: 20px;
+  bottom: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #4be08a;
+  box-shadow: 0 0 18px rgb(75 224 138 / 50%);
+  animation: got 0.36s ease-out;
+}
+
+.got path {
+  fill: none;
+  stroke: #08301a;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@keyframes got {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .got {
+    animation: none;
+  }
+
+  .show canvas {
+    transition: none;
+  }
+}

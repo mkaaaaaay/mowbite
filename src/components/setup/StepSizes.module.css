@@ -1,0 +1,175 @@
+.discs {
+  display: flex;
+  gap: 12px;
+}
+
+.disc {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 14px 8px;
+  border: 2px solid var(--card-border);
+  border-radius: 18px;
+  background: var(--tile);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.disc[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--tint-accent);
+}
+
+.disc svg {
+  height: 190px;
+  margin-bottom: 8px;
+}
+
+.disc b {
+  font-size: 18px;
+}
+
+.disc span {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.blade {
+  fill: color-mix(in srgb, var(--foreground) 22%, transparent);
+  stroke: color-mix(in srgb, var(--foreground) 80%, transparent);
+  stroke-width: 0.009;
+}
+
+.disc[aria-checked='true'] .blade {
+  fill: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke: var(--accent);
+}
+
+.antenna {
+  padding: 6px;
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  background: var(--tile);
+}
+
+.antenna svg {
+  height: 330px;
+  max-height: none;
+}
+
+.axes {
+  fill: none;
+  stroke: color-mix(in srgb, var(--foreground) 70%, transparent);
+  stroke-width: 0.0035;
+  stroke-dasharray: 0.012 0.01;
+}
+
+.measure {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 0.005;
+}
+
+.lead {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 65%, transparent);
+  stroke-width: 0.0035;
+  stroke-dasharray: 0.01 0.008;
+}
+
+.word,
+.value {
+  fill: var(--foreground);
+  font-size: 0.028px;
+}
+
+.value {
+  font-size: 0.034px;
+  font-weight: 700;
+}
+
+.halo {
+  fill: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.spot {
+  fill: var(--accent);
+  stroke: #fff;
+  stroke-width: 0.006;
+}
+
+.dot {
+  fill: #fff;
+}
+
+.offs {
+  display: flex;
+  gap: 12px;
+}
+
+.off {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sides {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+}
+
+.sides button {
+  flex: 1;
+  min-height: var(--tap);
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sides button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.number {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  background: var(--well);
+}
+
+.number:has(input:focus-visible) {
+  outline: auto;
+}
+
+.number input {
+  outline: 0;
+  flex: 1;
+  width: 0;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.number span {
+  color: var(--text-secondary);
+}

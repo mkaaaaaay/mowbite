@@ -1,5 +1,6 @@
 import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import {useKeptState} from '@/hooks/useKeptState';
+import {otherFrame} from '@/lib/frameOpen';
 import {tr} from '@/lib/i18n';
 import {mergeMaps} from '@/lib/mergeMap';
 import {sameMap} from '@/lib/sameMap';
@@ -50,6 +51,7 @@ export function useMapEdits(liveMap: MowerMap | null) {
   // the map on the mower isn't the one the edits started from: another app, device or a recording changed it.
   // saving would put the edited copy in its place and that change would be gone
   const external = useMemo(() => isExternal(edited, base, mower), [edited, base, mower]);
+  const turned = !!edited && otherFrame(base, mower);
   // back to the mower's map. keep: the outlines from before reducing points stay (only after a save, they
   // still match then)
   const dropEdits = (keep?: 'originals') => {
@@ -63,10 +65,10 @@ export function useMapEdits(liveMap: MowerMap | null) {
     if (keep !== 'originals') setOriginals({});
   };
   // what got changed here put together with the change on the mower, see lib/mergeMap. areas both changed keep the
-  // version from here, the note names them. the map put together, null when there's nothing to
+  // version from here, the note names them. the map put together, null when there's nothing to or the frames differ
   const [mergeNote, setMergeNote] = useState<string | null>(null);
   const mergeExternal = () => {
-    if (!edited || !base || !mower) return null;
+    if (!edited || !base || !mower || turned) return null;
     const {map: merged, conflicts, deletedThere} = mergeMaps(base, edited, mower);
     // the steps before were on the old map: undone they'd put back what the other side changed, without a warning
     setHistory([]);
@@ -171,6 +173,7 @@ export function useMapEdits(liveMap: MowerMap | null) {
     keepOriginal,
     dirty,
     external,
+    turned,
     dropEdits,
     rebase,
     took,

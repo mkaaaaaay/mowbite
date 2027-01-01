@@ -3,11 +3,24 @@ import {describe, expect, it, vi} from 'vitest';
 
 // the planner's answer to the next call: a value, failed or none at all
 let answer: Record<string, unknown> | 'fails' | 'never' = {};
+let asked: string[] = [];
 const client = Object.assign(new EventEmitter(), {connected: true});
-vi.mock('./mqttClient', async (orig) => ({...(await orig<typeof import('./mqttClient')>()), getMqttClient: () => client}));
+// the handlers of events/json
+const events = vi.hoisted(() => [] as ((payload: string) => void)[]);
+vi.mock('./mqttClient', async (orig) => ({
+  ...(await orig<typeof import('./mqttClient')>()),
+  getMqttClient: () => client,
+  onTopic: (_: string, f: (payload: string) => void) => {
+    events.push(f);
+    return () => {};
+  },
+}));
 vi.mock('./rpc', async (orig) => ({
   ...(await orig<typeof import('./rpc')>()),
-  callRpc: () => (answer === 'never' ? new Promise(() => {}) : answer === 'fails' ? Promise.reject(new Error('no answer')) : Promise.resolve(answer)),
+  callRpc: (method: string) => {
+    asked.push(method);
+    return answer === 'never' ? new Promise(() => {}) : answer === 'fails' ? Promise.reject(new Error('no answer')) : Promise.resolve(answer);
+  },
   rpcMethods: () => Promise.resolve(new Set<string>()),
   knownMethods: () => undefined,
   onMethodsChanged: () => () => {},
@@ -64,5 +77,36 @@ describe("a mow's plans held by the planner", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the planner's settings after a mow", () => {
+  const say = (type: string) => events.forEach((f) => f(JSON.stringify({id: type, t: 1, type})));
+  const settled = () => new Promise((r) => setTimeout(r));
+
+  it('are read anew when a job is over and on a new connection, not in between', async () => {
+    vi.resetModules();
+    const {loadPlannerSettings, plannerSettings} = await import('./mowerBody');
+    answer = {settings: {}, angle_steps: 1};
+    await loadPlannerSettings();
+    asked = [];
+    say('STATE');
+    say('AREA');
+    await settled();
+    expect(asked).toEqual([]);
+    answer = {settings: {}, angle_steps: 2};
+    say('JOB_COMPLETE');
+    await settled();
+    expect(asked).toEqual(['planner.settings']);
+    expect(plannerSettings()?.angle_steps).toBe(2);
+    say('JOB_RESET');
+    await settled();
+    expect(asked).toHaveLength(2);
+    // a mow can have ended while there was none
+    answer = {settings: {}, angle_steps: 3};
+    client.emit('connect');
+    await settled();
+    expect(asked).toHaveLength(3);
+    expect(plannerSettings()?.angle_steps).toBe(3);
   });
 });

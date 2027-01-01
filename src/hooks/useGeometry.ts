@@ -1,8 +1,8 @@
 'use client';
 
-import {dockFootprint, loadGeometry, type Geometry, type Outline} from '@/lib/mowerBody';
+import type {Outline} from '@/lib/geometry';
+import {dockFootprint, loadGeometry, rereadGeometryOnVersion, saveGeometry, type Geometry} from '@/lib/mowerBody';
 import {RPC} from '@/lib/openmower';
-import {robotShape, type ShapePart} from '@/lib/robotShape';
 import {useEffect, useState} from 'react';
 import {useRpcMethods} from './useRpcMethods';
 
@@ -32,5 +32,25 @@ function useGeometryValue<T>(pick: (g: Geometry) => T | null): T | null {
 // the docking station's footprint for the map
 export const useDockFootprint = (): Outline | null => useGeometryValue(dockFootprint);
 
-// how the mower looks from above, where it gives that
-export const useRobotShape = (): ShapePart[] | null => useGeometryValue((g) => robotShape(g.settings.robot_shape?.value));
+// sizes written on their own: whether one is on its way, why the last one wasn't taken and what the mower took last. onGeo:
+// the sizes the mower has
+export function useGeometrySave(geo: Geometry | null, onGeo: (g: Geometry) => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [saved, setSaved] = useState<Record<string, unknown> | null>(null);
+  const save = async (settings: Record<string, unknown>) => {
+    if (!geo) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onGeo(await saveGeometry(geo.version, settings));
+      setSaved(settings);
+    } catch (e) {
+      setError(e);
+      rereadGeometryOnVersion(e, onGeo);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return {busy, error, saved, save};
+}

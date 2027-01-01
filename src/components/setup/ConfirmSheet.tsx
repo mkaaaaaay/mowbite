@@ -2,6 +2,7 @@
 
 import {fmt, tr} from '@/lib/i18n';
 import {dayText} from '@/lib/dates';
+import {reasonSentence} from '@/lib/events';
 import {held, isRelease, isSummary, moves, nameOf, releasesBlade, summaryPreview, words, type SetupStep, type SetupValue} from '@/lib/setup';
 import {useState} from 'react';
 import {Sheet} from './Sheet';
@@ -80,7 +81,7 @@ export function ConfirmSheet(props: {
                   : tr("The map borders don't apply (like the remote control)")}
               </p>
               <p className={styles.warn} data-ground>
-                {tr('Before the start: a lawn without obstacles and a soft obstacle at hand, such as a cushion.')}
+                {tr("Before you start: clear the lawn of obstacles and have something heavy and padded ready. Don't hold it during the check.")}
               </p>
             </>
           )}
@@ -135,6 +136,13 @@ export function ConfirmSheet(props: {
           ))}
         </div>
       )}
+      {/* what came up while the sheet is open keeps the start off */}
+      {held(step) &&
+        step.blocked.map((b) => (
+          <p key={b.reason} className={styles.warn} data-blocked={b.reason} role="alert">
+            {reasonSentence(b.reason, 'SETUP_BLOCKED', b)}
+          </p>
+        ))}
       <div className={styles.buttons}>
         <button type="button" className={styles.button} onClick={onClose}>
           {tr('Cancel')}

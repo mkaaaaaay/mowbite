@@ -4,6 +4,7 @@ import {createElement, type ComponentProps} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it, vi} from 'vitest';
 import MapView from './MapView';
+import {changeMapPrefs} from './useMapPrefs';
 
 // the coverage switched on for the mower looked at, before anything is drawn
 const stored = new Map([['mapCoverage', JSON.stringify('gps')]]);
@@ -30,6 +31,17 @@ describe('the map while decorating', () => {
     expect(html).toContain('thingFrame');
   });
 
+  it('rings the obstacles and ways too, the picked one has its outline but no points to drag', () => {
+    const bed = {id: 'b', properties: {type: 'obstacle', name: 'Bed'}, outline: [{x: 6, y: 6}, {x: 8, y: 6}, {x: 8, y: 8}, {x: 6, y: 8}]};
+    const way = {id: 'w', properties: {type: 'nav', name: 'Path'}, outline: [{x: 10, y: 0}, {x: 11, y: 0}, {x: 11, y: 5}, {x: 10, y: 5}]};
+    const props = {map: {...map, areas: [...map.areas, bed, way]}, onMoveVertex: () => {}, selectedAreaId: 'b'};
+    const html = draw({...props, decor: {armed: false}});
+    expect(count(html, 'pinRing')).toBe(3);
+    expect(html).toContain('selectedHalo');
+    expect(count(html, '_vertex')).toBe(0);
+    expect(count(draw(props), '_vertex')).toBe(4);
+  });
+
   it('draws no square for a pin, the areas take no taps', () => {
     const shapes = lawn(draw({decor: {armed: true}}));
     expect(shapes).toHaveLength(1);
@@ -47,5 +59,30 @@ describe('the map while decorating', () => {
 describe('the coverage', () => {
   it('kept switched on stays off while its switch is not offered (no container answered), editing goes on', () => {
     expect(draw({snap: {on: true, onToggle: () => {}}})).toContain('aria-label="Snap"');
+  });
+});
+
+describe('the layers', () => {
+  it('leave the jumps of the plan on the map, whatever is switched off', () => {
+    const places = {turnPlaces: [{x: 1, y: 1}], jumpPlaces: [{x: 2, y: 2}]};
+    const marks = () => ['turnPlace', 'jumpPlace'].map((c) => count(draw(places), c));
+    expect(marks()).toEqual([1, 1]);
+    changeMapPrefs.setGroup('warnings', false);
+    expect(marks()).toEqual([0, 1]);
+    changeMapPrefs.setGroup('warnings', true);
+  });
+
+  it('switched off for the plan let its lanes and passes through while the angle is turned', () => {
+    const lane = [{x: 1, y: 1}, {x: 9, y: 1}];
+    const whole = {stripes: [lane], loops: [map.areas[0].outline]};
+    const parts = {pieces: [{type: 'lane', points: lane}, {type: 'turn', points: lane}] as ComponentProps<typeof MapView>['pieces']};
+    const lanes = (props: Partial<ComponentProps<typeof MapView>>) => (draw(props).match(/<path class="[^"]*stripes[^>]*>/g) ?? []).length;
+    expect([lanes(whole), lanes(parts)]).toEqual([2, 2]);
+    changeMapPrefs.setGroup('plan', false);
+    const kept = JSON.stringify([...stored]);
+    expect([lanes(whole), lanes(parts)]).toEqual([0, 0]);
+    expect([lanes({...whole, planAnyway: true}), lanes({...parts, planAnyway: true})]).toEqual([2, 1]);
+    expect(JSON.stringify([...stored])).toBe(kept);
+    changeMapPrefs.setGroup('plan', true);
   });
 });

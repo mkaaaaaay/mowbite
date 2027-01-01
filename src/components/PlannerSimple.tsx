@@ -1,21 +1,26 @@
 'use client';
 
 import type {MowerMap, Point} from '@/hooks/useMowerMap';
+import {useMowerStateValue} from '@/hooks/useMowerState';
 import {cmText, dec, tr} from '@/lib/i18n';
 import {outlineOf, resetPlannerAngle, savePlannerSettings, slic3rPlans, usePlannerSettings, type PlannerSetting} from '@/lib/mowerBody';
-import {ANGLE_FOR_ALL, backOutNote, FIELDS, fromInput, helpOf, hidden, noOwnStrategy, roundsOf, STYLE_LABELS, STYLE_NOTES, STYLES, styleOf} from '@/lib/plannerFields';
+import {ANGLE_FOR_ALL, backOutNote, bladeReachText, fieldOf, FIELDS, fromInput, helpOf, hidden, layoutField, noOwnStrategy, noStyles, roundsOf, STYLE_LABELS, STYLE_NOTES, STYLES, styleOf} from '@/lib/plannerFields';
+import {layoutOf} from '@/lib/plannerLayout';
 import {areasWith, areasWithDirection, ownMargins, ownSettings, shown, type AreaValue, type OpenMowerOwn} from '@/lib/plannerOwn';
 import {usePlatform} from '@/lib/mowerOs';
+import {isStrip, obstaclesPath, offersStrip, rearWatch, STRIP, stripNotes, type StripOffer} from '@/lib/narrowStrip';
 import {RECORDED_LOOP as LOOP, recordedLoopMeans, recordedLoopNote, recordedLoopWarning} from '@/lib/recordedLoop';
-import {ownCount} from '@/lib/mowPlan';
+import {ownCount, type PlanChosen} from '@/lib/mowPlan';
 import {answerError} from '@/lib/rpcText';
 import {leftoversOn, setLeftoversAuto} from '@/lib/leftovers';
 import {settingsStore} from '@/lib/settings';
-import {useEffect, useState, useSyncExternalStore} from 'react';
+import Link from 'next/link';
+import {Children, useEffect, useState, useSyncExternalStore} from 'react';
 import InfoTip from './InfoTip';
 import {NoSizesWarning} from './MowerBodySettings';
 import {setOpenMowerParam} from './MowerParamSettings';
 import {AskSheet, useJobAsk} from './AskSheet';
+import Switch from './Switch';
 import local from './PlannerSimple.module.css';
 
 // The planner's settings that matter for a garden, in the same sections for all areas and for one area: the style (a
@@ -27,6 +32,7 @@ import local from './PlannerSimple.module.css';
 // experts at the end of the fold (SIMPLE: the ones that are here).
 
 type Area = {
+  id: string;
   own: Record<string, unknown>;
   set: (key: string, value: unknown) => void;
   // several at once (one after the other, set would start from the same old values each time)
@@ -37,13 +43,19 @@ type Area = {
   dropOpenMower?: (key: keyof OpenMowerOwn) => void;
   // everything of its own back to like all areas
   clear?: () => void;
-  // the outline passes in its plan (automatic: what the planner worked out for it)
-  planned?: number;
+  // what its plan was planned with (outline passes on automatic: what the planner worked out for it), and from the mower's
+  // plan the settings it didn't go by
+  planned?: PlanChosen;
+  noEffect?: string[];
   // its outline, for the obstacles in it
   outline?: Point[];
+  // whether it can be a narrow strip, and why the mower doesn't mow it as one
+  strip?: {offer: StripOffer | null; problem: string | null};
 };
 
 const DEG = Math.PI / 180;
+// the spinning blade may reach over paths next to the lawn (the warning only in the question before it's turned on)
+const BLADE_OVER = 'blade_over_navigation';
 // degrees to a tenth, for a step
 const degrees = (rad: number) => Math.round((rad / DEG) * 10) / 10;
 const meters = (m: unknown) => (typeof m === 'number' ? dec(Math.round(m * 100) / 100) : '');
@@ -57,9 +69,9 @@ const PATTERN_NOTES: Record<string, string> = {
 };
 const STRATEGIES = ['longest_edge', 'min_width', 'optimal'];
 const STRATEGY_NOTES: Record<string, string> = {
-  longest_edge: 'Along the longest edge of the area.',
-  min_width: 'Across the narrowest width: the fewest and longest lanes.',
-  optimal: 'Directions are tried out, the one with the fewest lanes and turns wins.',
+  longest_edge: 'along the longest edge of the area.',
+  min_width: 'across the narrowest width: the fewest and longest lanes.',
+  optimal: 'directions are tried out, the one with the fewest lanes and turns wins.',
 };
 
 function Choice({
@@ -92,15 +104,20 @@ function Choice({
   );
 }
 
+// the row for who picks the passes and the lane spacing, the overview leads to it
+export const LAYOUT_ROW = 'planner-layout';
+
 // a setting: its name with what it's for behind the i, the control, a line on what the choice taken does, and which
 // value counts where
 function Row({
+  id,
   label,
   help,
   note,
   source,
   children,
 }: {
+  id?: string;
   label: string;
   help?: string;
   note?: string | null;
@@ -108,7 +125,7 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className={local.row}>
+    <div id={id} className={local.row}>
       <span className={local.label}>
         {label}
         {help && <InfoTip>{help}</InfoTip>}
@@ -120,7 +137,23 @@ function Row({
   );
 }
 
+// a sentence with the way to the obstacle detection in it as a link
+function WithObstaclesLink({text}: {text: string}) {
+  const path = obstaclesPath();
+  const [before, after] = text.split(path);
+  if (after === undefined) return text;
+  return (
+    <>
+      {before}
+      <Link href="/settings#obstacles">{path}</Link>
+      {after}
+    </>
+  );
+}
+
+// left out while the planner has none of its fields
 function Section({title, note, children}: {title: string; note?: string | null; children: React.ReactNode}) {
+  if (!Children.toArray(children).length) return null;
   return (
     <section className={local.section}>
       <h4 className={local.heading}>{title}</h4>
@@ -165,13 +198,15 @@ export function PlannerSimple({
   const os = platform === 'os';
   const om = platform === 'om';
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  // why a value typed in was turned down, by field until it's typed again
+  // why a value typed in was turned down, by area and field until it's typed again
   const [turnedDown, setTurnedDown] = useState<Record<string, string>>({});
+  const ofArea = (key: string) => `${area?.id ?? ''} ${key}`;
   // the setting asked about before it's saved: the recorded outline pass on, the collision check off, the slic3r planner
   const [asking, setAsking] = useState<{key: string; v: unknown} | null>(null);
   // want: what's being saved, shown already while the planner hasn't answered (it may be planning for minutes)
   const [state, setState] = useState<{busy?: boolean; error?: string; saved?: number; want?: Record<string, unknown>}>({});
   const {ask, sheet} = useJobAsk();
+  const rear = useMowerStateValue(rearWatch);
   // "saved" shows for a moment
   useEffect(() => {
     if (!state.saved) return;
@@ -180,10 +215,16 @@ export function PlannerSimple({
   }, [state.saved]);
   if (!planner) return null;
   const all: Record<string, PlannerSetting> = planner.settings;
-  const has = (k: string) => !!all[k]?.settable && !hidden(k, all[k]);
+  const global = (k: string) => (state.want && k in state.want ? (state.want[k] ?? all[k]?.default) : all[k]?.value);
+  // what the planner picks itself, the settings for that stay in the menu without their field
+  // (nothing for a narrow strip)
+  const stripOn = isStrip(area?.own);
+  const layout = layoutOf(all, global('auto_layout') === true && !stripOn, area?.noEffect);
+  const has = (k: string) => !!all[k]?.settable && !layout.gone(k) && (layout.covers(k) || !hidden(k, all[k]));
   // backing out, for all areas: shown also while the planner goes without it, with why
   const backOut = !area && !!all.back_out?.settable;
-  const global = (k: string) => (state.want && k in state.want ? (state.want[k] ?? all[k]?.default) : all[k]?.value);
+  // the blade over paths, for all areas only
+  const bladeOver = !area && has(BLADE_OVER);
   // what's set: the area's own (undefined: like all areas), or the one for all areas
   const value = (k: string) => (area ? area.own[k] : global(k));
   const effective = (k: string) => (area && area.own[k] !== undefined ? area.own[k] : global(k));
@@ -206,10 +247,12 @@ export function PlannerSimple({
     if (area) return area.set(k, v);
     await store({[k]: v === undefined ? null : v});
   };
-  // asks first when the outline pass ends up on or the collision check off, also through "like all", or slic3r plans
+  // asks first when the outline pass or the blade over paths ends up on or the collision check off, also through "like
+  // all", or slic3r plans
   const put = (key: string, v: unknown) => {
     const then = v === undefined ? (area ? global(key) : all[key]?.default) : v;
-    if ((key === LOOP && then === true) || (key === 'body_fit' && then === false) || (key === 'planner' && v === 'slic3r')) setAsking({key, v});
+    const risky = (key === LOOP || key === BLADE_OVER) && then === true;
+    if (risky || (key === 'body_fit' && then === false) || (key === 'planner' && v === 'slic3r')) setAsking({key, v});
     else void save(key, v);
   };
   const saveMany = async (values: Record<string, unknown>) => {
@@ -230,12 +273,12 @@ export function PlannerSimple({
         value={drafts[key] ?? shownText}
         placeholder={placeholder}
         disabled={state.busy}
-        aria-invalid={!!turnedDown[key]}
+        aria-invalid={!!turnedDown[ofArea(key)]}
         onChange={(e) => setDrafts({...drafts, [key]: e.target.value})}
         onBlur={() => {
           if (drafts[key] === undefined) return;
           const why = fromInput(undefined, drafts[key]) === 'invalid' ? tr('Not a number, it stays as it was.') : apply(drafts[key]);
-          setTurnedDown({...turnedDown, [key]: why ?? ''});
+          setTurnedDown({...turnedDown, [ofArea(key)]: why ?? ''});
           const rest = {...drafts};
           delete rest[key];
           setDrafts(rest);
@@ -243,7 +286,7 @@ export function PlannerSimple({
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       />
       {unit}
-      {turnedDown[key] && <span className={local.error}>{turnedDown[key]}</span>}
+      {turnedDown[ofArea(key)] && <span className={local.error}>{turnedDown[ofArea(key)]}</span>}
     </label>
   );
   // a number of rounds for a setting, within what the planner takes
@@ -287,13 +330,7 @@ export function PlannerSimple({
       either(key, tr('off'), tr('on'))
     ) : (
       <label className={local.switch}>
-        <input
-          type="checkbox"
-          aria-label={tr(FIELDS[key]?.label ?? key)}
-          checked={on}
-          disabled={state.busy || !!all[key]?.ignored}
-          onChange={(e) => turn(e.target.checked)}
-        />
+        <Switch aria-label={tr(FIELDS[key]?.label ?? key)} checked={on} disabled={state.busy || !!all[key]?.ignored} onChange={turn} />
         <span>{on ? tr('on') : tr('off')}</span>
       </label>
     );
@@ -319,7 +356,7 @@ export function PlannerSimple({
           <span key={a.id}>
             {i > 0 && ', '}
             {onSelectArea ? (
-              <button className={local.link} onClick={() => onSelectArea(a.id)}>
+              <button className={local.link} data-flat onClick={() => onSelectArea(a.id)}>
                 {a.name}
               </button>
             ) : (
@@ -331,28 +368,47 @@ export function PlannerSimple({
       </p>
     );
   const others = (key: string) => (area ? null : areaList(tr('Own value in:'), areasWith(map, key, all, os)));
+  // the line under a setting the planner picks: n, what it picked for the area, own, the value set (kept meanwhile)
+  const pickedNote = (n: string | undefined, own: string | undefined) =>
+    n === undefined
+      ? own === undefined
+        ? tr('Picked by the planner.')
+        : tr('Picked by the planner. Your value {n} stays saved.', {n: own})
+      : own === undefined
+        ? tr('Picked by the planner ({n} here).', {n})
+        : tr('Picked by the planner ({n} here). Your value {m} is currently not used, but it stays saved.', {n, m: own});
+  const pickedAreas = (key: string) => (area ? null : areaList(tr('Currently not used:'), areasWith(map, key, all, os)));
+  // usual: the line while it goes by what's set, for all areas only where the planner can pick it for each of them
+  const layoutNote = (key: string, n: string | undefined, own: string | undefined, usual: string | null) =>
+    layout.picks(key)
+      ? pickedNote(n, own)
+      : !area && layout.active && layout.covers(key)
+        ? tr('The planner picks this where it can. This setting applies to the other areas.')
+        : usual;
   // for an area: its own value with the way back to the one for all areas, where the field alone doesn't show it
   const ownLine = (key: string, allText?: string) =>
     area &&
     area.own[key] !== undefined && (
       <p className={local.source}>
         {tr('Own value for this area, all areas: {value}.', {value: allText ?? shown(key, global(key), all[key])})}{' '}
-        <button className={local.link} onClick={() => area.set(key, undefined)}>
+        <button className={local.link} data-flat onClick={() => area.set(key, undefined)}>
           {tr('like all areas')}
         </button>
       </p>
     );
   // OpenMower's own count of the area, saved in the map: it counts while the area has none for the planner
   const omCount = (k: 'outline_count' | 'outline_overlap_count') => ownCount(area?.openmower?.[k]);
+  const omRemove = (prop: 'outline_count' | 'outline_overlap_count') =>
+    area?.dropOpenMower && (
+      <button className={local.link} data-flat onClick={() => area.dropOpenMower!(prop)}>
+        {tr('remove')}
+      </button>
+    );
   const omLine = (key: string, prop: 'outline_count' | 'outline_overlap_count') =>
     area && area.own[key] === undefined && omCount(prop) !== undefined ? (
       <p className={local.source}>
         {tr('From OpenMower, saved in the map: {n}. It applies here instead of the value for all areas.', {n: omCount(prop)!})}{' '}
-        {area.dropOpenMower && (
-          <button className={local.link} onClick={() => area.dropOpenMower!(prop)}>
-            {tr('remove')}
-          </button>
-        )}
+        {omRemove(prop)}
       </p>
     ) : (
       ownLine(key)
@@ -360,7 +416,7 @@ export function PlannerSimple({
 
   const blade = typeof global('mower_width') === 'number' ? (global('mower_width') as number) : 0.18;
   // the lane spacing: worked out by the planner, or fixed (from the overlap with the blade, else OpenMower's)
-  const auto = effective('lane_spacing_mode') === 'auto';
+  const auto = effective('lane_spacing_mode') === 'auto' && !layout.gone('lane_spacing_mode');
   const overlap = area?.own.overlap ?? (all.overlap?.stored || os ? all.overlap?.value : undefined);
   const spacingCm = typeof overlap === 'number' ? blade * (1 - overlap) * 100 : toolWidth !== undefined ? toolWidth * 100 : null;
   // the fixed spacing for all areas, for an area with its own
@@ -374,6 +430,14 @@ export function PlannerSimple({
   // the passes round the obstacles: automatic is as many as along the outline
   const autoObstacle = all.obstacle_passes?.auto_value;
   const obstacleAuto = autoObstacle !== undefined && effective('obstacle_passes') === autoObstacle;
+  // what the mower's own plan of the area was planned with
+  const plannedBy = area?.noEffect ? area.planned : undefined;
+  // while the planner picks them: what's set, for all areas or for the area
+  const setPasses = area ? (area.own.perimeter_passes ?? omCount('outline_count')) : all.perimeter_passes?.stored ? global('perimeter_passes') : undefined;
+  const setObstacle = area ? area.own.obstacle_passes : all.obstacle_passes?.stored ? global('obstacle_passes') : undefined;
+  const setSpacing = (area ? area.own.overlap !== undefined : !!all.overlap?.stored) && !auto && spacingCm !== null ? spacingCm / 100 : undefined;
+  const count = (v: unknown, automatic: number | undefined) => (typeof v === 'number' && v !== automatic ? String(v) : undefined);
+  const inCm = (m: number | undefined) => (m === undefined ? undefined : `${cmText(m)} cm`);
   // the outline passes the lanes reach into: the area's own, OpenMower's of the area, the one for all areas
   const overlapOwn = area ? area.own.lane_overlap_passes : global('lane_overlap_passes');
   const overlapElse = area ? (omCount('outline_overlap_count') ?? global('lane_overlap_passes')) : all.lane_overlap_passes?.default;
@@ -421,11 +485,16 @@ export function PlannerSimple({
         : Math.max(first, 0.5 * width - Math.abs(num('blade_offset') ?? 0)) - 0.5 * blade;
   const spot = effective('turn_on_spot') === true;
   // with OpenMower's slic3r planner the area's OpenMower values count and show above, only its MowBite settings here
-  const own = area ? ownSettings(area.own, slic3rPlans(planner) ? {} : (area.openmower ?? {}), all, collision) : [];
+  const own = area ? ownSettings(area.own, slic3rPlans(planner) ? {} : (area.openmower ?? {}), all, collision, layout) : [];
   const margins = ownMargins(map, area?.outline);
+  // the area as a narrow strip: its switch is there where the mower has it, and to switch it off wherever it's on
+  const asStrip = area?.strip;
+  const stripSays = asStrip && (stripOn || offersStrip(asStrip.offer)) ? stripNotes(stripOn, asStrip.offer, asStrip.problem, rear) : null;
   const gap = num('bend_max_gap') ?? 0;
   // the styles the planner has the settings for, and the one its settings for all areas make up (null: a mix)
-  const styleKeys = Object.keys(STYLES).filter((k) => Object.keys(STYLES[k].by).every(has));
+  // (with a planner that picks the lanes itself told apart by the settings it goes by)
+  const withoutStyles = noStyles(all);
+  const styleKeys = withoutStyles ? [] : Object.keys(STYLES).filter((k) => Object.keys(STYLES[k].by).every((s) => has(s) || (layout.works && !!all[s]?.ignored)));
   const styleNow = styleKeys.length ? styleOf(all) : null;
   // one distance for the edge and the obstacles, while the two are the same
   const sameMargins = num('edge_margin') === num('obstacle_margin');
@@ -442,8 +511,8 @@ export function PlannerSimple({
       : [
         styleNow ? tr(STYLE_LABELS[styleNow]) : null,
         tr(PATTERN_LABELS[String(global('fill_pattern'))] ?? String(global('fill_pattern') ?? '')),
-        auto ? tr('spacing automatic') : spacingCm !== null ? tr('{cm} cm apart', {cm: dec(Math.round(spacingCm * 10) / 10)}) : null,
-        typeof passes === 'number' ? (passesAuto ? tr('outline passes automatic') : passes === 1 ? tr('1 outline pass') : tr('{n} outline passes', {n: passes})) : null,
+        layout.active ? tr('passes and spacing picked by the planner') : auto ? tr('spacing automatic') : spacingCm !== null ? tr('{cm} cm apart', {cm: dec(Math.round(spacingCm * 10) / 10)}) : null,
+        !layout.active && typeof passes === 'number' ? (passesAuto ? tr('outline passes automatic') : passes === 1 ? tr('1 outline pass') : tr('{n} outline passes', {n: passes})) : null,
         has('edge_margin') ? tr('{cm} cm off the edge', {cm: cmText(global('edge_margin'))}) : null,
         has('body_fit')
           ? global('body_fit')
@@ -453,6 +522,65 @@ export function PlannerSimple({
             : tr('collision check off')
           : null,
         ].filter(Boolean);
+
+  // for all areas, and for one until its first plan tells
+  const layoutPartly = tr('The planner picks the outline passes, passes around obstacles, and lane spacing where it can. Otherwise, your values apply.');
+  const layoutRow = !area && layout.works && (
+    <Row
+      id={LAYOUT_ROW}
+      label={tr('Passes and lane spacing')}
+      help={tr(
+        "The planner decides how many passes the mower makes along the edge and around obstacles, and how far apart the lanes are. This also takes priority over an area's own values. You still set the pattern, direction, and safety distances yourself.",
+      )}
+      note={
+        !layout.on
+          ? tr("Your values below and each area's own values apply.")
+          : layout.everywhere
+            ? tr("The planner picks the outline passes, passes around obstacles, and lane spacing. Your own values aren't currently used, but they stay saved.")
+            : layoutPartly
+      }
+    >
+      <Choice
+        options={[
+          ['planner', tr('Picked by the planner')],
+          ['own', tr('Set manually')],
+        ]}
+        value={layout.on ? 'planner' : 'own'}
+        disabled={state.busy}
+        onChange={(v) => void save('auto_layout', v === 'planner')}
+      />
+    </Row>
+  );
+  const spotField = fieldOf('turn_on_spot', all)!;
+  const spotRow = withoutStyles && has('turn_on_spot') && (
+    <Row
+      label={tr(spotField.label)}
+      help={tr(spotField.help)}
+      note={
+        spot
+          ? tr('Also turns on the spot in corners. This can save a little time but is harder on the lawn and wheels.')
+          : tr("Only turns on the spot where a curve doesn't fit. This is gentle on the lawn.")
+      }
+      source={others('turn_on_spot')}
+    >
+      {either('turn_on_spot', tr(spotField.ways![0]), tr(spotField.ways![1]))}
+    </Row>
+  );
+  const orderField = fieldOf('lane_order', all)!;
+  const orderRow = has('lane_order') && (
+    <Row
+      label={tr(orderField.label)}
+      help={tr(orderField.help)}
+      note={
+        global('lane_order') === 'snake'
+          ? tr('Usually gives even stripes. The tight turns are harder on the lawn.')
+          : tr('Skips lanes at first and mows them later. The wide turns are gentle on the lawn, but the stripes are less even.')
+      }
+      source={others('lane_order')}
+    >
+      {choice('lane_order', orderField.choices!)}
+    </Row>
+  );
 
   // the blade the planner spaces the lanes by, never set: its default fits a YardForce, not every mower
   const bladeDefault = !slic3r && !!all.mower_width && !all.mower_width.stored;
@@ -487,21 +615,32 @@ export function PlannerSimple({
                   </span>
                 ))}
               </p>
-              {area.clear && (
-                <div className={local.inline}>
-                  <button onClick={area.clear}>{tr('Same as all areas')}</button>
-                </div>
-              )}
             </>
           ) : (
             <p className={local.line}>{tr('Same as all areas.')}</p>
+          )}
+          {layout.active && (
+            <p className={local.line}>
+              {layout.refused
+                ? tr("The planner can't pick the passes and lane spacing here. The values below apply.")
+                : layout.any
+                  ? tr('The planner picks the passes and lane spacing. You can change that under "Planner for all areas".')
+                  : layoutPartly}
+            </p>
+          )}
+          {own.length > 0 && area.clear && (
+            <div className={local.inline}>
+              <button onClick={area.clear}>{tr('Same as all areas')}</button>
+            </div>
           )}
         </div>
       ) : (
         <div className={local.summary}>
           {summary && summary.length > 0 && <p className={local.line}>{summary.join(' · ')}</p>}
           <p className={local.line}>
-            {tr("Applies to all areas, every change is saved on the mower right away. An area's own values take priority there.")}
+            {layout.active
+              ? tr("Applies to all areas, every change is saved on the mower right away. An area's own values take priority, except for what the planner picks.")
+              : tr("Applies to all areas, every change is saved on the mower right away. An area's own values take priority there.")}
             {state.saved && <strong className={local.saved}> ✓ {tr('saved')}</strong>}
           </p>
         </div>
@@ -543,6 +682,12 @@ export function PlannerSimple({
       {slic3r && <p className={local.note}>{tr('Only with the MowBite Planner:')}</p>}
 
       <div className={slic3r ? local.off : local.sections} inert={slic3r}>
+        {withoutStyles && !area && (
+          <Section title={tr('Passes and turns')}>
+            {layoutRow}
+            {orderRow}
+          </Section>
+        )}
         {!area && styleKeys.length > 0 && (
           <Section title={tr('Style')}>
             <Row
@@ -557,6 +702,7 @@ export function PlannerSimple({
                 onChange={(v) => v && void store(Object.fromEntries(Object.entries(STYLES[v].set).filter(([k]) => has(k))))}
               />
             </Row>
+            {layoutRow}
           </Section>
         )}
 
@@ -586,51 +732,62 @@ export function PlannerSimple({
               })}
             </Row>
           )}
-          {has('lane_spacing_mode') && (
+          {/* (a narrow strip has only the overlap, for how far apart its tracks are) */}
+          {(has('lane_spacing_mode') || (!!all.auto_layout && has('overlap'))) && (
             <Row
               label={tr('Lane spacing')}
               help={tr(
-                'How far apart the lanes are. The blade mows a little wider, so neighboring lanes overlap. Automatic: the widest spacing that still leaves nothing standing, fewer lanes and turns.',
+                layoutField('lane_spacing_mode', all)?.help ??
+                  'How far apart the lanes are. The blade mows a little wider, so neighboring lanes overlap. Automatic: the widest spacing that still leaves nothing standing, fewer lanes and turns.',
               )}
-              note={
+              note={layoutNote(
+                'lane_spacing_mode',
+                inCm(plannedBy?.lane_spacing),
+                inCm(setSpacing),
                 auto
-                  ? tr('As wide as possible without leaving grass standing.')
+                  ? tr(all.auto_layout ? 'The widest spacing allowed.' : 'As wide as possible without leaving grass standing.')
                   : om
                     ? tr('Smaller overlaps more and takes longer. Empty: the spacing set in OpenMower.')
-                    : tr("Smaller overlaps more and takes longer. Empty: the planner's overlap for all areas.")
-              }
+                    : tr("Smaller overlaps more and takes longer. Empty: the planner's overlap for all areas."),
+              )}
               source={
-                others('lane_spacing_mode') ||
-                (area && area.own.overlap !== undefined && allSpacingCm !== null
-                  ? ownLine('overlap', tr('{cm} cm apart', {cm: dec(Math.round(allSpacingCm * 10) / 10)}))
-                  : null)
+                layout.picks('lane_spacing_mode')
+                  ? pickedAreas('lane_spacing_mode')
+                  : others('lane_spacing_mode') ||
+                    (area && area.own.overlap !== undefined && allSpacingCm !== null
+                      ? ownLine('overlap', tr('{cm} cm apart', {cm: dec(Math.round(allSpacingCm * 10) / 10)}))
+                      : null)
               }
             >
-              <div className={local.inline}>
-                <Choice
-                  options={[
-                    ['auto', tr('automatic')],
-                    ['fixed', tr('Fixed')],
-                  ]}
-                  value={value('lane_spacing_mode')}
-                  like={like(global('lane_spacing_mode') === 'auto' ? tr('automatic') : tr('Fixed'))}
-                  disabled={state.busy}
-                  onChange={(v) => void save('lane_spacing_mode', v)}
-                />
-                {!auto &&
-                  has('overlap') &&
-                  numberField(
-                    'spacing',
-                    area && area.own.overlap === undefined ? '' : spacingCm !== null ? dec(Math.round(spacingCm * 10) / 10) : '',
-                    spacingCm !== null ? dec(Math.round(spacingCm * 10) / 10) : '',
-                    'cm',
-                    (text) => {
-                      const v = parse(text);
-                      if (v === null) return void save('overlap', undefined);
-                      void save('overlap', Math.min(0.95, Math.max(0, 1 - v / 100 / blade)));
-                    },
+              {!layout.picks('lane_spacing_mode') && (
+                <div className={local.inline}>
+                  {has('lane_spacing_mode') && (
+                    <Choice
+                      options={[
+                        ['auto', tr('automatic')],
+                        ['fixed', tr('Fixed')],
+                      ]}
+                      value={value('lane_spacing_mode')}
+                      like={like(global('lane_spacing_mode') === 'auto' ? tr('automatic') : tr('Fixed'))}
+                      disabled={state.busy}
+                      onChange={(v) => void save('lane_spacing_mode', v)}
+                    />
                   )}
-              </div>
+                  {!auto &&
+                    has('overlap') &&
+                    numberField(
+                      'spacing',
+                      area && area.own.overlap === undefined ? '' : spacingCm !== null ? dec(Math.round(spacingCm * 10) / 10) : '',
+                      spacingCm !== null ? dec(Math.round(spacingCm * 10) / 10) : '',
+                      'cm',
+                      (text) => {
+                        const v = parse(text);
+                        if (v === null) return void save('overlap', undefined);
+                        void save('overlap', Math.min(0.95, Math.max(0, 1 - v / 100 / blade)));
+                      },
+                    )}
+                </div>
+              )}
             </Row>
           )}
         </Section>
@@ -644,7 +801,7 @@ export function PlannerSimple({
                 <Row
                   label={tr('Automatic direction')}
                   help={tr(helpOf(FIELDS.angle_strategy, om))}
-                  note={`${tr('For areas without a mow angle of their own:')} ${tr(
+                  note={`${tr('For areas without their own mow angle:')} ${tr(
                     all.angle_strategy.stored ? (STRATEGY_NOTES[String(global('angle_strategy'))] ?? '') : noOwnStrategy(om).text,
                   )}`}
                   source={areaList(tr('Own direction:'), areasWithDirection(map, all, os))}
@@ -756,71 +913,89 @@ export function PlannerSimple({
             <Row
               label={tr('Outline passes')}
               help={tr('How many outline passes the mower drives along the edge first, before it mows the inside. They leave it room to turn at the ends of the lanes. Automatic: as many as the turns need.')}
-              note={
+              note={layoutNote(
+                'perimeter_passes',
+                plannedBy && String(plannedBy.perimeter_passes),
+                count(setPasses, autoPasses),
                 passesAuto
                   ? area?.planned !== undefined
-                    ? tr('As many as the turns need room for, here {n}.', {n: area.planned})
+                    ? tr('As many as the turns need room for, here {n}.', {n: area.planned.perimeter_passes})
                     : tr('As many as the turns need room for.')
                   : autoPasses !== undefined
                     ? tr('Always this many.')
-                    : null
+                    : null,
+              )}
+              source={
+                layout.picks('perimeter_passes')
+                  ? area
+                    ? area.own.perimeter_passes === undefined && omCount('outline_count') !== undefined && <p className={local.source}>{omRemove('outline_count')}</p>
+                    : pickedAreas('perimeter_passes')
+                  : area
+                    ? omLine('perimeter_passes', 'outline_count')
+                    : others('perimeter_passes')
               }
-              source={area ? omLine('perimeter_passes', 'outline_count') : others('perimeter_passes')}
             >
-              <div className={local.inline}>
-                {autoPasses !== undefined && (
-                  <button
-                    className={passesAuto ? local.on : undefined}
-                    disabled={state.busy || passesAuto}
-                    onClick={() =>
-                      void save(
-                        'perimeter_passes',
-                        area && global('perimeter_passes') === autoPasses && omCount('outline_count') === undefined ? undefined : autoPasses,
-                      )
-                    }
-                  >
-                    {tr('automatic')}
-                  </button>
-                )}
-                {roundsField(
-                  'passes',
-                  'perimeter_passes',
-                  passesAuto || (area && area.own.perimeter_passes === undefined) ? '' : typeof passes === 'number' ? String(passes) : '',
-                  typeof passesShown === 'number' && passesShown !== autoPasses ? String(passesShown) : '',
-                )}
-              </div>
+              {!layout.picks('perimeter_passes') && (
+                <div className={local.inline}>
+                  {autoPasses !== undefined && (
+                    <button
+                      className={passesAuto ? local.on : undefined}
+                      disabled={state.busy || passesAuto}
+                      onClick={() =>
+                        void save(
+                          'perimeter_passes',
+                          area && global('perimeter_passes') === autoPasses && omCount('outline_count') === undefined ? undefined : autoPasses,
+                        )
+                      }
+                    >
+                      {tr('automatic')}
+                    </button>
+                  )}
+                  {roundsField(
+                    'passes',
+                    'perimeter_passes',
+                    passesAuto || (area && area.own.perimeter_passes === undefined) ? '' : typeof passes === 'number' ? String(passes) : '',
+                    typeof passesShown === 'number' && passesShown !== autoPasses ? String(passesShown) : '',
+                  )}
+                </div>
+              )}
             </Row>
           )}
           {has('obstacle_passes') && (
             <Row
               label={tr('Passes around obstacles')}
               help={tr('How many passes the mower drives around each obstacle, independent of the outline passes. Automatic: as many as along the outline. 0: none, the lanes go around the obstacle.')}
-              note={
+              note={layoutNote(
+                'obstacle_passes',
+                undefined,
+                count(setObstacle, autoObstacle),
                 obstacleAuto
                   ? tr('As many as along the outline.')
                   : num('obstacle_passes') === 0
                     ? tr('None, the lanes go around the obstacles.')
-                    : tr('Always this many.')
-              }
-              source={others('obstacle_passes') || ownLine('obstacle_passes')}
+                    : tr('Always this many.'),
+              )}
+              source={layout.picks('obstacle_passes') ? pickedAreas('obstacle_passes') : others('obstacle_passes') || ownLine('obstacle_passes')}
             >
-              <div className={local.inline}>
-                {autoObstacle !== undefined && (
-                  <button
-                    className={obstacleAuto ? local.on : undefined}
-                    disabled={state.busy || obstacleAuto}
-                    onClick={() => void save('obstacle_passes', area && global('obstacle_passes') === autoObstacle ? undefined : autoObstacle)}
-                  >
-                    {tr('automatic')}
-                  </button>
-                )}
-                {roundsField(
-                  'obstaclePasses',
-                  'obstacle_passes',
-                  obstacleAuto || (area && area.own.obstacle_passes === undefined) ? '' : typeof num('obstacle_passes') === 'number' ? String(num('obstacle_passes')) : '',
-                  typeof global('obstacle_passes') === 'number' && global('obstacle_passes') !== autoObstacle ? String(global('obstacle_passes')) : '',
-                )}
-              </div>
+              {!layout.picks('obstacle_passes') && (
+                <div className={local.inline}>
+                  {autoObstacle !== undefined && (
+                    <button
+                      className={obstacleAuto ? local.on : undefined}
+                      disabled={state.busy || obstacleAuto}
+                      onClick={() => void save('obstacle_passes', area && global('obstacle_passes') === autoObstacle ? undefined : autoObstacle)}
+                    >
+                      {tr('automatic')}
+                    </button>
+                  )}
+                  {roundsField(
+                    'obstaclePasses',
+                    'obstacle_passes',
+                    obstacleAuto || (area && area.own.obstacle_passes === undefined) ? '' : typeof num('obstacle_passes') === 'number' ? String(num('obstacle_passes')) : '',
+                    typeof global('obstacle_passes') === 'number' && global('obstacle_passes') !== autoObstacle ? String(global('obstacle_passes')) : '',
+                  )}
+                </div>
+              )}
             </Row>
           )}
           {has('perimeter_direction') && (
@@ -862,13 +1037,42 @@ export function PlannerSimple({
           )}
         </Section>
 
-        {(has('turn_radius') || has('body_fit') || backOut || has('edge_margin') || has('obstacle_margin')) && (
+        {(stripSays || has('turn_radius') || has('body_fit') || backOut || bladeOver || has('edge_margin') || has('obstacle_margin')) && (
           <Section title={tr('Turns and distance')}>
+            {stripSays && (
+              <Row
+                label={tr(FIELDS.drive.label)}
+                help={tr(FIELDS.drive.help)}
+                note={stripSays.note}
+                source={
+                  stripSays.box.length > 0 && (
+                    <div className={local.warning}>
+                      {stripSays.box.map((text) => (
+                        <p key={text}>
+                          <WithObstaclesLink text={text} />
+                        </p>
+                      ))}
+                    </div>
+                  )
+                }
+              >
+                <label className={local.switch}>
+                  <Switch
+                    aria-label={tr(FIELDS.drive.label)}
+                    checked={stripOn}
+                    disabled={!stripOn && asStrip?.offer !== 'yes'}
+                    onChange={(on) => area?.set('drive', on ? STRIP : undefined)}
+                  />
+                  <span>{stripOn ? tr('on') : tr('off')}</span>
+                </label>
+              </Row>
+            )}
             {has('turn_radius') && (
               <Row
-                label={tr('Turn radius')}
+                label={tr(fieldOf('turn_radius', all)!.label)}
                 help={tr(
-                  "Radius of the turns at the ends of the lanes. No other curve is tighter either, not in turns, loops or drives. Where a curve this wide doesn't fit, the mower turns on the spot. The tighter a curve, the slower the inner wheel turns. At the tightest it stands still or turns backward and tears up the lawn. At half the track width of the drive wheels the inner wheel just stands still, so take a little more.",
+                  layoutField('turn_radius', all)?.help ??
+                    "Radius of the turns at the ends of the lanes. No other curve is tighter either, not in turns, loops or drives. Where a curve this wide doesn't fit, the mower turns on the spot. The tighter a curve, the slower the inner wheel turns. At the tightest it stands still or turns backward and tears up the lawn. At half the track width of the drive wheels the inner wheel just stands still, so take a little more.",
                 )}
                 note={tr('Larger is gentler on the lawn, needs more room at the edge.')}
                 source={others('turn_radius') || ownLine('turn_radius')}
@@ -897,16 +1101,23 @@ export function PlannerSimple({
             {backOut && (
               <Row
                 label={tr(FIELDS.back_out.label)}
-                help={tr(FIELDS.back_out.help)}
+                help={tr(helpOf(FIELDS.back_out, !os))}
                 note={
                   all.back_out.ignored
                     ? backOutNote(String(all.back_out.ignored))
                     : effective('back_out') === false
                       ? tr('It turns only where it has room for it; where not, the end of the lane stays unmowed.')
-                      : tr("Where it can't turn at the end of a lane, it backs out.")
+                      : os
+                        ? tr("Where it can't turn at the end of a lane, it backs out.")
+                        : tr("Where it can't turn at the end of a lane, it backs out. The blade keeps running.")
                 }
               >
                 {toggle('back_out')}
+              </Row>
+            )}
+            {bladeOver && (
+              <Row label={tr(FIELDS[BLADE_OVER].label)} help={tr(FIELDS[BLADE_OVER].help)}>
+                {toggle(BLADE_OVER)}
               </Row>
             )}
             {(has('edge_margin') || has('obstacle_margin')) && (
@@ -931,7 +1142,7 @@ export function PlannerSimple({
                       ? marginOwn && (
                           <p className={local.source}>
                             {tr('Own value for this area, all areas: {value}.', {value: `${cmText(global('edge_margin'))} cm`})}{' '}
-                            <button className={local.link} onClick={() => void saveMany({edge_margin: undefined, obstacle_margin: undefined})}>
+                            <button className={local.link} data-flat onClick={() => void saveMany({edge_margin: undefined, obstacle_margin: undefined})}>
                               {tr('like all areas')}
                             </button>
                           </p>
@@ -1160,7 +1371,8 @@ export function PlannerSimple({
             )}
             {(has('turn_on_spot') || has('turn_radius_auto') || has('spin_margin')) && (
               <Section title={tr('Turns')}>
-                {has('turn_on_spot') && (
+                {spotRow}
+                {!withoutStyles && has('turn_on_spot') && (
                   <Row
                     label={tr('Turning')}
                     help={tr(
@@ -1238,6 +1450,15 @@ export function PlannerSimple({
 
       {state.error && <span className={local.error}>{state.error}</span>}
       {asking?.key === LOOP && <AskSheet {...recordedLoopWarning()} yes={tr('Turn on')} onYes={() => void save(LOOP, asking.v)} onClose={() => setAsking(null)} />}
+      {asking?.key === BLADE_OVER && (
+        <AskSheet
+          title={tr('Let the blade reach over paths?')}
+          lines={[bladeReachText(all[BLADE_OVER])]}
+          yes={tr('Turn on')}
+          onYes={() => void save(BLADE_OVER, asking.v)}
+          onClose={() => setAsking(null)}
+        />
+      )}
       {asking?.key === 'body_fit' && (
         <AskSheet
           title={tr('Turn the collision check off?')}

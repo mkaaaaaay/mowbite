@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
+import {THINGS} from './mapThings';
 import {addressPortBad, mowerByAddress, parseAddress, portOf, sameMowBite} from './mowers';
 
 const stored = new Map<string, string>();
@@ -314,12 +315,23 @@ describe('the mower a page looks at', () => {
 });
 
 describe('the colors set before anything is drawn', () => {
-  // the color the inline script in <head> sets for the mower, before any of the app runs
-  const boot = (m: Page) => {
+  // a color the inline script in <head> sets, before any of the app runs
+  const boot = (m: Page, key = 'mower') => {
     const set = new Map<string, string>();
     const style = {setProperty: (k: string, v: string) => set.set(k, v)};
     new Function('document', 'window', 'localStorage', m.colorBootScript())({documentElement: {style}}, win, localStorage);
-    return set.get('--c-mower');
+    return set.get(`--c-${key}`);
+  };
+  // everything it sets, and what the app sets once it runs
+  const allSet = (m: Page) => {
+    const [early, late] = [new Map<string, string>(), new Map<string, string>()];
+    const on = (set: Map<string, string>) => ({documentElement: {style: {setProperty: (k: string, v: string) => void (v && set.set(k, v))}}});
+    new Function('document', 'window', 'localStorage', m.colorBootScript())(on(early), win, localStorage);
+    const page = document;
+    vi.stubGlobal('document', on(late));
+    m.applyLooks(m.settingsStore.snapshot());
+    vi.stubGlobal('document', page);
+    return [early, late].map((set) => Object.fromEntries([...set].sort()));
   };
   const colorOn = async (id: string | null, color?: string) => {
     if (id === null) stored.delete('mower');
@@ -349,6 +361,74 @@ describe('the colors set before anything is drawn', () => {
     await colorOn('b', '#0000ff');
     const m = await colorOn('a');
     expect([boot(m), m.settingsStore.snapshot().colors?.mower]).toEqual(['#0000ff', '#0000ff']);
+  });
+
+  it("draw the strip the blade cut in the track's own color unless it has one itself, before and once the app runs", async () => {
+    stored.clear();
+    const strip = async (colors: Record<string, string>) => {
+      stored.set('appSettings', JSON.stringify({colors}));
+      const m = await open();
+      const swath = THINGS.find((t) => t.key === 'swath')!;
+      expect(m.colorOf(swath, m.settingsStore.snapshot().colors)).toBe(boot(m, 'swath'));
+      return [boot(m, 'track'), boot(m, 'swath')];
+    };
+    const [track, swath] = await strip({});
+    expect(await strip({mow: '#00ff00'})).toEqual([track, swath]);
+    expect(await strip({track: '#ff0000'})).toEqual(['#ff0000', '#ff0000']);
+    expect(await strip({track: '#ff0000', swath: '#0000ff'})).toEqual(['#ff0000', '#0000ff']);
+    expect(await strip({swath: '#0000ff'})).toEqual([track, '#0000ff']);
+  });
+
+  it('are set with the lines, sizes and opacities picked, the same before and once the app runs', async () => {
+    stored.clear();
+    const own = async (kept: object) => {
+      stored.set('appSettings', JSON.stringify(kept));
+      const [early, late] = allSet(await open());
+      expect(early).toEqual(late);
+      return Object.fromEntries(Object.entries(late).filter(([k]) => !k.startsWith('--c-')));
+    };
+    expect(await own({})).toEqual({});
+    expect(await own({colors: {mow: '#0000ff', stripes: '#ff0000'}})).toEqual({
+      '--own-mow': '#0000ff',
+      ...Object.fromEntries(['stripes', 'planTurns', 'planTransit', 'planMopUp'].map((k) => [`--own-${k}`, '#ff0000'])),
+    });
+    expect(
+      await own({
+        mapThings: {track: {dash: 'dotted', width: 'thick', opacity: 0.3}, order: {size: 'large'}, margins: {opacity: 0.1}, edge: {dash: 'solid'}, mow: {opacity: 7}},
+      }),
+    ).toEqual({
+      '--w-track': '3px',
+      '--d-track': '0 calc(3px + 1.6 * var(--w-track, 1.5px))',
+      '--l-track': 'round',
+      '--o-track': '0.3',
+      '--s-order': 'scale(1.35)',
+      '--o-margins': '0.5',
+      '--d-edge': 'none',
+      '--l-edge': 'butt',
+      '--o-mow': '1',
+    });
+    // a world of colors goes under what's picked, for lines and warnings in the garden style too
+    const safe = await own({palette: 'safe', colors: {nav: '#0000ff'}, mapThings: {mow: {opacity: 0.3}}});
+    expect([safe['--own-obstacle'], safe['--o-obstacle'], safe['--own-nav'], safe['--o-mow'], safe['--own-margins'], safe['--o-margins']]).toEqual(['#ff8a1f', '0.9', '#0000ff', '0.3', '#ff9800', undefined]);
+    expect(await own({palette: 'gone'})).toEqual({});
+    // what takes over another one's color does so with the world's, in the plain style only
+    const from = async (kept: object) => {
+      stored.set('appSettings', JSON.stringify(kept));
+      const set = allSet(await open()).map((s) => ['--c-order', '--c-keptOut', '--own-order'].map((k) => s[k]));
+      expect(set[0]).toEqual(set[1]);
+      return set[0];
+    };
+    expect(await from({palette: 'safe'})).toEqual(['#2f9c8c', '#ffe14d', undefined]);
+    expect(await from({palette: 'safe', colors: {mow: '#0000ff', keptOut: '#ff0000'}})).toEqual(['#0000ff', '#ff0000', undefined]);
+    // what doesn't fit is left out
+    expect(await own({mapThings: {track: {dash: 'zigzag', width: 4, opacity: 'much'}, gone: {width: 'thick'}, grid: null}})).toEqual({});
+  });
+
+  it('are the defaults where what is kept here does not read', async () => {
+    stored.clear();
+    stored.set('appSettings', '{');
+    const m = await open();
+    expect(boot(m, 'mow')).toBe(m.defaultColor('mow'));
   });
 });
 

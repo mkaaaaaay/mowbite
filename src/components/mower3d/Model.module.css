@@ -1,0 +1,173 @@
+/* the small model in the status card, its values over it: under the card's head and buttons, up to its edges */
+.model {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(75% 90% at 50% 60%, rgb(120 160 215 / 24%), transparent 75%);
+}
+
+/* (the card is dark then) */
+.model[data-glow] {
+  background: none;
+}
+
+.model[data-glow='heat'] {
+  --stage-warn: #ffb057;
+}
+
+/* the head's words stand out from the sky */
+.model::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  height: 90px;
+  background: linear-gradient(var(--stage-shade), transparent);
+  pointer-events: none;
+}
+
+/* up and down scrolls the page, everything else turns or zooms. its corners go inside the card's border */
+button.open {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 17px;
+  background: none;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button.open:active {
+  transform: none;
+  filter: none;
+}
+
+.open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.open canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.base {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  height: var(--stage-height);
+  pointer-events: none;
+}
+
+.value {
+  color: color-mix(in srgb, var(--foreground) 88%, transparent);
+  font-size: 11.5px;
+  line-height: 1.25;
+  pointer-events: none;
+  text-shadow:
+    0 0 2px var(--background),
+    0 0 3px var(--background),
+    0 0 5px var(--background),
+    0 0 9px var(--background);
+  transition: opacity 0.25s;
+}
+
+.value strong {
+  display: block;
+  color: var(--foreground);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.left {
+  left: 16px;
+}
+
+.right {
+  right: 16px;
+  text-align: right;
+}
+
+/* up to two on each side under the head */
+.side {
+  position: absolute;
+  top: calc(var(--stage-head) + 12px);
+  display: grid;
+  gap: 2.5px;
+}
+
+.side.right {
+  justify-items: end;
+}
+
+.value.warn,
+.value.warn strong {
+  color: var(--stage-warn);
+}
+
+/* what's too warm while it glows */
+[data-glow='heat'] .side > .warn strong {
+  font-size: 24px;
+  letter-spacing: -0.4px;
+  text-shadow: 0 0 14px rgb(255 120 20 / 80%);
+}
+
+/* (two of them stay over the speed on a small phone) */
+[data-glow='heat'] .side > .warn:not(:only-child) strong {
+  font-size: 18px;
+}
+
+/* (on a phone on its side in one line each, else they'd reach the values under them) */
+@media (max-height: 560px) {
+  .side > .value {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+}
+
+/* the speed and the blade's on the lawn, over the buttons */
+.value.foot {
+  position: absolute;
+  bottom: calc(var(--stage-row) + 25px);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.foot strong {
+  display: inline;
+  font-weight: 650;
+}
+
+.foot svg {
+  flex: none;
+  color: var(--foreground);
+  filter: drop-shadow(0 0 3px var(--background));
+}
+
+.foot.warn svg {
+  color: inherit;
+}
+
+.speed strong {
+  font-size: 27px;
+  letter-spacing: -0.5px;
+}
+
+/* close up the values cover the picture. a warning stays */
+.open[data-close] ~ .base .value:not(.warn) {
+  opacity: 0;
+}

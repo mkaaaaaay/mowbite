@@ -72,12 +72,72 @@ test.describe('mowing by hand on its own page', () => {
     await expect(entry(page)).toHaveCount(0);
   });
 
+  test('the overview has it small at the end of the row of buttons, ending it takes a row of its own', async ({page, isMobile}) => {
+    await demoWith(page, 'DockTest');
+    await mower(page);
+    const main = page.locator('main:visible');
+    const start = main.getByRole('button', {name: 'Start', exact: true});
+    const box = async (l: typeof start) => (await l.boundingBox())!;
+    const beside = async (row: (typeof start)[]) => {
+      const boxes = await Promise.all([...row, entry(page)].map(box));
+      const hand = boxes.at(-1)!;
+      expect(hand.width).toBeCloseTo(84, 0);
+      for (const [i, b] of boxes.slice(0, -1).entries()) {
+        expect(b.x + b.width).toBeLessThan(boxes[i + 1].x);
+        expect([b.y, b.height]).toEqual([hand.y, hand.height]);
+      }
+    };
+    for (const width of isMobile ? [340, 412] : [1280]) {
+      await page.setViewportSize({width, height: 860});
+      await expect(entry(page)).toHaveText('By hand');
+      await beside([start]);
+    }
+
+    await demoCall(page, 'manual_mowing.start', {});
+    const end = main.getByRole('button', {name: 'End mowing by hand'});
+    await expect(end).toBeVisible();
+    await expect(entry(page)).toHaveCount(0);
+    expect((await box(end)).width).toBeGreaterThan(200);
+    await demoDrive(page, [[-0.5, 0, 2]]);
+    await end.click();
+    // start and the way home stand under the finger then, held back for a moment
+    const home = main.getByRole('button', {name: 'Go home', exact: true});
+    await expect(start).toBeDisabled();
+    await expect(home).toBeDisabled();
+    await expect(named(page, 'Mow by hand')).toBeDisabled();
+    await expect(start).toBeEnabled();
+    await expect(home).toBeEnabled();
+    await expect(entry(page)).toBeVisible();
+    // (off the button under it, which lifts it, and until it's back down)
+    await page.mouse.move(0, 0);
+    for (const width of isMobile ? [340, 412] : [1280]) {
+      await page.setViewportSize({width, height: 860});
+      await expect(() => beside([start, home])).toPass({timeout: 5000});
+    }
+  });
+
+  test('the overview has it over the whole width with its full name where no other button is', async ({page}) => {
+    await mower(page);
+    await expect(entry(page)).toHaveText('By hand');
+    await demoFlagNow(page, 'mowbiteDemoAnnounced', {by: 'schedule', command: 'mowing.start', seconds_left: 9});
+    await expect(entry(page)).toHaveText('Mow by hand');
+    expect((await entry(page).boundingBox())!.width).toBeGreaterThan(200);
+  });
+
+  test('from away the overview says that it only goes at home', async ({page}) => {
+    await demoFlag(page, 'mowbiteDemoAway', true);
+    await mower(page);
+    await expect(named(page, 'Mow by hand')).toBeDisabled();
+    await expect(page.locator('main:visible [data-home-only]')).toHaveText('Only at home: Mow by hand');
+    await expect(page.locator('main:visible').getByRole('button', {name: 'Start', exact: true})).toBeEnabled();
+  });
+
   test('the app guide has a step for it on a Tron', async ({page}) => {
     await mower(page, '/guide/app/');
     const title = page.getByRole('heading', {level: 1, name: 'Hand mowing'});
     for (let i = 0; i < 10 && !(await title.isVisible()); i++) await page.getByRole('button', {name: 'Next'}).last().click();
     await expect(title).toBeVisible();
-    await expect(page.getByText(/tap Mow by hand on the dashboard/)).toBeVisible();
+    await expect(page.getByText(/^A mower with MowBite OS that offers it lets you mow by hand\. /)).toBeVisible();
   });
 
   test('OpenMower has no entry', async ({page}) => {
@@ -303,6 +363,32 @@ test.describe('mowing by hand on its own page', () => {
     expect(await demoState(page)).toBe('MANUAL_MOWING');
   });
 
+  test('the overview greys it out without the connection, ending it stays', async ({page}) => {
+    await mower(page);
+    await expect(entry(page)).toBeVisible();
+    await demoDrop(page);
+    await expect(named(page, 'Mow by hand')).toBeDisabled();
+    await expect(entry(page)).toHaveCount(0);
+
+    await mower(page);
+    await demoCall(page, 'manual_mowing.start', {});
+    await state(page).toBe('MANUAL_MOWING');
+    const end = page.locator('main section').getByRole('button', {name: 'End mowing by hand'});
+    await expect(end).toBeEnabled();
+    await demoDrop(page);
+    await expect(page.locator('main section').first()).toContainText('Connection lost');
+    await expect(end).toBeEnabled();
+  });
+
+  test('the overview greys it out for another mower until the owner says it is this one', async ({page}) => {
+    await demoFlag(page, 'mowbiteDemoOtherMower', true);
+    await mower(page);
+    await expect(named(page, 'Mow by hand')).toBeDisabled();
+    await expect(entry(page)).toHaveCount(0);
+    await named(page, 'Yes, this is my mower').click();
+    await expect(entry(page)).toBeVisible();
+  });
+
   test('without a fresh state the bar says the blade may be on and offers blade off', async ({page}) => {
     await mower(page);
     await demoCall(page, 'manual_mowing.start', {});
@@ -317,7 +403,7 @@ test.describe('mowing by hand on its own page', () => {
 
   test("the question says a blade another phone switched on and switches it off", async ({page}) => {
     await mower(page);
-    await demoFlag(page, 'mowbiteDemoHandLease', 3600);
+    await demoFlagNow(page, 'mowbiteDemoHandLease', 3600);
     await demoCall(page, 'manual_mowing.start', {});
     await state(page).toBe('MANUAL_MOWING');
     await demoDrive(page, [[-0.5, 0, 2]]);

@@ -47,6 +47,7 @@ describe('the support package against MowBite OS contract', () => {
 
   it('never one it must not read', () => {
     expect(methods.filter((m) => NEVER_READ.some((n) => n.test(m)))).toEqual([]);
+    expect(NEVER_READ.some((n) => n.test('sensors.list'))).toBe(true);
   });
 
   it.each(methods)('decides every field of %s', (m) => {

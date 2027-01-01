@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {describe, expect, it, vi} from 'vitest';
 import {DEMO_IMAGES, demoSetup} from './demo/setup';
 import {RPC} from './openmower';
+import {EMERGENCY_BITS} from './reasonTexts';
 import {robotShape, shapePath} from './robotShape';
 import {answerError} from './rpcText';
 import {RpcError} from './rpc';
@@ -9,6 +10,7 @@ import {
   asked,
   derivedParts,
   dropsRelease,
+  openScreen,
   firmwareFileName,
   firmwareReportUrl,
   firmwareSourceText,
@@ -22,6 +24,7 @@ import {
   listenText,
   loadSetup,
   ownInputs,
+  restartsWith,
   platformImage,
   platformWords,
   portDevice,
@@ -96,11 +99,21 @@ describe('the setup program', () => {
     const demo = demoSetup(() => {}, () => false, () => {});
     const get = () => demo.methods[RPC.setupGet]({}) as Setup;
     const summary = () => get().steps.find((s) => s.id === 'summary')!;
-    const all = ['stop', 'lift', 'wheels', 'ground', 'blade'];
+    const all = ['stop', 'lift', 'wheels', 'blade', 'ground'];
     expect(summary().blocked).toEqual([{reason: 'SAFETY_STEPS', message: expect.any(String), steps: all, skipped: []}]);
     demo.methods[RPC.setupSkip]({step: 'wheels', version: get().version, reason: 'later'});
     expect(summary().blocked[0]).toMatchObject({steps: all, skipped: ['wheels']});
     expect(() => demo.methods[RPC.setupStart]({step: 'summary', version: get().version, confirm: ['seen_myself']})).toThrow('Safety steps are not ok');
+  });
+
+  it('drives on the ground only after every other safety check, the blade included', () => {
+    const demo = demoSetup(() => {}, () => false, () => {});
+    const setup = demo.methods[RPC.setupGet]({}) as Setup;
+    const ids = setup.steps.map((x) => x.id);
+    expect(ids.indexOf('blade')).toBeLessThan(ids.indexOf('ground'));
+    expect(setup.stages.map((x) => x.id).indexOf('blade')).toBeLessThan(setup.stages.map((x) => x.id).indexOf('ground'));
+    const air = setup.steps.find((x) => x.id === 'ground')!.blocked.find((b) => b.reason === 'SAFETY_AIR');
+    expect(air).toMatchObject({steps: ['wheels', 'blade']});
   });
 
   it('offers a question only while the running step asks it, and a value only at a step without a start', () => {
@@ -116,6 +129,12 @@ describe('the setup program', () => {
     expect(asked(step({})).map((i) => i.name)).toEqual(['wheel']);
     expect(asked(step({state: 'ok'}))).toEqual([]);
     expect(ownInputs(step({state: 'ok'}))).toEqual([]);
+  });
+
+  it('restarts with firmware that may not drive or inputs being assigned, any other emergency is reset first', () => {
+    const [latch, stop, firmware, learning] = ['LATCH', 'STOP', 'FIRMWARE_INCOMPATIBLE', 'INPUTS_LEARNING'].map((name) => 2 ** EMERGENCY_BITS.indexOf(name));
+    expect([firmware, firmware + latch, learning + latch].map(restartsWith)).toEqual([true, true, true]);
+    expect([0, undefined, latch, stop + latch, firmware + latch + stop].map(restartsWith)).toEqual([false, false, false, false, false]);
   });
 
   it('holds the start back while the program names what blocks the step, the release for safety steps by name', () => {
@@ -399,4 +418,13 @@ describe("the owner's measurement of firmware", () => {
     expect(url.href).not.toContain(hash);
     expect(new URL(firmwareReportUrl({...e, written: null, passed: 1})).searchParams.get('body')).toContain('- Result: not passed yet');
   });
+});
+
+it('tells the pages with the bar which step opened them', () => {
+  const href = (open: string | null) => openScreen({id: 'x', open} as unknown as SetupStep)?.href;
+  expect(href('dock')).toBe('/record?station=1&setup=x');
+  expect(href('recording')).toBe('/record?setup=x');
+  expect(href('calibration')).toBe('/calibration?setup=x');
+  expect(href('geometry')).toBe('/settings#sizes');
+  expect(href(null)).toBeUndefined();
 });

@@ -1,5 +1,51 @@
 import type {Point} from '@/hooks/useMowerMap';
 
+export const isPoint = (p?: Point | null): p is Point => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
+
+// points around something that faces a way, each m ahead and m left of its middle
+export type Outline = [number, number][];
+
+// a contour around the mower as points of the map, for the mower at x, y facing heading (rad, ccw)
+export function outlineAt(o: Outline, x: number, y: number, heading: number): Point[] {
+  const at = placedAt(x, y, heading);
+  return o.map(([ahead, left]) => at(ahead, left));
+}
+
+// a point ahead and left of the mower at x, y facing heading (rad, ccw) as a point of the map
+export const placedAt = (x: number, y: number, heading: number) => {
+  const c = Math.cos(heading);
+  const s = Math.sin(heading);
+  return (ahead: number, left: number) => ({x: x + c * ahead - s * left, y: y + s * ahead + c * left});
+};
+
+// the middle of its points
+export const middleOf = (o: readonly Point[]): Point => ({x: o.reduce((s, p) => s + p.x, 0) / o.length, y: o.reduce((s, p) => s + p.y, 0) / o.length});
+
+// a point in the outline to put a mark on: its middle, for a bent one with that outside the middle of its widest part level
+// with it
+export function markIn(o: readonly Point[]): Point {
+  const mid = middleOf(o);
+  if (containsPoint(o, mid.x, mid.y)) return mid;
+  const xs = o
+    .flatMap((a, i) => {
+      const b = o[(i + 1) % o.length];
+      return a.y > mid.y !== b.y > mid.y ? [a.x + ((mid.y - a.y) / (b.y - a.y)) * (b.x - a.x)] : [];
+    })
+    .sort((a, b) => a - b);
+  let [x, widest] = [mid.x, 0];
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > widest) [x, widest] = [(xs[i] + xs[i + 1]) / 2, xs[i + 1] - xs[i]];
+  return {x, y: mid.y};
+}
+
+export function distToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 export function polygonArea(o: Point[]): number {
   let sum = 0;
   for (let i = 0; i < o.length; i++) {
@@ -10,7 +56,7 @@ export function polygonArea(o: Point[]): number {
   return Math.abs(sum / 2);
 }
 
-export function containsPoint(o: Point[], x: number, y: number): boolean {
+export function containsPoint(o: readonly Point[], x: number, y: number): boolean {
   let inside = false;
   for (let i = 0, j = o.length - 1; i < o.length; j = i++) {
     if (o[i].y > y !== o[j].y > y && x < ((o[j].x - o[i].x) * (y - o[i].y)) / (o[j].y - o[i].y) + o[i].x) {
