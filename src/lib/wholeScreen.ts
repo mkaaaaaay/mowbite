@@ -14,6 +14,8 @@ export function showWhole(el: HTMLElement | null) {
 // (only the one shown takes it back, another may have taken its place)
 export const hideWhole = (el: HTMLElement | null) => void (shown === el && showWhole(null));
 
+export const wholeShown = () => shown;
+
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
@@ -22,6 +24,6 @@ const subscribe = (l: () => void) => {
 export const useWholeScreenBox = () =>
   useSyncExternalStore(
     subscribe,
-    () => shown,
+    wholeShown,
     () => null,
   );

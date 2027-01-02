@@ -150,8 +150,29 @@
   box-shadow: 0 0 6px var(--warning);
 }
 
+/* the overview's tab during an emergency stop: red with a dot at its icon, open or not */
+.nav .alarm {
+  --accent: var(--error);
+  color: var(--error) !important;
+}
+
+.nav .alarm svg {
+  overflow: visible;
+}
+
+.alarmDot {
+  fill: var(--error);
+  stroke: var(--background);
+  stroke-width: 2;
+}
+
+/* the state is old, as on the pages */
+.nav .stale svg {
+  opacity: var(--stale-opacity);
+}
+
 .nav .logo,
-.mowerSwitch {
+.nav .mowerSwitch {
   display: none;
 }
 
@@ -227,7 +248,7 @@
     margin-top: auto;
   }
 
-  .mowerSwitch {
+  .nav .mowerSwitch {
     display: block;
     margin: -6px 6px 14px;
   }

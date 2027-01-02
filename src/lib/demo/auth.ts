@@ -1,13 +1,13 @@
 import {accessTurnedDown, connectAccess} from '../auth/access';
 import {boxKeys, deviceName, grantMac, keyHash, open, seal} from '../auth/box';
-import {IN_BOX} from '../auth/login';
+import {IN_BOX, IN_BOX_IF_NAMED} from '../auth/login';
 import {element, kdfOk, mowerProof, newVerifier, sameBytes, type Kdf} from '../auth/srp';
 import {fromB64url, fromBase64, toB64url} from '../base64';
 import {brokerKey} from '../mqttClient';
 import {sha256} from '@noble/hashes/sha2.js';
-import {DEFAULT_SERVER, NOTIFY_EVENTS, SMS_MAX, validSmsNumber, type SmsNumber} from '../notify';
-import {TOPIC} from '../openmower';
-import {demoFlags} from './flags';
+import {DEFAULT_SERVER, NOTIFY_EVENTS, SMS_MAX, validSmsNumber, type SmsNumber, type Telegram} from '../notify';
+import {RPC, TOPIC} from '../openmower';
+import {DEMO_MOWER_ID, demoFlags} from './flags';
 
 // MowBite OS's login (FP56) for the click tests, the mower's side of lib/auth/login: its status, the window opened by a
 // press of On/OK, SRP, the accounts, the box of a confirmation and notify.* with the topic held back. Switched on before
@@ -16,7 +16,6 @@ import {demoFlags} from './flags';
 // instead of at the next connection, and the throttle's numbers are the demo's own
 
 export const DEMO_PASSWORD = 'demo password';
-export const DEMO_MOWER_ID = 'demoLoginMowerId000001';
 // the commit of the demo's other device (hooks.other)
 const OTHER_COMMIT = 'other-device-commit-0000000000000000000000A';
 const REQUEST_S = 120;
@@ -49,12 +48,14 @@ type Params = Record<string, unknown>;
 
 // a refusal as MowBite OS gives it: data.reason, now and what else belongs to it
 class Refused extends Error {
+  readonly data: Params;
   constructor(
     readonly reason: string,
-    readonly data: Params = {},
+    data: Params = {},
     readonly code = -32600,
   ) {
     super(reason.toLowerCase().replace(/_/g, ' '));
+    this.data = {...data, reason};
   }
 }
 const invalid = () => new Refused('INVALID', {}, -32602);
@@ -93,6 +94,7 @@ function checkedVerifier(p: Params): Verifier {
 }
 
 // the demo's push messages on MowBite OS: a topic set, no phone
+const BOT = 'demo_mower_bot';
 const NOTIFY = {
   enabled: true,
   server: DEFAULT_SERVER,
@@ -105,8 +107,11 @@ const NOTIFY = {
   emergency_wait: 0,
   has_token: false,
   pushes: [] as string[],
-  // shown only with a modem (window.mowbiteDemoCellular)
+  // only with a modem (window.mowbiteDemoCellular)
   sms: [{number: '+4915123456789', name: 'Anna', events: ['emergency', 'alarm'], quiet: null, owner: true}] as SmsNumber[],
+  // the phones with a key for the reports of an alarm, and the bot at Telegram
+  sealed: [] as string[],
+  telegram: null as Telegram | null,
   snooze: 0,
   stored: true,
 };
@@ -149,9 +154,11 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   const buckets = new Map<string, {fails: number; until: number}>();
   const starts = new Map<string, {proof: Proof; expires: number; user?: string}>();
   const confirmations = new Map<string, {user: string; keys: ReturnType<typeof boxKeys>; until: number; n: number}>();
-  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes]};
+  let notify = {...NOTIFY, pushes: [...NOTIFY.pushes], sms: demoFlags().mowbiteDemoCellular ? NOTIFY.sms : []};
 
   const tone = demoFlags().mowbiteDemoLoginTone;
+  // window.mowbiteDemoOldHost: a MowBite Host from before the code of the alarm and Telegram
+  const boxed = [...IN_BOX, ...(demoFlags().mowbiteDemoOldHost ? [] : IN_BOX_IF_NAMED)];
   const status = () => ({
     schema: 1,
     mower_id: DEMO_MOWER_ID,
@@ -165,7 +172,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
     failure,
     ...(state === 'open' && {clients: 0}),
     // like the OS: what gets AUTH_CONFIRM_NEEDED outside the box once set
-    confirm: [...IN_BOX].filter((m) => !m.startsWith('auth.')),
+    confirm: boxed.filter((m) => !m.startsWith('auth.')),
     // whether it plays its tones for a request (api 92), as window.mowbiteDemoLoginTone says (true or false); without it
     // the field is missing as from an older OS
     ...(typeof tone === 'boolean' && {tone}),
@@ -419,14 +426,29 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
       settle('disarming');
       return {state, busy: 'disarming'};
     },
-    'notify.get': () => notify,
-    'notify.set': (p) => (notify = {...notify, ...notifyChange(p)}),
-    'notify.push_add': (p) => {
-      if (typeof p.address !== 'string' || !p.address) throw invalid();
-      if (!notify.pushes.includes(p.address)) notify = {...notify, pushes: [...notify.pushes, p.address].slice(-5)};
+    'notify.get': () => {
+      const chat = demoFlags().mowbiteDemoTelegram;
+      if (notify.telegram && typeof chat === 'string') notify = {...notify, telegram: {...notify.telegram, chat, until: null}};
       return notify;
     },
-    'notify.push_remove': (p) => (notify = {...notify, pushes: notify.pushes.filter((a) => a !== p.address)}),
+    'notify.set': (p) => (notify = {...notify, ...notifyChange(p, notify)}),
+    'notify.push_add': (p) => {
+      if (typeof p.address !== 'string' || !p.address) throw invalid();
+      if (p.key !== undefined && !/^[A-Za-z0-9+/]{43}=$/.test(String(p.key))) throw invalid();
+      if (!notify.pushes.includes(p.address)) notify = {...notify, pushes: [...notify.pushes, p.address].slice(-5)};
+      if (p.key && !notify.sealed.includes(p.address)) notify = {...notify, sealed: [...notify.sealed, p.address]};
+      return notify;
+    },
+    'notify.push_remove': (p) =>
+      (notify = {...notify, pushes: notify.pushes.filter((a) => a !== p.address), sealed: notify.sealed.filter((a) => a !== p.address)}),
+    // (window.mowbiteDemoTelegram: the chat that opened the link, until then it waits)
+    'notify.telegram_begin': (p) => {
+      if (p.token === undefined ? !notify.telegram : !/^[0-9]{6,}:[A-Za-z0-9_-]{30,}$/.test(String(p.token))) throw new Refused('TELEGRAM_TOKEN', {event: 'TELEGRAM_REFUSED'});
+      const until = nowS() + 600;
+      notify = {...notify, telegram: {bot: BOT, chat: null, until}};
+      return {bot: BOT, link: `https://t.me/${BOT}?start=demo`, until};
+    },
+    'notify.telegram_remove': () => (notify = {...notify, telegram: null}),
     'notify.sms_add': (p) => {
       const n = p as unknown as SmsNumber;
       const others = notify.sms.filter((s) => s.number !== n.number);
@@ -434,8 +456,12 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
       return (notify = {...notify, sms: [...others, n]});
     },
     'notify.sms_remove': (p) => (notify = {...notify, sms: notify.sms.filter((s) => s.number !== p.number)}),
+    'notify.test': (p) => {
+      const none = p.channel === 'telegram' ? !notify.telegram?.chat : p.address !== undefined && !notify.pushes.includes(String(p.address));
+      return {result: none ? 'no_target' : 'sent'};
+    },
   };
-  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.hotspot_get', 'host.hotspot_set', 'ntrip.set']) inBox[m] = (p) => world.call(m, p);
+  for (const m of ['host.ssh', 'host.usb_mode', 'host.wifi_set', 'host.hotspot_get', 'host.hotspot_set', RPC.hostRemoteSet, RPC.hostRemoteLogin, RPC.hostRemoteForget, 'ntrip.set', RPC.alarmCodeSet]) inBox[m] = (p) => world.call(m, p);
 
   const session: Record<string, (p: Params, user: string) => unknown> = {
     // window.mowbiteDemoLoginFails 'devices': the list can't be read
@@ -480,7 +506,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   };
 
   function errorOf(e: unknown) {
-    if (e instanceof Refused) return {code: e.code, message: e.message, data: {...e.data, reason: e.reason, now: nowS()}};
+    if (e instanceof Refused) return {code: e.code, message: e.message, data: {...e.data, now: nowS()}};
     const {code = -32602, data} = e as {code?: number; data?: object};
     return {code, message: e instanceof Error ? e.message : String(e), ...(data ? {data} : {})};
   }
@@ -516,8 +542,8 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   // notify.* outside the box: with the login set without the topic, the phones and the SMS numbers
   const outside = () => {
     if (state !== 'set') return notify;
-    const {topic, pushes, sms, ...rest} = notify;
-    return {...rest, has_topic: !!topic, push_count: pushes.length, sms_count: sms.length};
+    const {topic, pushes, sms, telegram, ...rest} = notify;
+    return {...rest, sealed: undefined, has_topic: !!topic, push_count: pushes.length, sms_count: sms.length, has_telegram: !!telegram};
   };
 
   admit();
@@ -599,7 +625,7 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
     },
     // a call on rpc/request: once the login is set, what carries a secret only in the box
     refusal(method: string) {
-      if (state !== 'set' || !IN_BOX.has(method)) return null;
+      if (state !== 'set' || !boxed.includes(method)) return null;
       return errorOf(new Refused('AUTH_CONFIRM_NEEDED', {}, -32001));
     },
     // notify.* on rpc/request, the same as in the box but for what's held back
@@ -610,11 +636,11 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
         return outside();
       },
       ...Object.fromEntries(
-        ['notify.get', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove'].map((m) => [
+        ['notify.get', 'notify.set', 'notify.push_add', 'notify.push_remove', 'notify.sms_add', 'notify.sms_remove', 'notify.telegram_begin', 'notify.telegram_remove', 'notify.test'].map((m) => [
           m,
           (p: unknown) => {
-            inBox[m]((p ?? {}) as Params, '');
-            return outside();
+            const answer = inBox[m]((p ?? {}) as Params, '');
+            return m === RPC.notifyTelegramBegin || m === RPC.notifyTest ? answer : outside();
           },
         ]),
       ),
@@ -622,8 +648,8 @@ export function demoLogin(deliver: (topic: string, text: string) => void, world:
   };
 }
 
-// what notify.set takes: the settings as the app sends them, a token only when one came
-function notifyChange(p: Params) {
+// what notify.set takes: the settings as the app sends them, a token when one came, the one there is only for its server
+function notifyChange(p: Params, before: {server: string; has_token: boolean}) {
   const text = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : '');
   return {
     enabled: !!p.enabled,
@@ -635,7 +661,7 @@ function notifyChange(p: Params) {
     events: Array.isArray(p.events) ? p.events.filter((e): e is string => typeof e === 'string') : [],
     remind: Math.max(0, Number(p.remind) || 0),
     emergency_wait: Math.max(0, Number(p.emergency_wait) || 0),
-    ...(typeof p.token === 'string' && {has_token: !!p.token}),
+    has_token: typeof p.token === 'string' ? !!p.token : before.has_token && (text(p.server) || DEFAULT_SERVER) === before.server,
     stored: true,
   };
 }

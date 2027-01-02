@@ -20,6 +20,12 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // the texts of both languages on every phone: a message of the mower is in the mower's (AlarmNotice)
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
     // the release key comes from the environment (repo secrets in the github action), never from the repo
     def keystore = System.getenv('MOWBITE_KEYSTORE')
     signingConfigs {

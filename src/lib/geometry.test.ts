@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {backAtStart, containsPoint, polygonArea} from './geometry';
+import {backAtStart, containsPoint, markIn, polygonArea} from './geometry';
 import {selfCrossing} from './mapCheck';
 import {mergeOutlines} from './mergeAreas';
 import {simplifyPolygon} from './simplifyPolygon';
@@ -11,6 +11,17 @@ const square = (x: number, y: number, size: number) => [
   {x: x + size, y: y + size},
   {x, y: y + size},
 ];
+
+describe('markIn', () => {
+  it('is the middle, for a bent shape a point well inside of it', () => {
+    expect(markIn(square(0, 0, 2))).toEqual({x: 1, y: 1});
+    // a U open to the top, its middle between the arms
+    const u = [{x: 0, y: 0}, {x: 10, y: 0}, {x: 10, y: 10}, {x: 7, y: 10}, {x: 7, y: 1}, {x: 1, y: 1}, {x: 1, y: 10}, {x: 0, y: 10}];
+    const at = markIn(u);
+    expect(at.x).toBe(8.5);
+    expect(containsPoint(u, at.x, at.y)).toBe(true);
+  });
+});
 
 describe('polygonArea / containsPoint', () => {
   it('measures and hit-tests a square either way round', () => {

@@ -2,10 +2,14 @@
 
 import {numParam, useMowerParams} from '@/hooks/useMowerParams';
 import {cmMetres, cmText, tr} from '@/lib/i18n';
+import type {Outline} from '@/lib/geometry';
 import {
   autoOutlineModel,
   measuredWhere,
   MAX_BLADE,
+  modelByOutline,
+  modelChoices,
+  modelLabel,
   modelOf,
   MOWER_MODELS,
   outlineOf,
@@ -13,13 +17,14 @@ import {
   sizesBody,
   withModelOutline,
   type MowerSizes,
-  type Outline,
 } from '@/lib/mowerBody';
+import {outlineLook} from '@/lib/mowerLook';
 import {PARAM} from '@/lib/openmower';
 import {saveSettings, settingsStore, type Settings} from '@/lib/settings';
 import {useState} from 'react';
 import local from './MowerSizesSettings.module.css';
 import {useAntennaFields} from './AntennaFields';
+import SelectField from './SelectField';
 import {MowerSketch} from './MowerSketch';
 
 // The mower's sizes without the MowBite Planner, optional: with them the map draws its outline and blade and, along the track, the strip the blade
@@ -75,11 +80,10 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
   const typed = sizesOf(form);
   const model = other ? '' : (modelOf(typed) ?? '');
   const rect = sizesBody(typed);
-  const sketch = rect && outline ? {...rect, outline} : rect;
   // a model with a measured outline, while the rectangle is still in use: offered, not put in on its own
   const offered = !outline ? MOWER_MODELS.find((m) => m.key === model && m.outline) : undefined;
   // the model whose outline it is, named so a wrong pick shows
-  const outlineModel = outline ? MOWER_MODELS.find((m) => m.outline && JSON.stringify(m.outline) === JSON.stringify(outline)) : undefined;
+  const outlineModel = outline ? modelByOutline(outline) : undefined;
   const stored = !!sizesBody(sizes);
   const blade = typed.blade;
 
@@ -170,21 +174,21 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
       </p>
       <label className={`${styles.field} ${local.model}`}>
         {tr('Model')}
-        <select value={model} onChange={(e) => pick(e.target.value)}>
+        <SelectField title={tr('Model')} value={model} onChange={(e) => pick(e.target.value)}>
           <option value="">{tr('Other mower: enter the dimensions below')}</option>
-          {MOWER_MODELS.map((m) => (
+          {modelChoices(model, modelOf(sizes)).map((m) => (
             <option key={m.key} value={m.key}>
-              {m.label}
+              {modelLabel(m)}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
-      {sketch && <MowerSketch body={sketch} antenna={antenna} />}
-      {outline && <p className={styles.dim}>{outlineModel ? tr('Outline of the {model}, measured {where}. It applies to this model only.', {model: outlineModel.label, where: measuredWhere(outlineModel)}) : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}</p>}
+      {rect && <MowerSketch body={rect} look={outlineLook(outline)} antenna={antenna} />}
+      {outline && <p className={styles.dim}>{outlineModel ? tr('Outline of the {model}, measured {where}. It applies to this model only.', {model: modelLabel(outlineModel), where: measuredWhere(outlineModel)}) : tr('A stored outline that matches none of the models: pick the model again or enter the dimensions.')}</p>}
       {taken && (
         <p className={styles.dim}>
           {tr("Picked automatically: the dimensions match this model exactly.")}{' '}
-          <button className={styles.linkButton} onClick={toRectangle}>
+          <button className={styles.linkButton} data-flat onClick={toRectangle}>
             {tr('Keep the rectangle')}
           </button>
         </p>
@@ -194,6 +198,7 @@ export function MowerSizesSettings({settings, styles}: {settings: Settings; styl
           {tr('This model has a measured outline.')}{' '}
           <button
             className={styles.linkButton}
+            data-flat
             onClick={() => {
               setOutline(offered.outline ?? null);
               save(offered.outline ?? null);

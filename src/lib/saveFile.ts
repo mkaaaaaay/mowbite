@@ -60,6 +60,23 @@ const toFile = (name: string, data: string | Uint8Array, type: string) => new Fi
 // whether a file can go to the share sheet: always in the app, in a browser where it shares files
 export const canShareFiles = () => isApp() || (typeof navigator !== 'undefined' && !!navigator.canShare?.({files: [new File([''], 'x.json', {type: 'application/json'})]}));
 
+// words for another app, with a picture (a jpeg in base64) where there is one
+export const canShareText = () => isApp() || (typeof navigator !== 'undefined' && !!navigator.share);
+export async function shareWords(text: string, picture?: {name: string; data: string}) {
+  const left = (e: unknown) => {
+    if ((e as Error)?.name !== 'AbortError' && !/cancel/i.test(String((e as Error)?.message))) throw e;
+  };
+  if (!isApp()) {
+    const files = picture && [toFile(picture.name, fromBase64(picture.data), 'image/jpeg')];
+    return navigator.share({text, ...(files && navigator.canShare?.({files}) && {files})}).catch(left);
+  }
+  const {Share} = await import('@capacitor/share');
+  if (!picture) return void (await Share.share({text}).catch(left));
+  const {Filesystem, Directory} = await import('@capacitor/filesystem');
+  const {uri} = await Filesystem.writeFile({path: shared(picture.name), directory: Directory.Cache, recursive: true, data: picture.data});
+  await Share.share({text, files: [uri]}).catch(left);
+}
+
 // a large file in base64 pieces as they come: in the app each piece is added to the file in the cache, so the whole
 // file is never held at once; in the browser they make one blob
 export async function savePieces(name: string, type: string, fill: (put: (base64: string) => Promise<void>) => Promise<void>) {

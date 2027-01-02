@@ -1,0 +1,329 @@
+/* the layers of the map: a title row, the groups and a last row, only the groups scroll */
+.box,
+.sheet {
+  display: flex;
+  flex-direction: column;
+  color: var(--foreground);
+  font-size: var(--text-m);
+}
+
+.box:focus,
+.sheet:focus {
+  outline: none;
+}
+
+.sheet[hidden] {
+  display: none;
+}
+
+/* on the map beside its buttons, never higher than the map */
+.box {
+  position: absolute;
+  top: 10px;
+  right: 58px;
+  z-index: 2;
+  width: 376px;
+  max-width: calc(100% - 68px);
+  max-height: calc(100% - 20px);
+  padding: 2px 12px 0 14px;
+  border-radius: var(--radius-l);
+  border: 1px solid var(--card-border);
+  background: var(--bubble);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+[data-tools-left] > .box {
+  left: 58px;
+  right: auto;
+}
+
+/* a phone: over the page from below, on the tab bar. it ends under the map, which is at the top of the page then
+   (--map-height), the stop button lies over its last row */
+.sheet {
+  --bottom: var(--tab-bar);
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--bottom);
+  z-index: 21;
+  max-height: calc(100dvh - var(--bottom) - min(env(safe-area-inset-top) + 12px + var(--map-height, 0px), 56dvh));
+  padding: 2px 16px 4px;
+  border-radius: 16px 16px 0 0;
+  border-top: 1px solid var(--card-border);
+  background: var(--window-ground);
+  font-family: var(--font-geist-sans);
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* over the bar while the mower mows by hand */
+:root:has([data-manual-bar]) .sheet {
+  --bottom: calc(var(--tab-bar) + var(--manual-bar) + 2 * var(--manual-bar-gap));
+}
+
+.title {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tap);
+  font-size: var(--text-l);
+  container-type: inline-size;
+}
+
+.title b {
+  flex: 1;
+  min-width: 0;
+}
+
+.title [data-back] {
+  margin: 0 -4px 0 -12px;
+}
+
+.title button {
+  display: grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  margin-right: -12px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.title .views {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 5px;
+  /* (room for the ring of the focus) */
+  margin: 0 -8px 0 -4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.title .views button {
+  flex: none;
+  display: block;
+  width: auto;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-s);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.title .views button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+@container (max-width: 347px) {
+  .title .views {
+    gap: 4px;
+  }
+
+  .title .views button {
+    padding: 0 8px;
+    font-size: 13px;
+  }
+}
+
+.list {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* (room for the ring round a picked color) */
+.fields {
+  padding: 6px 4px 10px;
+  margin: 0 -4px;
+}
+
+.foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  border-top: 1px solid var(--card-border);
+}
+
+.foot.plain {
+  border-top: none;
+}
+
+/* (its full height is the room of the stop button over it) */
+:root:not(:has([data-remote-stop])) .sheet .foot {
+  min-height: 46px;
+}
+
+.settings {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--text-s);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--btn-3d);
+}
+
+.group {
+  border-top: 1px solid var(--card-border);
+}
+
+/* a group: its tick, and the rest of the line opens it */
+.head {
+  display: flex;
+  min-height: 45px;
+}
+
+/* (all of them in sight on a phone without scrolling) */
+.sheet .head {
+  min-height: 40px;
+}
+
+.head label {
+  display: grid;
+  place-items: center start;
+  width: 28px;
+  cursor: pointer;
+}
+
+.head button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.found button {
+  font-weight: 500;
+}
+
+.note {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: var(--text-s);
+}
+
+.head button > span {
+  margin-right: auto;
+}
+
+.head button > svg:last-child {
+  flex: none;
+  margin-left: 4px;
+  color: var(--text-secondary);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.head button[aria-expanded='true'] > svg:last-child {
+  transform: rotate(90deg);
+}
+
+.box input[type='checkbox'],
+.sheet input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding-left: 28px;
+  margin-right: 20px;
+}
+
+/* what it looks like, a tap sets it */
+.row > button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.row label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+/* one without a tick of its own, in line with the others' names */
+.row > span {
+  flex: 1;
+  padding-left: 28px;
+}
+
+/* over the groups, its tick in line with theirs */
+.row.real {
+  padding-left: 0;
+}
+
+.off {
+  color: var(--text-secondary);
+}
+
+.off > button > svg {
+  opacity: 0.4;
+}
+
+.row.cover {
+  flex-wrap: wrap;
+  min-height: 46px;
+  margin-right: 0;
+}
+
+.row.cover > span {
+  padding-left: 0;
+}
+
+.row.cover > div {
+  width: 174px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .head button > svg:last-child {
+    transition: none;
+  }
+}

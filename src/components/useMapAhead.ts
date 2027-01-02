@@ -6,10 +6,10 @@ import type {MowerMap} from '@/hooks/useMowerMap';
 import {angleOffsetOf, useMowerParams} from '@/hooks/useMowerParams';
 import {realEdges, realInsides, useMowerBody} from '@/lib/mowerBody';
 import {settingsStore} from '@/lib/settings';
-import {layerOn} from './MapControls';
+import {layerOn} from '@/lib/mapThings';
 import {mapPrefs} from './useMapPrefs';
 import {boundsOf, fitIn} from './mapFrame';
-import {gardenThings} from './gardenLook';
+import {gardenThings, ownOf} from './gardenLook';
 import {edgePaths} from './gardenLife';
 
 export function useMapAhead(map: MowerMap | null) {
@@ -24,14 +24,7 @@ export function useMapAhead(map: MowerMap | null) {
     const garden = settings.mapStyle === 'garden';
     const {hidden} = mapPrefs();
     const edgesOn = !!body && layerOn(hidden, 'edges');
-    const own = {
-      variants: settings.lookVariants,
-      sizes: settings.lookSizes,
-      turns: settings.lookTurns,
-      closed: settings.lookClosed,
-      grounds: settings.lookGrounds,
-      ...angleOffsetOf(params),
-    };
+    const own = {...ownOf(settings), ...angleOffsetOf(params)};
     const steps = [
       () => edgesOn && body && realEdges(map.areas, body),
       () => garden && body && realInsides(map.areas, body),

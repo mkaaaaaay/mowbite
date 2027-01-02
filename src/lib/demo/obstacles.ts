@@ -11,7 +11,7 @@ import {demoFlags} from './flags';
 // (EMERGENCY_PHOTO, emergency.image) while emergency_photos is on, off deletes them
 
 // a hedgehog and a ball on the lawn, 160 x 120
-const PHOTOS: Record<string, Uint8Array> = {
+export const PHOTOS: Record<string, Uint8Array> = {
   hedgehog: fromBase64('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCAB4AKADASIAAhEBAxEB/8QAGgABAAIDAQAAAAAAAAAAAAAAAAIDBAUGAf/EADAQAAIBAgEMAQMEAwAAAAAAAAABAgMRIQQSFBYyUVJkcaGj4TFBYZEFEyKBQlOS/8QAGQEBAAMBAQAAAAAAAAAAAAAAAAECAwQF/8QAHxEBAAMAAwADAQEAAAAAAAAAAAECEhETUQMhMQRB/9oADAMBAAIRAxEAPwDpAAdjiAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABzmtPJ+X0NaeT8vo5sHB3X9aZh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zh0mtPJ+X0NaeT8vo5sDuv6Zhfotbg7oaLW4O6NmDm1KupazRa3B3Q0Svwd0bMlFWTlu+BqTUtU8krp2zO6Gi1uDujZgak1LWaLW4O6Gi1uDujZkoLFvdiNSalqnkldO2Z3Q0Wtwd0bMDUmpazRa3B3Q0Wtwd0bMlTV5oak1LVPJK6dszuhotbg7o2bd22BqTUtZotbg7oaLW4O6Nmexxkl9xqTUtW8krp2zO6Gi1uDujaS2n1PBqTUtZotbg7oaLW4O6NmBqTUgAKqvUruyJVMLRXwiUFmxcmVN3bYAAACxrNpW+rIwV5I9qu8rbgIAEJVacb3msPuExEz+JllPCMpGLpNLj7MyI1abpJRnFtr4viTwma2j9hEAEKhKntoiWUtpv7AQltPqeEqm2yIAAACUI50vsRL4RzY2AjVlhbeVHsnnSbPAAB7FZ0kgLacbRvvKZyV5SbwWJfJ2gzErxc6MkvkQmscz9sOtlEqjaTcY7ikA24elWsVjiAABLMySdabtZzjv3f2ZTTXyWwUYwShbNthY1mU1svX6rCnCm3k2GObhb6tv6P5/CKccsPl+GvGoZxbRWDZUXUl/DqUcSuptsiSqbbIgAABZSjd3f9EqjtHqTSsrIpqO8ugEAAALaSwvvK0rtIyFgrAV1XglvKidR3n0IAY9bJo1G5RebJ/hmNLJ6sb/xuluNiErtItFphtX5rV+mt/Yq/wCqf/LJrJa11eObfHFm4WCsU1XefQalaf6Lf5CqhF0YZuc5L7/Qm5N/J4COWU/JafqZDIjsroY5kkKKKm2yJOrtLoQAAADIk82LZjgAAABZSj/l+C0ADGbu2wAAJ0led9wAFxRN3mwAIgAD2CvNGQABTV2l0IAAAAB//9k='),
   ball: fromBase64('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCAB4AKADASIAAhEBAxEB/8QAGwABAAMBAQEBAAAAAAAAAAAAAAIDBgUEAQf/xAAzEAACAQIBCgYBBAIDAAAAAAAAAQIDEQUEEhQWIVJkoaPhEzEyQVFxYQYigcGR8AdC0f/EABgBAQADAQAAAAAAAAAAAAAAAAABAgQD/8QAHREBAQACAgMBAAAAAAAAAAAAAAECEhNRAxEhMf/aAAwDAQACEQMRAD8A0gANjEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADOa08H1ew1p4Pq9jNgwc2fbprGk1p4Pq9hrTwfV7GbA5s+zWNJrTwfV7DWng+r2M2BzZ9msaTWng+r2GtPB9XsZsDmz7NY0mtPB9XsNaeD6vYzYHNn2axpNaeD6vYa08H1exmwObPs1jSa08H1ew1p4Pq9jNgc2fZrGk1p4Pq9hrTwfV7GbA5s+zWNJrTwfV7DWng+r2M2BzZ9msaTWng+r2GtPB9XsZsDmz7NYv0Wtuc0NFrbnNHTBm2qu1czRa25zQ0Svuc0dMlFWTl8eQ2ptXKeSV07ZnNDRa25zR0wNqbVzNFrbnNDRa25zR0yUFtb+No2ptXKeSV07ZnNDRa25zR0wNqbVzNFrbnNDRa25zR0yVNXmhtTauU8krp2zOaGi1tzmjpt3bYG1Nq5mi1tzmhotbc5o6Z9jtkl+RtTauW8krp2zOaGi1tzmjqS9T+z4NqbVzNFrbnNDRa25zR0wNqbUABVV9Su7IlU2WivJEoLNi5Mqbu2wAAAFjWbSt7sjBXkj7Vd5W+AIAHcwjAHldHx8qc6dOS/Yo7JP87fb/AH7mY3K+omS35HDLKeyMpGylgGGyi0qDi2rXU5XX+WcPF8Ilh9N1KLlOg9jb84v8/wDv+u+XjsntbLx2T24oAOagSp+tESyl6m/wBCXqf2fCVT1siAAAAlCOdL8ES+Ec2NgI1ZbLfJUfZPOk2fAAB9is6SQFtONo3+SqTvJsuk7QZQB7MIoRynFMnpStmuWc01dNJXt/NrGo/UeKzwbCamV06Eq07qEVb9sW/Jy/H9tL3uZXDMpWSYjQrNpRjK0m1eyex8mbbLMmoYlkFXJ6tp0a8LXVnsfk17X90zR4fxo8X4/LKP6rxWli1XEPFjOdVZsqUk/DzfZWvstfZ7+fy7/qGGZXHFMKo5TKhKlGvC7pVF7eX8p+z900YSh/x/iGkU9IyjJfBzl4nhzlnZt9trxtex+hTlQyPJryzKNClGySVlFLySX9HZ1fn+U0vAymrRzs7w5uF7WvZ2KyderKvXqVZJKVSTk0vK7dyBiYwtorY2VF1Jfs+yEK6nrZElU9bIgAABZSjd3f8EqjtH7JpWVkU1HeX0BAAAC2ktl/krSu0j0LYrAV1XsS+SonUd5/RAAdTCsaq4fCVKUPGo+cYuVs1/h/H4OWErtImWz7Ey2fY17/AFHkrg3GlWcrbE0l/ZwsYxOriFSKa8OlHaoJ32/L+TzLYrFNV3n9FrnlflWudvyoAAooHoj6V9HnPSBRU9bIk6vqX0QAAAD0SebFs84AAAAWUo/9v8FoAHmbu2wAAJ0led/gAC4om7zYAEQAB9grzR6AAKavqX0QAAAAD//Z'),
 };
@@ -32,7 +32,7 @@ const sightNow = () => {
   return typeof reason === 'string' ? {ok: false, reason} : {ok: true, reason: null};
 };
 const invalid = (field: string, message: string) => Object.assign(new Error(message), {code: -32602, data: {field, reason: 'INVALID'}});
-const piece = (bytes: Uint8Array, p: unknown) => {
+export const piece = (bytes: Uint8Array, p: unknown) => {
   const {offset = 0, size = PIECE} = (p ?? {}) as {offset?: number; size?: number};
   const part = bytes.subarray(offset, offset + Math.min(size, PIECE));
   return {size: bytes.length, offset, data: toBase64(part), sha256: sha256Js(bytes), type: 'image/jpeg'};
@@ -60,6 +60,8 @@ export function demoObstacles(
   const cleared = (obstacle_id: number | null) =>
     deliver(TOPIC.events, JSON.stringify({id: `seen${++n}`, t: now(), type: 'OBSTACLES_CLEARED', obstacle_id, severity: 'info', resume: 'auto'}));
   return {
+    // what the sensor os_obstacle_sight says
+    sight: () => (param('obstacle_mode') ? (sightNow().reason ?? 'ok') : 'off'),
     // the photo of an EMERGENCY (its event id), the event to log
     emergencyPhoto(emergency_id: string) {
       if (!param('emergency_photos')) return null;

@@ -43,8 +43,7 @@ leaves out what yours doesn't have. It works with the [MowBite Planner](https://
 > MowBite is at an early stage and things still change. `latest` brings betas too, see [Install](#install) to stay on
 > one version.
 
-MowBite is a community project and not affiliated with the OpenMower project, Airseekers or YardForce. Questions, test
-reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
+MowBite is a community project and not affiliated with Airseekers or YardForce. Questions, test reports and news: the [MowBite Discord](https://discord.gg/VpPFRx9Ce4).
 
 ## Contents
 
@@ -86,7 +85,7 @@ Ideas, wishes and translations are welcome as [issues](https://github.com/mkaaaa
 3. **Record.** Drive the mower along the edges of an area with the stick on the record page, then record the docking
    station. Keep the mower in sight: it stops as soon as you let go of the stick.
 4. **Schedule.** Pick days, start times and areas, or start a run by hand from the dashboard.
-5. **Mow.** Follow the run live. Afterwards the activity shows its track and result.
+5. **Mow.** Follow the run live. Afterward the activity shows its track and result.
 
 ## Install
 
@@ -101,7 +100,7 @@ docker compose pull && docker compose up -d
 The MowBite Updater comes with it, its page is on port 8083.
 
 - **Update**: in the app under Settings, Updates, or "Update" in Dockge (in a terminal the last line above). Your
-  settings stay. Reload the page afterwards, phones like to keep the old version for a while.
+  settings stay. Reload the page afterward, phones like to keep the old version for a while.
 - **Versions**: `latest` is the newest, betas included. To stay on one, put its tag (e.g. `1.4.1`) in the image line
   of `compose.yaml`. The images are for arm64 (the mower) and amd64.
 - **Build it yourself**: clone this repo and `docker compose up -d --build`. On the mower that needs about 1 GB of

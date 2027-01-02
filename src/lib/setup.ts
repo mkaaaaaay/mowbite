@@ -1,9 +1,9 @@
 import {localDay} from './dates';
-import {reasonSentence} from './events';
+import {emergencyFlags, reasonSentence} from './events';
 import {fmt, tr} from './i18n';
-import {num, outlineOf} from './mowerBody';
+import {num, outlineCleared, outlineOf} from './mowerBody';
 import {askSystemInfoAgain} from './mowerOs';
-import {box, wheelBoxes} from './robotShape';
+import {box, robotShape, wheelBoxes} from './robotShape';
 import {topicStore} from './mqttClient';
 import {PORT_LISTEN_MARGIN_S, PORT_LISTEN_S, RPC, TOPIC} from './openmower';
 import {heldBack} from '@/hooks/useMowerActions';
@@ -230,6 +230,18 @@ export const unmet = (ids: string[], steps: SetupStep[]) => ids.filter((n) => st
 // the questions of a running step that wait for their answer now; inputs[] lists them all the time, ask only while asked
 export const asked = (s: SetupStep) => (s.state === 'running' ? s.inputs.filter((i) => i.ask) : []);
 
+// what to do now in words while the part under way waits (blocked INPUT_ACTIVE): the motion sensor for the mower to stand
+// level, the others for their input to be let go of once its emergency came. not for the bumper on the ground, an obstacle
+// presses it there
+export function letGo(s: SetupStep): string {
+  if (s.state !== 'running' || !s.blocked.some((b) => b.reason === 'INPUT_ACTIVE')) return '';
+  const part = s.parts.find((p) => p.state === 'waiting');
+  if (part && s.check === 'imu') return tr("The mower isn't level yet. Put it down and leave it still for a moment.");
+  const came = s.check === 'input' ? s.values.some((v) => v.id === part?.id && v.value !== null) : s.check === 'stop_moving' || s.check === 'blade';
+  if (!part || !came) return '';
+  return s.symbol === 'lift' || part.id === 'lift' ? tr('Emergency stop triggered, now put it down') : tr('Emergency stop triggered, now let go');
+}
+
 // what a step without a start is done with: its value, given with setup.answer
 export const ownInputs = (s: SetupStep) => (s.start || s.state === 'locked' || s.state === 'running' ? [] : s.inputs.filter((i) => !i.ask && !i.advanced));
 
@@ -238,6 +250,14 @@ export const ownInputs = (s: SetupStep) => (s.start || s.state === 'locked' || s
 const WAITS_FOR_DATA = ['imu', 'position'];
 export const held = (s: SetupStep) =>
   s.state !== 'running' && s.blocked.some((b) => b.reason !== 'NO_DATA' || !WAITS_FOR_DATA.includes(s.check));
+
+// the emergencies MowBite OS restarts with all the same, each with its latch: firmware it doesn't let drive, the inputs
+// being assigned. it waits with the restart until any other is reset
+const RESTARTS_WITH = ['FIRMWARE_INCOMPATIBLE', 'INPUTS_LEARNING'];
+export function restartsWith(bits: unknown): boolean {
+  const flags = emergencyFlags(bits);
+  return flags.some((f) => RESTARTS_WITH.includes(f)) && flags.every((f) => f === 'LATCH' || RESTARTS_WITH.includes(f));
+}
 
 // a step that counts as done for the progress
 export const isDone = (s: StepState) => s === 'ok' || s === 'skipped';
@@ -269,6 +289,9 @@ export const subscribeSetup = store.subscribe;
 
 // only where the mower lists the program (a platform with a step list)
 export const offersSetup = (methods: Set<string> | null | undefined) => !!methods?.has(RPC.setupGet);
+
+// the steps whose mower drives out and mows: the page keeps its STOP there
+export const mowsInStep = (s: SetupStep) => s.open === 'dock_test' || s.open === 'mow';
 
 export const loadSetup = () => callRpc<Setup>(RPC.setupGet, {}).then(take(store.get()));
 // a call answered for another state than the one shown: read it again
@@ -535,7 +558,7 @@ export const SKIP_TEXT = 200;
 export const setupImage = (ref: ImageRef) => rpcImage(RPC.setupImage, ref, 'image/svg+xml', IMAGE_BYTES, IMAGE_BYTES);
 
 // The screen of the app a step asks for (open): where it is, and its link's words
-export type OpenScreen = 'ntrip' | 'geometry' | 'recording' | 'dock' | 'map' | 'dock_test' | 'mow' | 'calibration';
+export type OpenScreen = 'ntrip' | 'geometry' | 'recording' | 'dock' | 'map' | 'dock_test' | 'mow' | 'calibration' | 'updates' | 'wheel_set';
 // the roles of the inputs (x-setup.roles), as a line of a step names its role
 export const ROLE_NAMES: Record<string, string> = {
   stop: 'STOP button',
@@ -545,18 +568,36 @@ export const ROLE_NAMES: Record<string, string> = {
   bumper_right: 'Bumper right',
 };
 
-export const OPEN_SCREENS: Record<OpenScreen, {href: string; label: string}> = {
+// bar: with the setup's bar over it
+export const OPEN_SCREENS: Record<OpenScreen, {href: string; label: string; bar?: boolean}> = {
   ntrip: {href: '/settings#ntrip', label: 'Enter the correction service'},
   geometry: {href: '/settings#sizes', label: 'Check the sizes'},
-  recording: {href: '/record', label: 'Record an area'},
-  dock: {href: '/record?station=1', label: 'Record the dock'},
+  recording: {href: '/record', label: 'Record an area', bar: true},
+  dock: {href: '/record?station=1', label: 'Record the dock', bar: true},
   map: {href: '/map', label: 'Open the map'},
   dock_test: {href: '/', label: 'Test docking'},
   mow: {href: '/', label: 'Start mowing'},
-  calibration: {href: '/calibration', label: 'To the calibration drive'},
+  calibration: {href: '/calibration', label: 'To the calibration drive', bar: true},
+  updates: {href: '/settings#update', label: 'Install updates'},
+  wheel_set: {href: '/settings#sizes', label: 'Wheel set'},
 };
 
-export type Sizes = {settings: Record<string, {value: unknown}>};
+// told to the pages with the setup's bar over them (components/setup/SetupBar): the step that opened them
+export const SETUP_STEP = 'setup';
+// the page a step opens, null without one and for one this app doesn't know yet
+export function openScreen(s: SetupStep): {href: string; label: string} | null {
+  const screen = s.open && Object.hasOwn(OPEN_SCREENS, s.open) ? OPEN_SCREENS[s.open] : null;
+  if (!screen) return null;
+  const {href, label, bar} = screen;
+  return {href: bar ? `${href}${href.includes('?') ? '&' : '?'}${SETUP_STEP}=${encodeURIComponent(s.id)}` : href, label};
+}
+
+export type Sizes = {settings: Record<string, {value: unknown; default?: unknown}>};
+
+// how the mower looks from above, null where it has no shape or goes by the rectangle of other sizes than its platform's
+export function shapeOf(g: Sizes | null | undefined) {
+  return outlineCleared(g?.settings.robot_outline) ? null : robotShape(g?.settings.robot_shape?.value);
+}
 
 // the parts a step can mark that come from the sizes rather than from robot_shape (wheel_left, wheel_right, blade,
 // antenna, contacts, outline), drawn the same way

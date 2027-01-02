@@ -2,9 +2,11 @@ import type {MapArea, MowerMap, Point} from '@/hooks/useMowerMap';
 import type {MowPlan, PlanChecks, PlanChosen, PlanDuration, PlanPiece, PlanZone} from './mowPlan';
 import {planPieces, type PlanPath, type PlanSegment, type SegmentType} from './planProgress';
 import {loadPlannerSettings, slic3rPlans} from './mowerBody';
+import {runsMowbiteOs} from './mowerOs';
+import {isStrip} from './narrowStrip';
 import {RPC} from './openmower';
 import {askPlan} from './plannerProgress';
-import {callRpc, rpcMethods} from './rpc';
+import {callRpc, RpcError, rpcMethods} from './rpc';
 
 // The real plan for an area, once the mower offers it (RPC.areaPlan). Read like the planner answers
 // inside ROS: paths, each an outline pass or a run of stripes, as poses or plain points.
@@ -15,7 +17,7 @@ interface PlannerPath {
   pose_index?: number[];
   path?: {poses?: {pose: {position: Point}}[]};
   // the MowBite Planner: what the stretches of the path are
-  segments?: {type?: unknown; start?: unknown; end?: unknown}[];
+  segments?: {type?: unknown; start?: unknown; end?: unknown; maneuver?: unknown}[];
 }
 
 const SEGMENT_TYPES = new Set<string>(['perimeter', 'lane', 'turn', 'transit']);
@@ -23,7 +25,7 @@ const segments = (p: PlannerPath): PlanSegment[] | undefined => {
   if (!Array.isArray(p.segments)) return undefined;
   const out = p.segments.flatMap((s) =>
     s && typeof s.type === 'string' && SEGMENT_TYPES.has(s.type) && typeof s.start === 'number' && typeof s.end === 'number'
-      ? [{type: s.type as SegmentType, start: s.start, end: s.end}]
+      ? [{type: s.type as SegmentType, start: s.start, end: s.end, ...(s.maneuver === 'mop_up' && {mopUp: true as const})}]
       : [],
   );
   return out.length ? out : undefined;
@@ -51,6 +53,7 @@ type PlanAnswer = {
   stats?: {chosen?: PlanChosen; body_fit?: unknown; headland_turns?: unknown; zones?: unknown};
   warnings?: unknown;
   body_space?: unknown;
+  no_effect?: unknown;
   // the MowBite Planner's estimate of the mowing time, corrected by the last finished mows
   duration?: {min?: unknown; model_min?: unknown; factor?: unknown; runs?: unknown};
 };
@@ -145,6 +148,7 @@ export function readPlan(answer: PlanAnswer | PlannerPath[]): MowPlan {
   // the plan in pieces by what they are, only when the planner tells
   const pieces: PlanPiece[] | undefined = paths.some((p) => p.segments) ? paths.flatMap(planPieces) : undefined;
   const chosen = Array.isArray(answer) ? undefined : answer.stats?.chosen;
+  const noEffect = Array.isArray(answer) || !Array.isArray(answer.no_effect) ? undefined : answer.no_effect.filter((k) => typeof k === 'string');
   const checks = Array.isArray(answer) ? undefined : readChecks(answer);
   const duration = Array.isArray(answer) ? undefined : readDuration(answer);
   const zones = Array.isArray(answer) ? [] : readZones(answer);
@@ -155,6 +159,7 @@ export function readPlan(answer: PlanAnswer | PlannerPath[]): MowPlan {
     open: true,
     ...(pieces ? {pieces} : {}),
     ...(chosen ? {chosen} : {}),
+    ...(noEffect ? {noEffect} : {}),
     ...(checks ? {checks} : {}),
     ...(duration ? {duration} : {}),
     ...(zones.length ? {zones} : {}),
@@ -208,11 +213,19 @@ export function areaPlanRequest(
 // null when this mower can't tell, then the editor works it out itself (lib/mowPlan). With the MowBite Planner on the
 // mower it plans the area directly (planner.plan, the same settings mower_logic's plans get): it takes the area's
 // planner settings as edited and says what it planned with (the lane spacing it picked). mowing.plan only knows
-// OpenMower's area settings. The map shows its waiting itself (planAsker)
+// OpenMower's area settings: its plan for a narrow strip would be the usual lanes, that counts as none. The map shows its
+// waiting itself (planAsker)
 export async function mowerPlan(req: PlanRequest): Promise<MowPlan | null> {
   const asked = await mowerPlanAnswer(req, false);
-  return asked ? readPlan(asked.answer as PlanAnswer) : null;
+  if (!asked || (isStrip(req.settings) && asked.method !== RPC.plannerPlan)) return null;
+  return readPlan(asked.answer as PlanAnswer);
 }
+
+// the planner's no to what was asked (invalid params), with its word for why where it has one. null for an error of its
+// own, no answer, or a planner that isn't ready to plan yet
+export type PlanRefusal = {why?: unknown};
+export const planRefusal = (e: unknown): PlanRefusal | null =>
+  e instanceof RpcError && e.code === -32602 && e.data?.code !== 'NOT_READY' ? {why: e.data?.why} : null;
 
 // The plans the map editor asks the mower for, one at a time (an area takes it seconds, a big one with the body checked
 // minutes): the one the map wants goes first, the newest of the ones it wanted meanwhile next (the ones in between are
@@ -311,18 +324,19 @@ export async function mowerPlanAnswer(req: PlanRequest, shown = true): Promise<{
 }
 
 // the plan in the order it's driven, for showing the progress of a run (planner.plan or mowing.plan, see
-// mowerPlanAnswer). asked once per area as it is: the dashboard and the map ask at the same time, and the map comes
-// again after every reconnect. since: when the mower started on the area (unix s), a plan asked for before that is of
-// an earlier run (another mowing direction, other settings, obstacles). no answer and a failed one are asked again
-const asked = new Map<string, {at: number; paths: Promise<PlanPath[] | null>}>();
+// mowerPlanAnswer). asked once per area, the dashboard and the map ask at the same time. since: when the mower started
+// on the area (unix s), a plan asked for before that is of an earlier run (another mowing direction, other settings,
+// obstacles). one asked for after it stays when the area is changed: OpenMower goes on along the plan it has, MowBite
+// OS plans it anew. no answer and a failed one are asked again
+const asked = new Map<string, {at: number; area: string; paths: Promise<PlanPath[] | null>}>();
 export function mowerPaths(areaId: string, map: MowerMap, since?: number): Promise<PlanPath[] | null> {
-  const key = `${areaId} ${JSON.stringify(map.areas.find((a) => a.id === areaId) ?? null)}`;
-  let got = asked.get(key);
-  if (!got || (since !== undefined && got.at < since)) {
-    const entry = {at: Date.now() / 1000, paths: mowerPlanAnswer({area_id: areaId}, false).then((a) => (a ? readPaths(a.answer as PlanAnswer) : null))};
-    const drop = () => asked.get(key) === entry && asked.delete(key);
-    entry.paths.then((paths) => paths === null && drop(), drop);
-    asked.set(key, (got = entry));
-  }
-  return got.paths;
+  const area = JSON.stringify(map.areas.find((a) => a.id === areaId) ?? null);
+  const got = asked.get(areaId);
+  const stays = got?.area === area || (since !== undefined && !runsMowbiteOs());
+  if (got && stays && !(since !== undefined && got.at < since)) return got.paths;
+  const entry = {at: Date.now() / 1000, area, paths: mowerPlanAnswer({area_id: areaId}, false).then((a) => (a ? readPaths(a.answer as PlanAnswer) : null))};
+  const drop = () => asked.get(areaId) === entry && asked.delete(areaId);
+  entry.paths.then((paths) => paths === null && drop(), drop);
+  asked.set(areaId, entry);
+  return entry.paths;
 }

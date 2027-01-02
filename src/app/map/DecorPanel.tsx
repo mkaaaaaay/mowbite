@@ -4,9 +4,9 @@ import {CheckIcon, CloseIcon, RedoIcon, TrashIcon, UndoIcon} from '@/components/
 import {tr} from '@/lib/i18n';
 import {isPin} from '@/lib/mowerBody';
 import {settingsStore} from '@/lib/settings';
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {pinTiles, type Area} from './editing';
-import PictureRows, {keepLook} from './PictureRows';
+import PictureRows, {AreaLookPicker, AreaPictureRows, keepLook, pickedVariant} from './PictureRows';
 import styles from './page.module.css';
 
 // el brought into view when it isn't: under the map a phone keeps at the top of the page (pinned) and above its tab bar.
@@ -24,13 +24,13 @@ export function showUnderMap(el: Element | null) {
 }
 
 // decorating, under the map: what the next tap on the map sets (a row of pictures, the ones the garden has first), the
-// pin picked with what can be changed of it, and the way out. on a wide screen undo, redo and finish too, a phone has
-// them on the map. areas: the map's as edited, pin: the one picked, armed: what the next tap sets (copy: the picked one
+// pin or area picked with what can be changed of it, and the way out. on a wide screen undo, redo and finish too, a phone has
+// them on the map. areas: the map's as edited, picked: the pin or the area, armed: what the next tap sets (copy: the picked pin
 // again), busy: finish was tapped while the mower is out (offline: or not known to be in), changed: cancel would throw
 // something away, onSwap: another picture put in the picked pin's place. what it asks or says shows under the map
 export default function DecorPanel({
   areas,
-  pin,
+  picked,
   armed,
   canUndo,
   canRedo,
@@ -52,7 +52,7 @@ export default function DecorPanel({
   onSwap,
 }: {
   areas: Area[];
-  pin: Area | null;
+  picked: Area | null;
   armed: {look: Look; copy: boolean} | null;
   canUndo: boolean;
   canRedo: boolean;
@@ -87,9 +87,9 @@ export default function DecorPanel({
   const busyRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   // a picture picked: what to do now in view, its tile too (one from all of them goes in front of the row)
-  const picked = armed ? `${armed.look} ${armed.copy}` : null;
+  const armedAs = armed ? `${armed.look} ${armed.copy}` : null;
   useEffect(() => {
-    if (!picked) return;
+    if (!armedAs) return;
     showUnderMap(hintRef.current);
     const row = tilesRef.current;
     const tile = row?.querySelector('[aria-checked="true"]');
@@ -97,7 +97,7 @@ export default function DecorPanel({
     const [r, box] = [tile.getBoundingClientRect(), row.getBoundingClientRect()];
     if (r.left < box.left) row.scrollBy({left: r.left - box.left - 4, behavior: 'smooth'});
     else if (r.right > box.right) row.scrollBy({left: r.right - box.right + 4, behavior: 'smooth'});
-  }, [picked]);
+  }, [armedAs]);
   useEffect(() => {
     if (busy) showUnderMap(busyRef.current);
   }, [busy]);
@@ -181,7 +181,8 @@ export default function DecorPanel({
           <span>{tr('All…')}</span>
         </button>
       </div>
-      {pin && <PinCard key={pin.id} pin={pin} areas={areas} copying={!!armed?.copy} onCopy={onCopy} onRemove={onRemove} onSwap={onSwap} />}
+      {picked && !isPin(picked) && <AreaPictureCard key={picked.id} area={picked} areas={areas} />}
+      {picked && isPin(picked) && <PinCard key={picked.id} pin={picked} areas={areas} copying={!!armed?.copy} onCopy={onCopy} onRemove={onRemove} onSwap={onSwap} />}
       {all && (
         <LookPicker
           value={armed && !armed.copy ? armed.look : undefined}
@@ -195,6 +196,37 @@ export default function DecorPanel({
         />
       )}
     </div>
+  );
+}
+
+// what's picked: its picture, with another one in its place, and what can be changed of it (children)
+function PictureCard({id, look, onSwap, children}: {id: string; look: Look; onSwap: () => void; children: ReactNode}) {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
+  return (
+    <div className={styles.areaEditor}>
+      <div className={styles.pinHead}>
+        <span className={styles.pinName}>
+          <LookSwatch look={look} size={28} seed={id} variant={pickedVariant(settings, id, look)} />
+          {tr(PICTURES[look].label)}
+        </span>
+        <button className={styles.pillButton} onClick={onSwap}>
+          {tr('Swap')}
+        </button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// the obstacle or way picked: only its picture changes, its shape and place are the mower's
+function AreaPictureCard({area, areas}: {area: Area; areas: Area[]}) {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.snapshot, settingsStore.serverSnapshot);
+  const [swapping, setSwapping] = useState(false);
+  return (
+    <PictureCard id={area.id} look={areaLook(area, settings.looks)} onSwap={() => setSwapping(true)}>
+      <AreaPictureRows area={area} areas={areas} />
+      {swapping && <AreaLookPicker area={area} onClose={() => setSwapping(false)} />}
+    </PictureCard>
   );
 }
 
@@ -221,18 +253,8 @@ function PinCard({
   const [swapping, setSwapping] = useState(false);
   // a parasol towards the seats next to it like the map draws it, the map's y points up and the drawing's down
   const faced = useMemo(() => (pic?.turn ? facing(pin, areas, settings.looks, (p) => ({x: p.x, y: -p.y})) : 0), [pic, pin, areas, settings.looks]);
-  const variant = pic?.variants?.some((v) => v.key === settings.lookVariants?.[pin.id]) ? settings.lookVariants?.[pin.id] : undefined;
   return (
-    <div className={styles.areaEditor}>
-      <div className={styles.pinHead}>
-        <span className={styles.pinName}>
-          <LookSwatch look={look} size={28} seed={pin.id} variant={variant} />
-          {tr(pic.label)}
-        </span>
-        <button className={styles.pillButton} onClick={() => setSwapping(true)}>
-          {tr('Swap')}
-        </button>
-      </div>
+    <PictureCard id={pin.id} look={look} onSwap={() => setSwapping(true)}>
       <span className={styles.dim}>{tr("Only a picture, the mower doesn't avoid it.")}</span>
       <PictureRows id={pin.id} look={look} autoSize={pinSize(look)} autoDeg={faced} grounded={false} sized />
       <div className={styles.pinTools}>
@@ -260,6 +282,6 @@ function PinCard({
           onClose={() => setSwapping(false)}
         />
       )}
-    </div>
+    </PictureCard>
   );
 }

@@ -1,4 +1,5 @@
 .question {
+  composes: clear from './StepParts.module.css';
   display: flex;
   flex-direction: column;
   gap: 12px;

@@ -24,10 +24,12 @@ export const SITUATION_NAMES: Record<string, string> = {
   LIFT_TRIGGERED: 'Lifted',
   SCHEDULE_START: 'Scheduled start',
   MANUAL_MOWING_START: 'Hand mowing',
+  BACKWARDS_START: 'Driving backward',
+  SIREN: 'Siren',
 };
 
 export interface SoundFile {
-  source: 'vendor' | 'upload'; // came with the mower, or the user's own
+  source: 'vendor' | 'os' | 'upload'; // came with the mower, with MowBite OS, or the user's own
   size: number; // bytes
   sha256: string;
   seconds: number;
@@ -38,11 +40,15 @@ export interface Situation {
   event: string;
   file: SoundFile | null;
 }
+export const SIREN_TONES = ['siren', 'two_tone', 'beeps', 'horn'] as const;
+export type SirenTone = (typeof SIREN_TONES)[number];
 export interface Sounds extends QuietStatus<SoundQuiet> {
   situations: Situation[];
   volume: number; // 0..100, 0 is silent for everything
   // whether the owner fitted a speaker; null on a mower that has one built in (no question)
   speaker?: Speaker | null;
+  // the tone of MowBite OS for SIREN, heard without an own file for it (api 156); null: only the board's own
+  siren_tone?: SirenTone | null;
   // the board's own sounds (api 92): own, quiet while MowBite OS plays its sounds, pending until the board takes the
   // last answer; null where nothing is asked, undefined from an older OS
   board_sounds?: BoardSounds | null;
@@ -62,11 +68,13 @@ export interface SoundQuiet extends QuietTime {
 export const saveSoundQuiet = (q: SoundQuiet) => callRpc<{quiet: SoundQuiet}>(RPC.soundQuiet, {quiet: {...q, volume: percent(q.volume)}});
 
 export const testSound = () => callRpc<{seconds: number; volume: number}>(RPC.soundTest, {});
-// the speaker answer as last heard from the mower, for the hint of the group
+// the speaker answer and the siren's tone as last heard from the mower, for the hint of the group and the alarm
 let heardSpeaker: Speaker | null | undefined;
+let heardTone: SirenTone | null | undefined;
 const speakerListeners = new Set<() => void>();
-function hear<T extends {speaker?: Speaker | null}>(r: T) {
-  heardSpeaker = r.speaker;
+function hear<T extends {speaker?: Speaker | null; siren_tone?: SirenTone | null}>(r: T) {
+  if ('speaker' in r) heardSpeaker = r.speaker;
+  if ('siren_tone' in r) heardTone = r.siren_tone;
   speakerListeners.forEach((l) => l());
   return r;
 }
@@ -75,15 +83,17 @@ export const listenSpeaker = (l: () => void) => {
   return () => void speakerListeners.delete(l);
 };
 export const lastSpeaker = () => heardSpeaker;
+export const lastSirenTone = () => heardTone;
+export const saveSirenTone = (tone: SirenTone) => callRpc<{siren_tone: SirenTone; seconds: number}>(RPC.soundSirenTone, {tone}).then(hear);
 export const saveSpeaker = (present: boolean) => callRpc<Pick<Sounds, 'speaker' | 'board_sounds'>>(RPC.soundSpeaker, {present}).then(hear);
 export const loadSounds = () => callRpc<Sounds>(RPC.soundList).then(hear);
 export const playSound = (situation: string) => callRpc<{situation: string; seconds: number}>(RPC.soundPlay, {situation});
 export const stopSound = () => callRpc(RPC.soundStop);
 // the volume of the sounds and, from api 108, that of talking through the mower: read without either, set with one or both
 export const soundVolumes = (set: {volume?: number; talk?: number} = {}) => callRpc<{volume: number; talk?: number}>(RPC.soundVolume, set);
-// the own sound deleted, the situation's sound after it: the vendor's or none
+// the own sound deleted, the situation's sound after it: the vendor's, MowBite OS's or none
 export const deleteSound = (situation: string) =>
-  callRpc<{situation: string; source: 'vendor' | null; file: SoundFile | null}>(RPC.soundDelete, {situation});
+  callRpc<{situation: string; source: 'vendor' | 'os' | null; file: SoundFile | null}>(RPC.soundDelete, {situation});
 
 // the answer to a part; the last one is checked and converted first, up to about 30 s
 const PART_MS = 30000;

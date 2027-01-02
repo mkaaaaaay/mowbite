@@ -1,6 +1,7 @@
 import type {Point} from '@/hooks/useMowerMap';
 import {polygonArea} from '@/lib/geometry';
 import type {Merged} from '@/lib/mergeAreas';
+import {JOB_KEPT} from '@/lib/openmower';
 import type {Laid} from '@/lib/snapAreas';
 import type {Subtracted} from '@/lib/subtractAreas';
 import {fmt, tr} from '@/lib/i18n';
@@ -302,11 +303,15 @@ export function RestorePanel({
   idle,
   live,
   ends,
+  keeps,
   unsaved,
   restoring,
   confirm,
   error,
+  errorHelp,
   datumNote,
+  onMower,
+  blocked,
   onRestore,
   onDisarm,
   onClose,
@@ -319,12 +324,20 @@ export function RestorePanel({
   live: boolean;
   // restoring ends a job the mower interrupted, and drops the changes not saved yet
   ends: boolean;
+  // a job that may be paused goes by the old map whatever's restored (lib/openmower keepsPausedJob)
+  keeps?: boolean;
   unsaved: boolean;
   restoring: boolean;
   confirm: boolean;
   error: string | null;
+  // what helps after the refusal in error (lib/osBackups)
+  errorHelp?: string;
   // made with another datum than the mower's or without one (lib/backups datumWarning)
   datumNote?: string | null;
+  // it's the map the mower has now
+  onMower?: boolean;
+  // why the mower wouldn't take this one
+  blocked?: string;
   onRestore: () => void;
   onDisarm: () => void;
   onClose: () => void;
@@ -332,35 +345,47 @@ export function RestorePanel({
   return (
     <div className={styles.splitBox}>
       <p>{areas === 1 ? tr('1 area') : tr('{n} areas', {n: areas})}</p>
-      <p className={styles.dim}>
-        {backedUp
-          ? tr('Restoring replaces the map on the mower with this one. The current map is backed up first, so this can be undone.')
-          : tr("Restoring replaces the map on the mower with this one. Backups aren't available here. Download the current map first if you might want it back.")}
-      </p>
-      {datumNote && <p className={styles.error}>{datumNote}</p>}
-      {!live ? (
-        <p className={styles.error}>{tr("The mower can't be reached right now.")}</p>
+      {onMower ? (
+        <p className={styles.dim}>{tr('This map is already on the mower.')}</p>
+      ) : blocked ? (
+        <p className={styles.error}>{blocked}</p>
       ) : (
-        !idle && <p className={styles.error}>{tr('Only possible while the mower is not busy (mowing, docking, recording).')}</p>
-      )}
-      {confirm && unsaved && <p className={styles.error}>{tr("Your unsaved changes are lost, they aren't in any backup.")}</p>}
-      {confirm && ends && (
-        <p className={styles.error}>{tr('The interrupted mow was planned on the old map, restoring ends it. The next start plans on the new one.')}</p>
+        <>
+          <p className={styles.dim}>
+            {backedUp
+              ? tr('Restoring replaces the map on the mower with this one. The current map is backed up first, so this can be undone.')
+              : tr("Restoring replaces the map on the mower with this one. Backups aren't available here. Download the current map first if you might want it back.")}
+          </p>
+          {datumNote && <p className={styles.error}>{datumNote}</p>}
+          {!live ? (
+            <p className={styles.error}>{tr("The mower can't be reached right now.")}</p>
+          ) : (
+            !idle && <p className={styles.error}>{tr('Only possible while the mower is not busy (mowing, docking, recording).')}</p>
+          )}
+          {confirm && unsaved && <p className={styles.error}>{tr("Your unsaved changes are lost, they aren't in any backup.")}</p>}
+          {confirm && ends && (
+            <p className={styles.error}>{tr('The interrupted mow was planned on the old map, restoring ends it. The next start plans on the new one.')}</p>
+          )}
+          {confirm && !ends && keeps && <p className={styles.error}>{tr(JOB_KEPT)}</p>}
+        </>
       )}
       <div className={styles.inlineRow}>
-        <button
-          className={[styles.pillButton, styles.danger].join(' ')}
-          disabled={!idle || !live || restoring}
-          onClick={onRestore}
-          onBlur={onDisarm}
-        >
-          {restoring ? tr('Restoring…') : confirm ? tr('Really restore?') : tr('Restore')}
-        </button>
+        {!onMower && (
+          <button
+            className={[styles.pillButton, styles.danger].join(' ')}
+            disabled={!!blocked || !idle || !live || restoring}
+            onClick={onRestore}
+            onBlur={onDisarm}
+          >
+            {restoring ? tr('Restoring…') : confirm ? tr('Really restore?') : tr('Restore')}
+          </button>
+        )}
         <button className={styles.pillButton} onClick={onClose}>
           {tr('Close')}
         </button>
       </div>
-      {error && <p className={styles.error}>{error}</p>}
+      {error && <p className={[styles.error, styles.underButtons].join(' ')}>{error}</p>}
+      {error && errorHelp && <p className={styles.dim}>{errorHelp}</p>}
     </div>
   );
 }

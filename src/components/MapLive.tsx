@@ -104,8 +104,8 @@ export const LivePin = memo(function LivePin({live, thing, uid, from, scale, toS
 });
 
 // the magnified map above the finger (the finger hides the point otherwise), at (svg) in its middle. size: the svg units
-// the frame's width shows
-export function Loupe({finger, at, size, garden, children}: {finger: Finger; at: [number, number]; size: number; garden: boolean; children: ReactNode}) {
+// the frame's width shows. real: over the realistic map, whose ground isn't in it
+export function Loupe({finger, at, size, garden, real, children}: {finger: Finger; at: [number, number]; size: number; garden: boolean; real: boolean; children: ReactNode}) {
   const w = (LOUPE_PX * size) / finger.width / LOUPE_ZOOM;
   const left = Math.min(finger.width - LOUPE_PX, Math.max(0, finger.x - LOUPE_PX / 2));
   // above the finger, or below it when there's no room at the top
@@ -113,7 +113,7 @@ export function Loupe({finger, at, size, garden, children}: {finger: Finger; at:
   const top = above >= 0 ? above : Math.min(finger.width - LOUPE_PX, finger.y + 60);
   return (
     <div className={styles.loupe} style={{left, top, width: LOUPE_PX, height: LOUPE_PX}}>
-      <svg className={[styles.svg, garden ? styles.garden : ''].filter(Boolean).join(' ')} viewBox={`${at[0] - w / 2} ${at[1] - w / 2} ${w} ${w}`}>
+      <svg className={[styles.svg, garden ? styles.garden : '', real ? styles.real : ''].filter(Boolean).join(' ')} viewBox={`${at[0] - w / 2} ${at[1] - w / 2} ${w} ${w}`}>
         {children}
       </svg>
       <span className={styles.crosshair} />
@@ -122,17 +122,18 @@ export function Loupe({finger, at, size, garden, children}: {finger: Finger; at:
 }
 
 // the loupe while a point of an area is dragged: it goes along with the finger, the map in it (children) stays as it is
-export function LiveLoupe({live, toScreen, size, garden, children}: {
+export function LiveLoupe({live, toScreen, size, garden, real, children}: {
   live: LiveStore;
   toScreen: (x: number, y: number) => [number, number];
   size: number;
   garden: boolean;
+  real: boolean;
   children: ReactNode;
 }) {
   const now = useLive(live);
   if (!now?.finger) return null;
   return (
-    <Loupe finger={now.finger} at={toScreen(now.x, now.y)} size={size} garden={garden}>
+    <Loupe finger={now.finger} at={toScreen(now.x, now.y)} size={size} garden={garden} real={real}>
       {children}
     </Loupe>
   );

@@ -1,9 +1,12 @@
-import type {MowerMap} from '@/hooks/useMowerMap';
+import type {MapArea, MowerMap} from '@/hooks/useMowerMap';
 import {shareInside} from './geometry';
 import {fmt, tr} from './i18n';
-import type {PlannerSetting} from './mowerBody';
+import type {PlannerSetting, PlannerSettings} from './mowerBody';
 import {ownCount} from './mowPlan';
-import {FIELDS, hidden, RETIRED} from './plannerFields';
+import {autoMowAngle} from './mowStripes';
+import {isStrip} from './narrowStrip';
+import {fieldOf, FIELDS, hidden, RETIRED, type Field} from './plannerFields';
+import type {Layout} from './plannerLayout';
 
 // What an area sets for the planner itself, at a glance: its planner settings (the planner property) and OpenMower's
 // own per area values the planner takes too (outline_count and co., the app doesn't offer them with the planner). In
@@ -63,7 +66,7 @@ export function osSet(p: Props, values: Record<string, unknown>): Partial<Props>
   return {...patch, planner: Object.keys(planner).length ? planner : undefined};
 }
 
-// any change of an area on MowBite OS: an outline count or an angle set takes what stands for it in the planner
+// any change of an area on MowBite OS, an angle set on any mower: an outline count or an angle set takes what stands for it in the planner
 // property away, a way of working the direction out set there the angle. else a value nobody reads would stay
 export function osTidy(p: Props, patch: Partial<Props>): Partial<Props> {
   const before = 'planner' in patch ? patch.planner : p.planner;
@@ -81,8 +84,7 @@ export function osTidy(p: Props, patch: Partial<Props>): Partial<Props> {
 const short = (v: number) => fmt(v, Math.abs(v - Math.round(v)) < 0.05 ? 0 : 1);
 
 // a setting's value in words, as the menu shows it
-export function shown(key: string, v: unknown, s: PlannerSetting | undefined): string {
-  const field = FIELDS[key];
+export function shown(key: string, v: unknown, s: PlannerSetting | undefined, field: Field | undefined = FIELDS[key]): string {
   if (typeof v === 'boolean') return field?.ways ? tr(field.ways[v ? 1 : 0]) : v ? tr('on') : tr('off');
   if (typeof v === 'string') return tr(field?.choices?.[v] ?? v);
   if (typeof v === 'number') {
@@ -94,22 +96,28 @@ export function shown(key: string, v: unknown, s: PlannerSetting | undefined): s
   return JSON.stringify(v);
 }
 
-// collision: the planner checks the body (it has edge_margin and the sizes), edges doesn't count then
+// collision: the planner checks the body (it has edge_margin and the sizes), edges doesn't count then. layout: what the
+// planner picks itself
 export function ownSettings(
   own: Record<string, unknown>,
   openmower: OpenMowerOwn,
   settings: Record<string, PlannerSetting>,
   collision: boolean,
+  layout?: Layout,
 ): Own[] {
   const out: Own[] = [];
   for (const [key, v] of Object.entries(own)) {
-    if (v === undefined || v === null || RETIRED.includes(key) || hidden(key, settings[key])) continue;
+    if (v === undefined || v === null || RETIRED.includes(key)) continue;
+    if (hidden(key, settings[key]) && !layout?.covers(key) && !(key === 'drive' && isStrip(own))) continue;
     const idle = !settings[key]
       ? tr("the planner doesn't know it")
       : key === 'edges' && collision
         ? tr('no effect with the mower dimensions')
-        : null;
-    out.push({key, label: tr(FIELDS[key]?.label ?? key), value: shown(key, v, settings[key]), idle});
+        : layout?.unused(key)
+          ? tr('currently not used')
+          : null;
+    const field = fieldOf(key, settings);
+    out.push({key, label: tr(field?.label ?? key), value: shown(key, v, settings[key], field), idle});
   }
   for (const [prop, key] of OPENMOWER) {
     const v = openmower[prop];
@@ -119,7 +127,7 @@ export function ownSettings(
       key: prop,
       label: tr('{what} (OpenMower)', {what: tr(FIELDS[key]?.label ?? key)}),
       value: shown(key, v, undefined),
-      idle: own[key] !== undefined && own[key] !== null ? tr("no effect, the area's planner setting applies") : null,
+      idle: own[key] !== undefined && own[key] !== null ? tr("no effect, the area's planner setting applies") : layout?.unused(key) ? tr('currently not used') : null,
     });
   }
   return out;
@@ -130,19 +138,21 @@ export type AreaValue = {id: string; name: string; value: string};
 
 const nameOf = (a: MowerMap['areas'][number]) => a.properties.name || tr(a.properties.type === 'obstacle' ? 'Obstacle' : 'unnamed');
 // a mowing area that is mowed, an inactive one's or one not mowed's own values don't count
-const mowed = (a: MowerMap['areas'][number]) => a.properties.type === 'mow' && a.properties.active !== false && a.properties.mowable !== false;
+export const mowed = (a: MowerMap['areas'][number]) => a.properties.type === 'mow' && a.properties.active !== false && a.properties.mowable !== false;
+export const isLawn = (a: MowerMap['areas'][number]) => mowed(a) && a.outline.length > 2;
 
 // the mowing areas setting a planner setting themselves, or with OpenMower's own value of the area standing for it
 // (outline_count and co.), for the line under the setting for all areas. Only the ones mowed. os: MowBite OS, where
 // OpenMower's key is the area's own value
 export function areasWith(map: MowerMap | null | undefined, key: string, settings: Record<string, PlannerSetting>, os = false): AreaValue[] {
   const om = OPENMOWER.find(([, k]) => k === key)?.[0];
+  const field = fieldOf(key, settings);
   const out: AreaValue[] = [];
   for (const a of map?.areas ?? []) {
     if (!mowed(a)) continue;
     const own = os ? osOwn(a.properties)[key] : a.properties.planner?.[key];
     if (own !== undefined && own !== null) {
-      out.push({id: a.id, name: nameOf(a), value: shown(key, own, settings[key])});
+      out.push({id: a.id, name: nameOf(a), value: shown(key, own, settings[key], field)});
       continue;
     }
     const v = om ? a.properties[om] : undefined;
@@ -189,4 +199,14 @@ export function plannerAngle(own: Record<string, unknown>, areaAngle: number | u
   if (typeof own.angle_strategy === 'string') return null;
   if (os) return typeof areaAngle === 'number' && Number.isFinite(areaAngle) ? areaAngle : all;
   return ownAngles && areaAngle === undefined ? all : undefined;
+}
+
+// a mowing area to cut or merge: one mower_logic mows by its outline's first point (without an angle, a planner that picks
+// the direction or mow_angle_offset as the whole angle) gets that direction as its angle, the new rings start elsewhere.
+// planner: null without the MowBite Planner or with OpenMower's slic3r planner on in it, undefined: not known yet
+export function withDirection(area: MapArea, {om, offsetIsAbsolute, planner}: {om: boolean; offsetIsAbsolute: boolean; planner: PlannerSettings | null | undefined}): MapArea {
+  const p = area.properties;
+  if (!om || offsetIsAbsolute || planner === undefined || p.type !== 'mow' || p.angle !== undefined) return area;
+  if (planner && plannerAngle(p.planner ?? {}, undefined, null, !!planner.own_angle, false) !== undefined) return area;
+  return {...area, properties: {...p, angle: autoMowAngle(area.outline)}};
 }

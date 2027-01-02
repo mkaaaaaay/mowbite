@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">MowBite</string>
-    <string name="title_activity_main">MowBite</string>
-    <string name="package_name">io.github.mkaaaaaay.mowbite</string>
-    <string name="custom_url_scheme">io.github.mkaaaaaay.mowbite</string>
+    <string name="app_name" translatable="false">MowBite</string>
+    <string name="title_activity_main" translatable="false">MowBite</string>
+    <string name="package_name" translatable="false">io.github.mkaaaaaay.mowbite</string>
+    <string name="custom_url_scheme" translatable="false">io.github.mkaaaaaay.mowbite</string>
 </resources>

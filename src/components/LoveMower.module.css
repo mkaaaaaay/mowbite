@@ -1,15 +1,15 @@
-/* the rest of the title row, the invisible button sits in its middle */
+/* the rest of the title row, the invisible button sits in its middle: it takes no room of its own, in a narrow one it
+   reaches back over the title, not over what comes next */
 .gap {
+  position: relative;
   flex: 1;
-  display: flex;
-  justify-content: center;
   align-self: stretch;
 }
 
 .spot {
+  position: absolute;
+  inset: -8px max(0px, 50% - 28px) -8px auto;
   width: 56px;
-  min-height: 48px;
-  margin: -8px 0;
   border: none;
   background: none;
   padding: 0;

@@ -4,6 +4,12 @@ import {CheckIcon, PencilIcon, RedoIcon, RouteIcon, UndoIcon} from '@/components
 import {EDITOR_ART} from '../editorArt';
 import Guide, {type GuideItem, type GuideStep} from '../Guide';
 import styles from '../page.module.css';
+import {useRpcMethods} from '@/hooks/useRpcMethods';
+import {tr} from '@/lib/i18n';
+import {usePlannerSettings} from '@/lib/mowerBody';
+import {usePlatform} from '@/lib/mowerOs';
+import {offersStrip, stripOffer} from '@/lib/narrowStrip';
+import {RPC} from '@/lib/openmower';
 
 // changing the map in the editor, step by step with a drawing for each
 const STEPS: GuideStep[] = [
@@ -13,11 +19,11 @@ const STEPS: GuideStep[] = [
   },
   {
     title: 'Area types',
-    text: "Mowing areas are driven on and mowed, navigation areas only driven on (for example a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds around the lawn is only a picture on the map, and a draft is only a sketch: the mower ignores both.",
+    text: "Mowing areas are driven on and mowed, navigation areas only driven on (for example a path between two lawns), the mower doesn't go anywhere else. Obstacles such as beds lie inside a mowing area and are driven around. Decoration such as the beds around the lawn is only a picture on the map, and a draft is only a sketch: the mower ignores both.{strip}",
   },
   {
     title: 'Leaving areas out',
-    text: "There are two ways to leave an area out: with don't mow, the mower still drives across it but doesn't mow it. Without the check mark at active, it ignores the area completely and doesn't even drive on it (if it's standing on it, it can't get off). An inactive obstacle gets mowed over.",
+    text: "There are two ways to leave an area out: with don't mow, the mower still drives across it but doesn't mow it. Without the checkmark at active, it ignores the area completely and doesn't even drive on it (if it's standing on it, it can't get off). An inactive obstacle gets mowed over.",
   },
   {
     title: 'Edit points',
@@ -64,18 +70,34 @@ const STEPS: GuideStep[] = [
     text: "With the MowBite Planner on the mower, Simulate the drive under Mowing settings drives the area's plan the way your mower would: with the mower's controller and the errors of GPS, wheels and drive. On the map you see what's left unmowed (orange), where the body gets into the safety distance (red) and how long it takes. The bar at the bottom of the map plays the drive back, faster or slower. Change something on the area and the result is gone, simulate again then.",
   },
   {
+    title: 'Layers',
+    text: 'Under "Layers", you choose what the map shows. Preset views are at the top, followed by the groups with their individual layers. With the menu open, you can also tap what you want to change right on the map. The color palettes "Vivid" and "Red-green safe" are in the map settings.',
+  },
+  {
     title: 'Map style',
-    text: 'Pick the map style under the map layers, Map settings: Plain shows colored areas, Garden draws the garden from above (off until you pick it). In Garden, paths, obstacles and decoration get a picture matching their name. Select one to change it below the map under Picture on the map, along with its color, size, direction and the ground under it. Light and shadows, the season, the lawn growing back and a mowing edge can be turned on one by one.',
+    text: 'Pick the map style under the map layers, Map settings: Plain shows colored areas, Garden draws the garden from above (off until you pick it). In Garden, paths, obstacles and decoration get a picture matching their name. Select one to change it below the map under Picture on the map, along with its color, size, direction and the ground under it. Light and shadows, the season, the lawn growing back and a mowing edge can be turned on one by one. The layers also include "Realistic map", which applies to the dashboard and the Map tab. It shows the lawn the way it was mowed, and the plants from above. If your device can\'t display it, the map stays in the Garden style.',
   },
   {
     title: 'Decorate',
-    text: "In the Garden style, you find Decorate in the map settings (layers on the map). It places pictures that stand freely on the map, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't avoid them.",
+    text: "In the Garden style, you find Decorate in the map settings (layers on the map). It places pictures that stand freely on the map, such as a gnome, a lamp or a bench: tap one in the row under the map, then the spot on the map. Tap a picture with a ring to change its color, size and rotation, hold it to move it. Finish saves them on the mower, Cancel takes it all back. To the mower they are only pictures, it doesn't avoid them. You can also tap obstacles and paths to change how they look. Their shape and position on the map stay the same.",
+  },
+  {
+    title: 'Where areas came from',
+    text: "After the MowBite OS update with the more accurate map, the app asks how some areas and the dock were created. Anything recorded with MowBite OS moves to the correct place. Everything else stays where it is. The dashed line shows where it will end up. The mower won't drive on its own until everything is answered.",
   },
   {
     title: 'Save and backups',
     text: "Save map sends the map to the mower. With MowBite running as a container on the mower, the old map is backed up first: under the map at Backups (no area picked) Preview shows it and Restore brings it back. Backups and downloaded maps keep the mower's reference point (datum). If a map has a different reference point or none, the app warns you before restoring: its areas would be off.",
   },
 ].map((s, i) => ({...s, Art: EDITOR_ART[i]}));
+// at the end of the area types where the mower has the switch for it
+const STRIP_TEXT =
+  'Some mowing areas are too narrow to turn around in. For these, turn on "Narrow strip" in the area\'s mowing settings. The mower then drives in forward and backs out with the blade stopped. The setting tells you whether it looks behind itself while doing so.';
+// the last one where the mower backs up its map itself
+const KEPT: GuideStep = {
+  ...STEPS[STEPS.length - 1],
+  text: '"Save map" sends the map to the mower. The mower backs up the previous map automatically before every change. It keeps up to 30 of the newest backups. You can create your own below the map under "Backups" (no area selected): enter a name and tap "Create backup". Your own stay until you delete them. "Preview" shows a backup, and "Restore" brings it back. The current map is backed up first, so you can always go back. If a backup says "no longer matches", it belongs to a different reference point and can\'t be restored. Downloaded maps also save their reference point. If a map from a file has a different one or none, the app warns you before restoring it.',
+};
 
 const tool = (icon: React.ReactNode, save = false) => <span className={[styles.tool, save ? styles.save : ''].join(' ')}>{icon}</span>;
 
@@ -88,5 +110,8 @@ const ITEMS: GuideItem[] = [
 ];
 
 export default function EditorGuidePage() {
-  return <Guide steps={STEPS} items={ITEMS} itemsTitle="In the editor bar" done={{label: 'To the map', href: '/map'}} tallArt />;
+  const kept = !!useRpcMethods()?.has(RPC.mapBackupList);
+  const strip = offersStrip(stripOffer(usePlannerSettings()?.settings, usePlatform())) ? ` ${tr(STRIP_TEXT)}` : '';
+  const steps = STEPS.map((s) => ({...s, vars: {strip}}));
+  return <Guide steps={kept ? [...steps.slice(0, -1), KEPT] : steps} items={ITEMS} itemsTitle="In the editor bar" done={{label: 'To the map', href: '/map'}} tallArt />;
 }

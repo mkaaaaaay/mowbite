@@ -5927,6 +5927,37 @@ export const PICTURES: Record<string, Picture> = {
 };
 
 export const PICTURE_KEYS = Object.keys(PICTURES);
+
+// a plant's colors in the one picked for it (else its usual one), for the realistic map: its leaves and what blooms on it
+const LEAVES: Record<string, Variants<{c: string; bloom?: string}>> = {
+  tree: TREES,
+  conifer: CONIFERS,
+  bush: BUSHES,
+  boxwood: BOXES,
+  japaneseMaple: MAPLES,
+  groundCover: GROUND_COVERS,
+};
+const FLOWERS: Record<string, Variants<{c: string | string[]}>> = {
+  fruitTree: FRUITS,
+  floweringBush: BLOOMS,
+  butterflyBush: BUDDLEJAS,
+  hydrangea: HYDRANGEAS,
+  rhododendron: RHODOS,
+  rose: ROSES,
+  lavender: LAVENDERS,
+  bed: MIXED,
+  perennialBed: PERENNIALS,
+  roseBed: ROSES,
+  springBed: SPRING,
+  summerBed: SUMMER,
+};
+export function plantColors(look: string, seed: string, variant?: string): {leaf: string; blooms: string[]} {
+  if (LEAVES[look]) {
+    const {c, bloom} = pick({seed, variant}, LEAVES[look]);
+    return {leaf: c, blooms: bloom ? [bloom] : []};
+  }
+  return {leaf: '#4c8038', blooms: FLOWERS[look] ? [pick({seed, variant}, FLOWERS[look]).c].flat() : []};
+}
 // the grounds to pick for what's under and round an area's picture (settings.lookGrounds)
 export const GROUND_KEYS = ['soil', 'mulch', 'turf', 'meadow', 'gravel', 'sand', 'paving', 'brick', 'concrete', 'wood'];
 

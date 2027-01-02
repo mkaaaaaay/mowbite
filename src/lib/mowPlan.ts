@@ -1,5 +1,6 @@
 import * as ClipperLib from 'clipper-lib';
 import type {Point} from '@/hooks/useMowerMap';
+import type {SegmentType} from './planProgress';
 import {ccw} from './plannerGeometry';
 
 // What slic3r_coverage_planner does with an area, so the editor can show where the mower will drive:
@@ -31,6 +32,8 @@ export interface MowPlan {
   between?: number;
   // what the MowBite Planner planned with (lane_spacing_mode auto: what it picked)
   chosen?: PlanChosen;
+  // the settings it didn't go by, whatever they're set to
+  noEffect?: string[];
   // what its collision mode found while planning
   checks?: PlanChecks;
   // the plan cut into pieces by what they are (the MowBite Planner tells): the map leaves turns and drives out on wish
@@ -42,7 +45,9 @@ export interface MowPlan {
 }
 
 export interface PlanPiece {
-  type: 'perimeter' | 'lane' | 'turn' | 'transit';
+  type: SegmentType;
+  // of the moves over what the plan leaves unmowed
+  mopUp?: true;
   points: Point[];
 }
 

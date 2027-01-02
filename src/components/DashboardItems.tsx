@@ -1,29 +1,26 @@
 'use client';
 
 import {useCameras} from '@/hooks/useCameras';
+import {useMower3d} from '@/hooks/useMower3d';
 import {useSensorInfos} from '@/hooks/useMowerSensors';
-import {DASH_FACTS, tempItems} from '@/lib/dashboard';
+import {DASH_FACTS, notAtModel, tempItems} from '@/lib/dashboard';
 import {tr, useLang} from '@/lib/i18n';
-import {saveSettings, settingsStore, showDashCamera, type Settings} from '@/lib/settings';
+import {onDash, saveDashboard, showOnDash, type Settings} from '@/lib/settings';
 
 // what the dashboard's status card shows: the facts and the mower's temperatures, each to switch off. one switched off
 // still shows while it warns. a mower with cameras: its picture under the card, off unless switched on
 export function DashboardItems({settings, styles}: {settings: Settings; styles: Record<string, string>}) {
   useLang();
   const cameras = useCameras().on;
-  const items = [...DASH_FACTS.map(([key, label]) => ({key, label: tr(label)})), ...tempItems(useSensorInfos())];
-  const hidden = settings.dashboard?.hidden ?? [];
-  const toggle = (key: string, on: boolean) => {
-    const cur = settingsStore.snapshot();
-    const rest = (cur.dashboard?.hidden ?? []).filter((k) => k !== key);
-    saveSettings({...cur, dashboard: {...cur.dashboard, hidden: on ? rest : [...rest, key]}});
-  };
+  const model = !!useMower3d() && !!settings.dashboard?.model;
+  const facts = DASH_FACTS.filter(([key]) => !(model && notAtModel(key))).map(([key, label]) => ({key, label: tr(label), atModel: false}));
+  const items = [...facts, ...tempItems(useSensorInfos()).map((t) => ({...t, atModel: model}))];
   return (
     <div className={styles.field}>
       {tr('Shown on the dashboard')}
       {items.map((it) => (
         <label key={it.key} className={styles.check}>
-          <input type="checkbox" checked={!hidden.includes(it.key)} onChange={(e) => toggle(it.key, e.target.checked)} />
+          <input type="checkbox" checked={onDash(settings, it.key, it.atModel)} onChange={(e) => showOnDash(it.key, e.target.checked, it.atModel)} />
           {it.label}
         </label>
       ))}
@@ -31,7 +28,7 @@ export function DashboardItems({settings, styles}: {settings: Settings; styles: 
       {cameras && (
         <>
           <label className={styles.check}>
-            <input type="checkbox" checked={!!settings.dashboard?.camera} onChange={(e) => showDashCamera(e.target.checked)} />
+            <input type="checkbox" checked={!!settings.dashboard?.camera} onChange={(e) => saveDashboard({camera: e.target.checked})} />
             {tr('Camera picture')}
           </label>
           <small className={styles.dim}>{tr('The mower sends the picture only while the dashboard is open. At most two devices can watch at a time.')}</small>

@@ -1,6 +1,7 @@
 // plannerEstimate's geometry: clipper's integer paths, offsets, the free space of an area, simplified lines and rings
 import * as ClipperLib from 'clipper-lib';
 import type {Point} from '@/hooks/useMowerMap';
+import {distToSegment} from './geometry';
 
 // clipper works in integers, this is 0.01 mm
 const SCALE = 1e5;
@@ -72,15 +73,6 @@ export function freeSpace(outline: Point[], holes: Point[][], half: number, tole
   if (!apart && tolerance > 0) out = simplifyRings(out.map(fromPath), tolerance).map(toPath);
   // the rings as the planner has them: from their first points, when they kept them
   return {paths: out, rings: rings && out.length === rings.length ? rings : out.map(fromPath)};
-}
-
-function distToSegment(p: Point, a: Point, b: Point): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy;
-  if (len2 === 0) return Math.hypot(p.x - a.x, p.y - a.y);
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
 // douglas-peucker of a line (shapely's simplify without keeping the topology)

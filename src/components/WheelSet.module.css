@@ -1,0 +1,72 @@
+.wheels {
+  composes: disc from './BladeDisc.module.css';
+}
+
+.name {
+  composes: name from './BladeDisc.module.css';
+}
+
+.said {
+  composes: said from './BladeDisc.module.css';
+}
+
+.sets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  max-width: 420px;
+}
+
+.sets[data-held] {
+  opacity: 0.5;
+}
+
+.sets button {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  background: var(--tile);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.sets button:disabled {
+  cursor: default;
+}
+
+/* dark in every theme, like the stage it shows */
+.sets img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.sets b {
+  display: block;
+  padding: 9px 10px 10px;
+  font-size: 15px;
+}
+
+.sets button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.sets[data-picked] button[aria-pressed='false'] img {
+  filter: brightness(0.62) saturate(0.7);
+}
+
+.sets i {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  place-items: center;
+}

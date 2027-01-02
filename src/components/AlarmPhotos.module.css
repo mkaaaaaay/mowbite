@@ -1,0 +1,100 @@
+.alarms {
+  display: grid;
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+}
+
+.alarms section + section {
+  border-top: 1px solid var(--card-border);
+}
+
+.alarm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.alarm b {
+  font-weight: 600;
+}
+
+.alarm span {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.open {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+}
+
+.grid button {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  background: none;
+  cursor: pointer;
+}
+
+.grid button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.image {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.large {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.large .image {
+  border-radius: 10px;
+}
+
+.large figcaption,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.large figcaption {
+  justify-content: space-between;
+  font-size: 13px;
+}

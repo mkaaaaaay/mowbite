@@ -10,16 +10,41 @@
   vector-effect: non-scaling-stroke;
 }
 
-.body {
+/* the parts look as in the setup, with a line of 1 px */
+.part {
+  composes: part from './setup/RobotTop.module.css';
+}
+
+.sketch .part {
+  stroke-width: 1;
+}
+
+/* the look of the mower behind the rectangle that counts instead */
+.behind {
+  opacity: 0.45;
+}
+
+.body,
+.frame {
   fill: var(--c-body);
   fill-opacity: 0.18;
   stroke: var(--c-body);
   stroke-width: 1.5;
 }
 
+.frame {
+  fill: none;
+}
+
+.measure {
+  fill: none;
+  stroke: color-mix(in srgb, var(--foreground) 38%, transparent);
+  stroke-width: 1;
+}
+
 .blade {
   fill: var(--c-swath);
-  fill-opacity: 0.15;
+  fill-opacity: 0.22;
   stroke: var(--foreground);
   stroke-opacity: 0.7;
   stroke-width: 1;
@@ -33,7 +58,6 @@
 }
 
 .antenna {
-  fill: #4caf50;
   stroke: var(--foreground);
   stroke-width: 1;
 }
@@ -44,9 +68,13 @@
 
 .heading {
   fill: none;
-  stroke: var(--c-body);
+  stroke: color-mix(in srgb, var(--foreground) 70%, transparent);
   stroke-width: 1.5;
   stroke-linecap: round;
+}
+
+.heading[data-plain] {
+  stroke: var(--c-body);
 }
 
 .text {

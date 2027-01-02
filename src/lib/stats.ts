@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {fmt, tr} from './i18n';
 import {apiBase} from './mowers';
 import {RPC} from './openmower';
 import {callRpc, rpcMethods} from './rpc';
@@ -73,12 +74,20 @@ export function amountsOf(stats: Stats, period: Period, now = new Date()): Amoun
   return sum;
 }
 
-// blade seconds since the part was last seen to and how far that is into its interval (1: due)
-export function partUse(stats: Stats, part: Part): {seconds: number; fraction: number; due: boolean} {
-  const seconds = Math.max(0, stats.total.blade - part.baseBlade);
-  const fraction = part.dueHours > 0 ? seconds / (part.dueHours * 3600) : 0;
-  return {seconds, fraction, due: fraction >= 1};
+// the blade hours since a part was last seen to, how many it may have and how far that is (1: due)
+export interface PartHours {
+  key: string;
+  used: number;
+  most: number;
+  fraction: number;
+  due: boolean;
 }
+export function partUse(stats: Stats, part: Part): PartHours {
+  const used = Math.max(0, stats.total.blade - part.baseBlade) / 3600;
+  const fraction = part.dueHours > 0 ? used / part.dueHours : 0;
+  return {key: part.key, used, most: part.dueHours, fraction, due: fraction >= 1};
+}
+export const hoursText = ({used, most}: PartHours) => tr('{used} of {due} h', {used: fmt(used, used < 10 ? 1 : 0), due: most});
 
 // the parts the container keeps (docker/stats.sh), what seeing to them is called
 export const PARTS: Record<string, {label: string; done: string; ask: string}> = {
@@ -86,11 +95,12 @@ export const PARTS: Record<string, {label: string; done: string; ask: string}> =
   clean: {label: 'Cleaning', done: 'Cleaned', ask: 'Cleaned it? The hours start again from 0.'},
 };
 
-export const dueParts = (stats: Stats) => stats.parts.filter((p) => PARTS[p.key] && partUse(stats, p).due);
+const partsUsed = (stats: Stats) => stats.parts.filter((p) => PARTS[p.key]).map((p) => partUse(stats, p));
+export const dueParts = (stats: Stats) => partsUsed(stats).filter((p) => p.due);
 
 // blade hours until the next part is due, 0 when one is, null without any
 export function nextDue(stats: Stats): number | null {
-  const left = stats.parts.filter((p) => PARTS[p.key]).map((p) => Math.max(0, p.dueHours - partUse(stats, p).seconds / 3600));
+  const left = partsUsed(stats).map((p) => Math.max(0, p.most - p.used));
   return left.length ? Math.min(...left) : null;
 }
 
@@ -156,15 +166,15 @@ export async function setPartDue(key: string, hours: number) {
   return (await statsOnOs()) ? askOs({method: RPC.statsPartDue, params: {part: key, hours: h}}) : ask(`?due=${encodeURIComponent(key)}&h=${h}`, true);
 }
 
-// for the dashboard: the parts due and their blade hours, asked now and then (none while not enabled)
-export function useDueParts(enabled: boolean): {key: string; used: number; due: number}[] {
-  const [due, setDue] = useState<{key: string; used: number; due: number}[]>([]);
+// for the dashboard: the parts' blade hours, asked now and then (none while not enabled)
+export function usePartHours(enabled: boolean): PartHours[] {
+  const [parts, setParts] = useState<PartHours[]>([]);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
     const get = () =>
       void loadStats(false).then((s) => {
-        if (alive) setDue(s ? dueParts(s).map((p) => ({key: p.key, used: partUse(s, p).seconds / 3600, due: p.dueHours})) : []);
+        if (alive) setParts(s ? partsUsed(s) : []);
       });
     get();
     const every = setInterval(get, 10 * 60000);
@@ -173,5 +183,5 @@ export function useDueParts(enabled: boolean): {key: string; used: number; due: 
       clearInterval(every);
     };
   }, [enabled]);
-  return enabled ? due : [];
+  return enabled ? parts : [];
 }

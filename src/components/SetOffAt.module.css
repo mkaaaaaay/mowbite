@@ -1,0 +1,18 @@
+/* dark in the light theme too, its room is held while it's drawn */
+.picture {
+  display: block;
+  width: calc(100% - 74px);
+  max-width: 340px;
+  aspect-ratio: 608 / 380;
+  margin: 8px 0 8px 74px;
+  border-radius: 6px;
+  background: #0c1730;
+  object-fit: cover;
+}
+
+@media (max-width: 600px) {
+  .picture {
+    width: 100%;
+    margin-left: 0;
+  }
+}

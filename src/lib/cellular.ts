@@ -29,6 +29,8 @@ export interface Cellular {
   mode: CellMode;
   state: 'off' | 'searching' | 'registered' | 'data' | 'fault';
   message: string | null;
+  // why the modem can't run on this mower, a reason of CELLULAR_HELD
+  reason?: string | null;
   operator?: string | null;
   tech?: string | null;
   signal?: Signal | null;
@@ -90,15 +92,24 @@ export const addEsim = (code: string, confirmation: string) =>
 
 // one state for everything that shows it, asked while something listens
 let current: Cellular | null = null;
+// why the last reading failed, while nothing is known of the modem
+let unread: unknown = null;
 const heard = new Set<() => void>();
 let stop: (() => void) | null = null;
+const tell = () => heard.forEach((l) => l());
 function keep(c: Cellular): Cellular {
   current = c;
-  heard.forEach((l) => l());
+  unread = null;
+  tell();
   return c;
 }
+// a reading that fails leaves what is known as it is
 function look() {
-  loadCellular().then(keep, () => undefined);
+  loadCellular().then(keep, (e) => {
+    if (current) return;
+    unread = e;
+    tell();
+  });
 }
 function start() {
   let timer: ReturnType<typeof setTimeout>;
@@ -144,7 +155,11 @@ function subscribe(l: () => void) {
     }
   };
 }
-export const useCellular = () => useSyncExternalStore(subscribe, () => current, () => null);
+const none = () => () => {};
+// on: off nothing is asked, for a mower without a modem
+export const useCellular = (on = true) => useSyncExternalStore(on ? subscribe : none, () => (on ? current : null), () => null);
+// the error of the last reading while useCellular has nothing, null while the first one runs
+export const useCellularUnread = () => useSyncExternalStore(subscribe, () => unread, () => null);
 
 // signal quality from rsrp (LTE), else from rssi; null without a measurement
 const SIGNAL = {rsrp: [-90, -105], rssi: [-70, -85]} as const;
@@ -164,6 +179,10 @@ export function dataText(bytes: number): string {
 }
 
 // the state in one line under the group's title
+// wanted, but none of the profiles read is on. not by esim_ready: false with the maker's in use too, which also goes online
+export const noProfileInUse = (c: Cellular, profiles: EsimProfile[] | null | undefined) =>
+  !!profiles?.length && !profiles.some((p) => p.enabled) && c.mode !== 'off' && c.state !== 'data';
+
 export function cellularHint(c: Cellular | null): string {
   if (!c) return '';
   if (c.state === 'off') return tr('Off');

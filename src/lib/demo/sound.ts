@@ -3,20 +3,23 @@ import {RPC} from '../openmower';
 import {demoFlags, demoOn} from './flags';
 import {sha256Js} from '../sha256';
 import {QUIET_HOURS} from '../quiet';
-import type {BoardSounds, Situation, SoundFile, SoundQuiet, Speaker} from '../sound';
+import type {BoardSounds, SirenTone, Situation, SoundFile, SoundQuiet, Speaker} from '../sound';
 import {checkedHours, checkedPercent, quietState} from './quiet';
+import {osApi} from './system';
 import {MAX_SOUND_BYTES, PART_BYTES} from '../soundLimits';
 
 // The sounds of a mower with MowBite OS and a speaker for the click tests (sound.*), like the Tron answers them. The
 // demo is an OpenMower and has none, a test switches them on before the page loads (window.mowbiteDemoSounds). A test
 // sets window.mowbiteDemoSoundRefuse to a reason to have the next upload turned down with it
 
-const vendor = (seconds: number): SoundFile => ({source: 'vendor', size: Math.round(seconds * 32000), sha256: '0'.repeat(64), seconds});
+const made = (source: 'vendor' | 'os', seconds: number): SoundFile => ({source, size: Math.round(seconds * 32000), sha256: '0'.repeat(64), seconds});
+const vendor = (seconds: number) => made('vendor', seconds);
 const SITUATIONS: Situation[] = [
   {name: 'MOWING_START', event: 'STATE MOWING, not after PAUSED', file: vendor(2.4)},
   {name: 'MOWING_COMPLETE', event: 'JOB_COMPLETE', file: vendor(3.1)},
   {name: 'DOCKING_START', event: 'STATE DOCKING', file: null},
   {name: 'EMERGENCY', event: 'EMERGENCY', file: vendor(1.8)},
+  {name: 'BACKWARDS_START', event: 'BACKWARDS_START', file: made('os', 2)},
 ];
 
 // a refusal as the mower sends it: -32600 with the event in its data
@@ -49,6 +52,7 @@ const QUIET_DEFAULT: SoundQuiet = {...QUIET_HOURS, effect: 'quieter', volume: 30
 
 export function demoSounds(): Record<string, (params: unknown) => unknown> {
   let volume = 60;
+  let tone: SirenTone = 'siren';
   let talk = 80;
   let quiet: SoundQuiet = {...QUIET_DEFAULT};
   // an OS from before the quiet time (window.mowbiteDemoNoQuiet)
@@ -64,7 +68,15 @@ export function demoSounds(): Record<string, (params: unknown) => unknown> {
   // the upload under way: its situation, checksum, parts and the bytes so far
   let upload: {situation: string; sha256: string; parts: number; next: number; bytes: Uint8Array[]} | null = null;
   const rpcs: Record<string, (params: unknown) => unknown> = {
-    [RPC.soundList]: () => ({situations, volume, speaker, ...(board !== undefined && {board_sounds: board}), ...(old ? {} : quietState(quiet))}),
+    [RPC.soundList]: () => ({situations, volume, speaker, ...(osApi() >= 156 && {siren_tone: tone}), ...(board !== undefined && {board_sounds: board}), ...(old ? {} : quietState(quiet))}),
+    ...(osApi() >= 156 && {
+      [RPC.soundSirenTone]: (params: unknown) => {
+        const next = (params as {tone?: SirenTone})?.tone;
+        if (!next || !['siren', 'two_tone', 'beeps', 'horn'].includes(next)) throw new Error('no such tone');
+        tone = next;
+        return {siren_tone: tone, seconds: 2};
+      },
+    }),
     [RPC.soundTest]: () => ({seconds: 0.6, volume: volume || 60}),
     [RPC.soundSpeaker]: (params) => {
       const present = (params as {present?: boolean})?.present;
@@ -129,7 +141,7 @@ export function demoSounds(): Record<string, (params: unknown) => unknown> {
     [RPC.soundDelete]: (params) => {
       const s = find((params as {situation?: string})?.situation);
       s.file = SITUATIONS.find((x) => x.name === s.name)!.file;
-      return {situation: s.name, source: s.file ? 'vendor' : null, file: s.file};
+      return {situation: s.name, source: s.file?.source ?? null, file: s.file};
     },
   };
   if (old) delete rpcs[RPC.soundQuiet];

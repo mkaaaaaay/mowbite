@@ -1,13 +1,7 @@
 import type {Page} from '@playwright/test';
-import {demoAction, demoDocked, demoEmergency, demoFlag, demoWith, expect, SIM, tab, test} from './app';
+import {demoAction, demoEmergency, demoFlag, demoPlatform, expect, SIM, tab, test} from './app';
 
-// the demo as a mower with MowBite OS and its host, as the platform named, idle on its station
-async function mower(page: Page, platform: string) {
-  await demoWith(page, 'Os', 'Host');
-  await demoFlag(page, 'mowbiteDemoPlatform', platform);
-  await page.goto('/settings/#update');
-  await demoDocked(page);
-}
+const mower = (page: Page, platform: string) => demoPlatform(page, platform, '/settings/#update');
 const entry = (page: Page) => page.getByRole('button', {name: 'Restart into USB mode', exact: true});
 const now = (page: Page) => page.getByRole('button', {name: 'Restart into USB mode now'});
 
@@ -31,7 +25,7 @@ test.describe("a Tron's USB mode", () => {
     await mower(page, 'airseekers_tron');
     await entry(page).click();
     const box = page.locator('[data-usb-mode]');
-    await expect(box).toContainText('Afterwards the Tron can only be reached over USB from a PC. Without a PC: unplug the battery and plug it back in.');
+    await expect(box).toContainText('Afterward the Tron can only be reached over USB from a PC. Without a PC: unplug the battery and plug it back in.');
     await expect(now(page)).toBeDisabled();
     await page.screenshot({path: test.info().outputPath('usb-mode-ask.png')});
     // with the emergency stop the host turns it down

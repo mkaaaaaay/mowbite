@@ -1,8 +1,9 @@
 import type {PluginListenerHandle} from '@capacitor/core';
+import type {AlarmPosition, AlarmState} from './alarm';
 import {boxNeeded, confirmedUntil} from './auth/login';
-import {isDemo, mowerBase, mowerList} from './mowers';
+import {apiBase, isDemo, mowerBase, mowerList} from './mowers';
 import {isApp, nativePlugin} from './native';
-import {addPush, notifyOnOs, removePush} from './notify';
+import {addPush, notifyOnOs, removePush, reportsOnOs} from './notify';
 import {RPC} from './openmower';
 import {mowerAtHas} from './updates';
 
@@ -30,13 +31,33 @@ export interface PushStatus {
 
 export type PushChannel = 'problems' | 'reminders' | 'info';
 
-interface Native {
+// what a report of an alarm said (android/.../AlarmReports.java): times in unix s, the picture a jpeg in base64
+export interface AlarmReport {
+  // since when, null without a safe clock on the mower
+  alarm: number | null;
+  state: AlarmState;
+  position: AlarmPosition | null;
+  picture: {t: number; data: string} | null;
+}
+
+export interface PushNative {
   status(): Promise<PushStatus>;
   register(o: {distributor?: string}): Promise<void>;
   unregister(): Promise<void>;
   requestNotifications(): Promise<{permission: PushStatus['permission']}>;
   openSettings(o: {channel?: PushChannel}): Promise<void>;
   openStore(o: {id?: string}): Promise<void>;
+  // a new key for the reports of an alarm (32 random bytes in base64), in Android's keystore already and never given again:
+  // kept beside the ones before for this mower until alarmKeyTaken says the mower has it
+  newAlarmKey(o: {mower: string}): Promise<{id: string; key: string}>;
+  alarmKeyTaken(o: {mower: string; id: string}): Promise<void>;
+  // the last report goes with them
+  forgetAlarmKeys(o: {mower: string}): Promise<void>;
+  hasAlarmKey(o: {mower: string}): Promise<{any: boolean}>;
+  // the last report of an alarm this phone got from the mower, until alarmOver (it answers and has none) or its message
+  // that the alarm is cleared
+  alarmReport(o: {mower: string}): Promise<{report: AlarmReport | null}>;
+  alarmOver(o: {mower: string}): Promise<void>;
   addListener(event: 'endpoint', fn: (d: {url: string | null}) => void): Promise<PluginListenerHandle>;
   addListener(event: 'failed', fn: (d: {reason: string}) => void): Promise<PluginListenerHandle>;
   addListener(event: 'opened', fn: (d: {path: string; api?: string}) => void): Promise<PluginListenerHandle>;
@@ -46,17 +67,17 @@ interface Native {
 export const NTFY = 'io.heckel.ntfy';
 
 // wrapped (nativePlugin), null outside the app
-export function pushPlugin(): Promise<{native: Native}> | null {
-  return isApp() ? nativePlugin<Native>('MowbitePush') : null;
+export function pushPlugin(): Promise<{native: PushNative}> | null {
+  return isApp() ? nativePlugin<PushNative>('MowbitePush') : null;
 }
 
 // fn with the plugin, null outside the app
-export function withPush<T>(fn: (p: Native) => Promise<T> | T): Promise<T> | null {
+export function withPush<T>(fn: (p: PushNative) => Promise<T> | T): Promise<T> | null {
   return pushPlugin()?.then(({native}) => fn(native)) ?? null;
 }
 
 // the address after signing up, it comes a moment later (or never: then why, from failed)
-export function waitForEndpoint(p: Native, ms = 20000): Promise<string> {
+export function waitForEndpoint(p: PushNative, ms = 20000): Promise<string> {
   return new Promise((resolve, reject) => {
     const handles: Promise<PluginListenerHandle>[] = [];
     const done = (fn: () => void) => {
@@ -91,9 +112,23 @@ export function rememberEndpoint(api: string, endpoint: string | null) {
   } catch {}
 }
 
+// this phone signed up with the mower at base: with a key of its own for the reports of an alarm where the mower has them.
+// a keystore that can't keep one leaves the messages without them
+export async function signUp(p: PushNative, endpoint: string, base = apiBase()) {
+  const sealed = (await reportsOnOs(base)) ? await p.newAlarmKey({mower: base}).catch(() => null) : null;
+  await addPush(endpoint, base, sealed?.key);
+  rememberEndpoint(base, endpoint);
+  if (sealed) await p.alarmKeyTaken({mower: base, id: sealed.id}).catch(() => {});
+}
+export async function signOff(p: PushNative, endpoint: string, base = apiBase()) {
+  await removePush(endpoint, base);
+  rememberEndpoint(base, null);
+  await p.forgetAlarmKeys({mower: base}).catch(() => {});
+}
+
 // the distributor's address to every mower in the list that was told an older one, all at once so one out of reach
 // doesn't hold up the others. not from the demo, everything there goes to the demo mower (leaving it reloads the app)
-export async function renewEndpoint(endpoint: string) {
+export async function renewEndpoint(p: PushNative, endpoint: string) {
   if (isDemo()) return;
   await Promise.all(
     mowerList()
@@ -105,10 +140,7 @@ export async function renewEndpoint(endpoint: string) {
         // MowBite OS with the login set takes the new one only with a confirmation: without one the old one stays for now
         if ((await notifyOnOs(api)) && boxNeeded(RPC.notifyPushAdd) && !confirmedUntil()) return;
         await removePush(sent, api).catch(() => {});
-        await addPush(endpoint, api).then(
-          () => rememberEndpoint(api, endpoint),
-          () => {},
-        );
+        await signUp(p, endpoint, api).catch(() => {});
       }),
   );
 }

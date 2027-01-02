@@ -31,6 +31,10 @@ export const historyOf = (date: string, files: string[] = []) => {
   );
 };
 
+// the file days that may hold events since then (unix s, null: all of them), the newest first
+export const daysBack = (files: string[], since: number | null) =>
+  files.filter((f) => since === null || f >= utcDay(since * 1000 - WEST)).sort().reverse();
+
 // the events in [from, to] (unix s), from every file day that may hold some, in time order
 export async function historyIn(from: number, to: number): Promise<MowerEvent[]> {
   const files = await historyDays();

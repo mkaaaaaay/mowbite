@@ -37,3 +37,9 @@ export const wheelBoxes = (track: number, radius: number, width: number) => ({
 // an svg path of points in m of base_link, seen from above with the front up: x ahead goes up, y left goes left
 export const shapePath = (points: [number, number][], closed: boolean) =>
   points.map(([x, y], i) => `${i ? 'L' : 'M'}${(-y).toFixed(4)} ${(-x).toFixed(4)}`).join(' ') + (closed ? ' Z' : '');
+
+// a shape with the drive wheels from the sizes under it, unless it brings its own: robot_shape leaves them to these
+export function withWheels(shape: ShapePart[], wheels: Partial<Record<string, [number, number][]>>): ShapePart[] {
+  if (shape.some((p) => p.id === 'wheel_left')) return shape;
+  return [...['wheel_left', 'wheel_right'].flatMap((id): ShapePart[] => (wheels[id] ? [{id, kind: 'wheel', points: wheels[id], closed: true}] : [])), ...shape];
+}

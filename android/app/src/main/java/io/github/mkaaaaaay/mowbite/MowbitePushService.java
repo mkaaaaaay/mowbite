@@ -20,7 +20,12 @@ public class MowbitePushService extends PushService {
     @Override
     public void onMessage(PushMessage message, String instance) {
         try {
-            PushNotifier.show(this, new JSONObject(new String(message.getContent(), StandardCharsets.UTF_8)));
+            JSONObject m = new JSONObject(new String(message.getContent(), StandardCharsets.UTF_8));
+            if ("alarm_report".equals(m.optString("kind"))) AlarmReports.take(this, m);
+            else {
+                if ("alarm".equals(m.optString("kind")) && "clear".equals(m.optString("phase"))) AlarmReports.cleared(this, m.optString("api"));
+                PushNotifier.show(this, m);
+            }
         } catch (JSONException e) {
             // not one of the mower's
         }
